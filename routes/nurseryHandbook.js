@@ -5,12 +5,14 @@ const { nurseryEnabled, readReviewedPage } = require('../services/handbooks/nurs
 const { openRelease, renderAudioPage, scriptHash, validClip } = require('../services/handbooks/nurseryAudio');
 const { listLessons, readActive, slugOK } = require('../services/handbooks/lessonLibrary');
 const views = require('../services/handbooks/lessonViews');
+const { markHash, withMarks } = require('../services/handbooks/markControls');
 
 const base = '/handbook/nursery';
 const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-function playable(res, html) {
-  res.set('Content-Security-Policy', csp + "; media-src 'self'; script-src 'sha256-" + scriptHash + "'");
-  return res.type('html').send(renderAudioPage(html));
+function playable(res, html, marksEnabled = false) {
+  res.set('Content-Security-Policy', csp + "; media-src 'self'; script-src 'sha256-" + scriptHash + "'" +
+    (marksEnabled ? " 'sha256-" + markHash + "'; connect-src 'self'" : ''));
+  return res.type('html').send(renderAudioPage(marksEnabled ? withMarks(html) : html));
 }
 function sendAudio(req, res, bytes) {
   if (!bytes) return res.sendStatus(404);
@@ -24,9 +26,15 @@ function sendAudio(req, res, bytes) {
   return res.status(206).set('Content-Range', 'bytes ' + start + '-' + end + '/' + bytes.length)
     .send(bytes.subarray(start, end + 1));
 }
-function createNurseryHandbookRouter(policy, { env = process.env, readPage = readReviewedPage, readRelease = openRelease } = {}) {
+function createNurseryHandbookRouter(policy, { env = process.env, readPage = readReviewedPage, readRelease = openRelease, marks = null } = {}) {
   const router = express.Router();
   const source = () => env.TEXTBOOK_SOURCE_ROOT;
+  function renderLesson(res, release) {
+    let marked = null;
+    try { if (marks) marked = new Map(marks.forLesson(release.data.slug).map(m => [m.id, m.token])); }
+    catch { /* Fail closed for marks, but keep the lesson readable. */ }
+    return playable(res, views.lesson(release, marked), Boolean(marked));
+  }
   router.use(base, (_req, res, next) => {
     res.set({ 'Cache-Control': 'private, no-store', 'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
     if (!nurseryEnabled(policy, env)) return res.sendStatus(404);
@@ -36,11 +44,46 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     try { return res.type('html').send(views.catalog(await listLessons(source()))); }
     catch { return res.sendStatus(503); }
   });
+  router.get(base + '/saved', async (_req, res) => {
+    if (!marks) return res.sendStatus(503);
+    try {
+      const rows = marks.list();
+      const lessons = rows.length ? await listLessons(source()).catch(() => []) : [];
+      res.set('Content-Security-Policy', csp + "; connect-src 'self'; script-src 'sha256-" + markHash + "'");
+      return res.type('html').send(withMarks(views.savedList(rows, lessons)));
+    } catch { return res.status(503).type('text').send('暂时无法读取标记，请刷新重试。'); }
+  });
+  router.route(base + '/saved/:slug/:id')
+    .all((req, res, next) => {
+      if (!['PUT', 'DELETE'].includes(req.method)) return res.sendStatus(405);
+      if (req.get('X-Nursery-Action') !== 'practice-mark' ||
+        (req.get('Sec-Fetch-Site') && req.get('Sec-Fetch-Site') !== 'same-origin')) return res.sendStatus(403);
+      if (!slugOK(req.params.slug) || !slugOK(req.params.id)) return res.sendStatus(404);
+      if (!marks) return res.sendStatus(503);
+      return next();
+    })
+    .put(async (req, res) => {
+      const { slug, id } = req.params;
+      try {
+        const release = await readActive(source(), slug);
+        if (!release?.data.units.some(u => u.id === id)) return res.sendStatus(404);
+        const result = await marks.save(slug, id);
+        return res.status(result.created ? 201 : 200).json({ success: true, ...result });
+      } catch { return res.sendStatus(503); }
+    })
+    .delete(async (req, res) => {
+      const match = /^"([a-f0-9-]{36})"$/.exec(req.get('If-Match') || '');
+      if (!match) return res.sendStatus(428);
+      try {
+        if (!await marks.remove(req.params.slug, req.params.id, match[1])) return res.sendStatus(412);
+        return res.json({ success: true, mark: null });
+      } catch { return res.sendStatus(503); }
+    });
   router.get(base + '/lessons/:slug', async (req, res) => {
     if (!slugOK(req.params.slug)) return res.sendStatus(404);
     try {
       const release = await readActive(source(), req.params.slug);
-      return release ? playable(res, views.lesson(release)) : res.sendStatus(404);
+      return release ? renderLesson(res, release) : res.sendStatus(404);
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons/:slug/audio/:revision/:name', async (req, res) => {
@@ -55,7 +98,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
   router.get(base, async (_req, res) => {
     try {
       const core = await readActive(source(), 'core-30').catch(() => null);
-      if (core) return playable(res, views.lesson(core));
+      if (core) return renderLesson(res, core);
       const page = await readPage(source());
       if (await readRelease(source()).catch(() => null)) return playable(res, page);
       return res.type('html').send(page);

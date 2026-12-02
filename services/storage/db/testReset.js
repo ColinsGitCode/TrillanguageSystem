@@ -78,6 +78,7 @@ const TABLES_IN_DELETE_ORDER = [
 
   // generations + observability children
   'sentence_practice_attempts',
+  'nursery_practice_marks',
   'audio_files',
   'observability_metrics',
   'generation_errors',

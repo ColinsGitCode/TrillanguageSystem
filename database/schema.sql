@@ -1923,5 +1923,14 @@ BEGIN
 END;
 
 -- ========================================
+-- 个人保育园手册标记：独立于学习计划和复习排程。
+CREATE TABLE IF NOT EXISTS nursery_practice_marks (
+  lesson_slug TEXT NOT NULL,
+  unit_id TEXT NOT NULL,
+  marked_at_utc TEXT NOT NULL,
+  mark_token TEXT NOT NULL,
+  PRIMARY KEY (lesson_slug, unit_id)
+) WITHOUT ROWID;
+
 -- 完成初始化
 -- ========================================
