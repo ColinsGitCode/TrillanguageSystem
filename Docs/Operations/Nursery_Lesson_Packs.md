@@ -1,0 +1,29 @@
+# 私人日语课程包：发布、验收和回退
+
+个人区「学习 → 保育园日语」打开 `/handbook/nursery/lessons`。原链接 `/handbook/nursery` 仍直接打开第一课；原有题目锚点和 v1 音频 URL 保留。开关仍为 `NURSERY_HANDBOOK_ENABLED`。页面只读，不自动产生学习记录或复习任务。
+
+## 准备课程
+
+在 Git 外创建一份 UTF-8 `lesson.json` 和同目录的 `audio/`。格式见 `services/handbooks/lessonLibrary.js`，虚构样例见 `tests/unit/nurseryLessons.test.js`。必填：format（nursery-lesson/v1）、slug、title、intro、order 和 units。每项填写 id、kind（词汇/句型/表达/练习）、topic、cue、ja、reading、note、audio；originalZh 可选。文件名为「稳定单元 ID-normal.wav」与「稳定单元 ID-slow.wav」，audio.normal/slow 分别记录 sha256、bytes。用校对后的日语原句合成两档单声道 PCM16 音频；发布前检查读音、语体、句子对应及真实播放。不要在仓库、客户端 bundle 或静态目录存放私有内容。
+
+## 发布一课
+
+在 X86-MAC 源仓库运行，ROOT 指向宿主机实际教材素材根，不是 viewer 内挂载路径。PACK 是 Git 外的待发布包。写操作由宿主机 CLI 执行，viewer 的挂载仍然只读。示例中的变量由操作者填入：
+
+```sh
+node scripts/handbooks/lessonPack.js check "$PACK"
+node scripts/handbooks/lessonPack.js publish "$ROOT" "$SLUG" "$DIGEST" "$PACK"
+```
+
+先审阅 check 输出的 slug、单元数、内容摘要，再用该摘要发布。校验覆盖字段、重复 ID、文件路径、两个音频的校验值、WAV 格式与慢速时长。发布到不可变版本目录，校验完成后才原子切换该课指针；同一课并发发布会拒绝。保留输出的 previous、active 用于回退。内容包不是教材 Track，不运行教材导入、数据库迁移或 Docker 重建。
+
+## 验收与恢复
+
+目录与课程为私有、不可缓存的动态读请求。验证目录、题目揭晓、两档音频、Range 206 和原书签。独立发布新课不改动其他课；旧标签页引用已退役版本时音频会被拒绝，刷新后读取现行版本。无法校验的课程不在目录中展示；原版第一课保留故障回退。
+
+```sh
+node scripts/handbooks/lessonPack.js activate "$ROOT" "$SLUG" "$PREVIOUS_DIGEST"
+node scripts/handbooks/lessonPack.js withdraw "$ROOT" "$SLUG" "$CURRENT_DIGEST"
+```
+
+两条命令分别用于切回保留的旧版本、撤下当前课；不是依次执行。撤回后该课的正式页面及音频均不再提供（原版 30 句的兼容地址除外）。不要删除旧版本。备份教材素材根下 personal-handbooks/nursery 的完整目录，包含 library-v1 的 active、releases 以及首课旧版资源；在空目录恢复后重新检查课程数、版本摘要和音频。若出现遗留发布锁，应先确认没有活跃发布进程，不要无条件清锁。

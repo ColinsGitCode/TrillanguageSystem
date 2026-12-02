@@ -15,8 +15,8 @@ function mountNurseryPlayer() {
     status.textContent = '';
   }
   const info = document.querySelector('.meta');
-  if (info) info.textContent = '30 个核心表达 · 正常 / 慢速日语朗读 · 不记录进度';
-  for (const card of document.querySelectorAll('details[id^="nursery-core-"]')) {
+  if (info && !info.hasAttribute('data-lesson')) info.textContent = '30 个核心表达 · 正常 / 慢速日语朗读 · 不记录进度';
+  for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"]')) {
     const reading = card.querySelector('.read');
     if (!reading) continue;
     const group = document.createElement('div');
@@ -45,7 +45,8 @@ function mountNurseryPlayer() {
           if (current?.audio === audio) status.textContent = '正在朗读';
         });
         audio.addEventListener('ended', () => { if (current?.audio === audio) stop(); });
-        audio.src = window.location.pathname.replace(/\/$/, '') + '/audio/v1/' + card.id.slice(-3) + '-' + key + '.wav';
+        const prefix = card.dataset.clip || (window.location.pathname.replace(/\/$/, '') + '/audio/v1/' + card.id.slice(-3));
+        audio.src = prefix + '-' + key + '.wav';
         status.textContent = '正在加载';
         button.setAttribute('aria-pressed', 'true');
         // Start within the tap handler, not after fetching or decoding a blob.

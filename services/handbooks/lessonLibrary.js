@@ -1,0 +1,76 @@
+'use strict';
+
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { readBounded, readPinned } = require('./nursery');
+
+const library = 'personal-handbooks/nursery/library-v1';
+const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const digestPattern = /^[a-f0-9]{64}$/;
+const speeds = ['normal', 'slow'];
+const maxPack = 512 * 1024;
+const maxClip = 4 * 1024 * 1024;
+function ensure(ok) { if (!ok) throw new Error('Invalid lesson package'); }
+function slugOK(s) { return typeof s === 'string' && s.length <= 48 && slugPattern.test(s); }
+function textOK(s, n) { return typeof s === 'string' && s.trim().length > 0 && s.length <= n; }
+function validateLesson(data) {
+  ensure(data?.format === 'nursery-lesson/v1' && slugOK(data.slug));
+  ensure(textOK(data.title, 100) && textOK(data.intro, 500) && Number.isSafeInteger(data.order));
+  ensure(Array.isArray(data.units) && data.units.length >= 1 && data.units.length <= 200);
+  const seen = new Set();
+  for (const u of data.units) {
+    ensure(u && slugOK(u.id) && !seen.has(u.id));
+    seen.add(u.id);
+    ensure(['表达', '词汇', '句型', '练习'].includes(u.kind) && textOK(u.topic, 100));
+    for (const k of ['cue', 'ja', 'reading', 'note']) ensure(textOK(u[k], 1500));
+    ensure(u.originalZh === undefined || textOK(u.originalZh, 1500));
+    for (const s of speeds) {
+      const c = u.audio?.[s];
+      ensure(typeof c?.sha256 === 'string' && digestPattern.test(c.sha256));
+      ensure(Number.isSafeInteger(c.bytes) && c.bytes > 0 && c.bytes <= maxClip);
+    }
+  }
+  return data;
+}
+function releaseDir(slug, digest) {
+  ensure(slugOK(slug) && typeof digest === 'string' && digestPattern.test(digest));
+  return library + '/releases/' + slug + '/' + digest;
+}
+async function readVersion(root, slug, digest) {
+  const dir = releaseDir(slug, digest);
+  const data = validateLesson(JSON.parse(await readPinned(root, dir + '/lesson.json', digest, maxPack)));
+  ensure(data.slug === slug);
+  return { data, digest, async readClip(name) {
+    const match = /^([a-z0-9-]+)-(normal|slow)\.wav$/.exec(name);
+    const unit = match && data.units.find(u => u.id === match[1]);
+    if (!unit) return null;
+    const c = unit.audio[match[2]];
+    return readPinned(root, dir + '/audio/' + name, c.sha256, c.bytes);
+  } };
+}
+async function readActive(root, slug) {
+  ensure(slugOK(slug));
+  let bytes;
+  try { bytes = await readBounded(root, library + '/active/' + slug + '.json', 1024); }
+  catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+  return readVersion(root, slug, JSON.parse(bytes).digest);
+}
+async function listLessons(root) {
+  const dir = path.join(await fs.realpath(root), library, 'active');
+  let names;
+  try {
+    ensure(await fs.realpath(dir) === dir);
+    names = await fs.readdir(dir);
+  } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const out = [];
+  for (const name of names) {
+    const slug = name.slice(0, -5);
+    if (!name.endsWith('.json') || !slugOK(slug)) continue;
+    // One damaged release cannot suppress independently published lessons.
+    const entry = await readActive(root, slug).catch(() => null);
+    if (entry) out.push(entry.data);
+  }
+  return out.sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
+}
+
+module.exports = { library, maxPack, maxClip, speeds, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };

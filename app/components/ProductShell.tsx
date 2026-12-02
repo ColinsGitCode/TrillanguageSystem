@@ -393,7 +393,7 @@ export function ProductShell({ active, title, children, focusMode = false, title
             <SearchCheck aria-hidden="true" /><span className="sidebar-nav-label">知识点查找</span>
           </Link>
           {workspace?.mode === 'owner' && runtimeQuery.data?.features?.nurseryHandbook && (
-            <a href="/handbook/nursery" aria-label="保育园日语" title={sidebarCompact ? '保育园日语' : undefined}>
+            <a href="/handbook/nursery/lessons" aria-label="保育园日语" title={sidebarCompact ? '保育园日语' : undefined}>
               <NotebookTabs aria-hidden="true" /><span className="sidebar-nav-label">保育园日语</span>
             </a>
           )}

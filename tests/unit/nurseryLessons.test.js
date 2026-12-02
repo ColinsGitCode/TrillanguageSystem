@@ -1,0 +1,99 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const { once } = require('node:events');
+const { createHash } = require('node:crypto');
+const express = require('express');
+const { inspect, change } = require('../../scripts/handbooks/lessonPack');
+const { createNurseryHandbookRouter } = require('../../routes/nurseryHandbook');
+
+const hash = b => createHash('sha256').update(b).digest('hex');
+async function fixture(dir, slug, title, n) {
+  const audio = {};
+  await fs.mkdir(path.join(dir, 'audio'), { recursive: true });
+  for (const speed of ['normal', 'slow']) {
+    const b = Buffer.alloc(speed === 'normal' ? 60 : 64);
+    b.write('RIFF'); b.writeUInt32LE(b.length - 8, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16);
+    b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(24000, 24); b.writeUInt32LE(48000, 28);
+    b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(b.length - 44, 40);
+    await fs.writeFile(path.join(dir, 'audio', 'word-031-' + speed + '.wav'), b);
+    audio[speed] = { bytes: b.length, sha256: hash(b) };
+  }
+  const item = { id: 'word-031', kind: '表达', topic: 'Sample', ja: '例', cue: '<script>unsafe()</script>', reading: 'れい', note: 'Note', audio };
+  await fs.writeFile(path.join(dir, 'lesson.json'), JSON.stringify({ format: 'nursery-lesson/v1', slug, title, intro: 'Demo', order: n, units: [item] }));
+  return (await inspect(dir)).digest;
+}
+
+test('one running reader: add third lesson, promote, reject a bad revision, roll back and withdraw independently', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-live-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  const app = express();
+  const policy = { mode: 'owner' };
+  app.use(createNurseryHandbookRouter(policy, { env: { TEXTBOOK_SOURCE_ROOT: root, NURSERY_HANDBOOK_ENABLED: 'true' } }));
+  const srv = app.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => new Promise(r => srv.close(r)));
+  const home = 'http://127.0.0.1:' + srv.address().port + '/handbook/nursery';
+  const get = endpoint => fetch(home + endpoint);
+  async function add(slug, title, order) {
+    const dir = path.join(tmp, slug);
+    const digest = await fixture(dir, slug, title, order);
+    await change('publish', root, slug, digest, dir);
+    return digest;
+  }
+  const first = await add('core-30', 'First', 1);
+  await add('growth-play', 'Second', 2);
+  const core = await (await get('')).text();
+  assert.equal(core, await (await get('/lessons/core-30')).text());
+  assert.match(core, /nursery-core-word-031/);
+  assert.match(core, /&lt;script&gt;unsafe/);
+  assert.doesNotMatch(core, /<script>unsafe/);
+  const second = await (await get('/lessons/growth-play')).text();
+  const checkOthers = async () => {
+    assert.equal(await (await get('')).text(), core);
+    assert.equal(await (await get('/lessons/growth-play')).text(), second);
+  };
+  const rev = await add('extra', 'Third', 3);
+  assert.match(await (await get('/lessons')).text(), /Third/);
+  const media = '/lessons/extra/audio/' + rev + '/word-031-slow.wav';
+  assert.equal((await get(media)).status, 200);
+  assert.equal((await fetch(home + media, { headers: { Range: 'bytes=0-1' } })).status, 206);
+  await checkOthers();
+  const next = await add('extra', 'Updated', 3);
+  assert.equal((await get(media)).status, 404);
+  assert.match(await (await get('/lessons/extra')).text(), /Updated/);
+  await assert.rejects(change('withdraw', root, 'extra', rev));
+  await fs.writeFile(path.join(tmp, 'extra/audio/word-031-slow.wav'), 'damaged');
+  await assert.rejects(change('publish', root, 'extra', rev, path.join(tmp, 'extra')));
+  assert.match(await (await get('/lessons/extra')).text(), /Updated/);
+  assert.equal((await change('activate', root, 'extra', rev)).previous, next);
+  assert.equal((await get(media)).status, 200);
+  await change('withdraw', root, 'extra', rev);
+  assert.doesNotMatch(await (await get('/lessons')).text(), /Third|Updated/);
+  assert.equal((await get('/lessons/extra')).status, 404);
+  assert.equal((await get(media)).status, 404);
+  await checkOthers();
+  policy.mode = 'sandbox';
+  for (const p of ['', '/lessons', '/lessons/core-30', '/lessons/core-30/audio/' + first + '/word-031-normal.wav']) assert.equal((await get(p)).status, 404);
+});
+
+test('publisher rejects duplicate units, symlinks and paths outside the library', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-invalid-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const digest = await fixture(root, 'sample', 'test', 0);
+  await assert.rejects(change('publish', root, '../escape', digest, root));
+  const f = path.join(root, 'lesson.json');
+  const lesson = JSON.parse(await fs.readFile(f));
+  lesson.units.push(lesson.units[0]); await fs.writeFile(f, JSON.stringify(lesson));
+  await assert.rejects(inspect(root));
+  await fixture(root, 'sample', 'test', 0);
+  await fs.rename(path.join(root, 'audio'), path.join(root, 'elsewhere'));
+  await fs.symlink(path.join(root, 'elsewhere'), path.join(root, 'audio'));
+  await assert.rejects(inspect(root));
+});
