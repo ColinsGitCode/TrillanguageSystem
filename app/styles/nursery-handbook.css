@@ -38,6 +38,18 @@
 .handbook .answer { margin: 0 16px; border-top: 1px solid var(--color-border); padding: 12px 0; }
 .handbook .ja { margin: 0; font: 600 22px/1.55 var(--font-ja); }
 .handbook .read { margin: 4px 0; }
+.unit-card { margin: 12px; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--color-border); border-inline-start: 4px solid var(--color-lang-ja); border-radius: var(--radius-lg); background: var(--color-bg-canvas); scroll-margin-top: 12px; }
+.unit-card .face-label { display: flex; align-items: center; gap: 12px; color: var(--color-text-secondary); font-size: 13px; margin: 0 0 10px; }
+.unit-card .face-label span { color: var(--color-primary); background: var(--color-primary-subtle); padding: 2px 8px; border-radius: var(--radius-sm); font-weight: 650; }
+.unit-card h3 { font-size: clamp(18px, 2vw, 24px); margin: 0; }
+.card-hint { color: var(--color-text-secondary); margin: 6px 0 16px; }
+.handbook .unit-card summary { width: fit-content; min-height: 44px; padding: 9px 18px; border: 1px solid var(--color-primary); border-radius: var(--radius-md); background: var(--color-primary-subtle); color: var(--color-primary); font-weight: 650; }
+.unit-card summary .when-open, .unit-card details[open] > summary .when-closed { display: none; }
+.unit-card details[open] > summary .when-open { display: inline; }
+.handbook .unit-card .answer { margin: 16px 0 0; padding: 18px 0 0; }
+.card-breakdown { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 16px 0; }
+.card-breakdown dt { font-weight: 650; color: var(--color-text-secondary); }
+.card-breakdown dd { margin: 0; }
 .saved-entry, .handbook-empty { padding: var(--space-4); margin: 0 0 var(--space-3); }
 @media (max-width: 760px) {
   .handbook .react-sidebar { position: static; transform: none; width: auto; height: auto; box-shadow: none; border: 0; border-bottom: 1px solid var(--color-border); padding: 12px 16px 8px; gap: 4px; }

@@ -99,6 +99,33 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   for (const p of ['', '/lessons', '/lessons/core-30', '/lessons/core-30/audio/' + first + '/word-031-normal.wav']) assert.equal((await get(p)).status, 404);
 });
 
+test('sentence cards are per-unit, escape private text and preserve the unit audio, mark and saved anchor', async t => {
+  const { lesson, savedList } = require('../../services/handbooks/lessonViews');
+  const { validateLesson } = require('../../services/handbooks/lessonLibrary');
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-card-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  await fixture(tmp, 'sample', 'Demo', 1);
+  const data = JSON.parse(await fs.readFile(path.join(tmp, 'lesson.json')));
+  const first = data.units[0];
+  data.units.push({ ...first, id: 'other' });
+  const view = () => lesson({ data, digest: 'abcd' }, new Map());
+  assert.doesNotMatch(view(), /class="unit-card"/);
+  first.studyCard = { front: '<front>', pattern: '<pattern>', contrast: '<contrast>' };
+  validateLesson(data);
+  const html = view();
+  assert.equal(html.match(/class="unit-card"/g).length, 1);
+  assert.match(html, /id="card-word-031"/);
+  assert.match(html, /<details id="item-word-031" data-clip="[^"]*\/abcd\/word-031"><summary aria-describedby/);
+  assert.match(html, /data-mark-url="\/handbook\/nursery\/saved\/sample\/word-031"/);
+  assert.match(savedList([{ slug: 'sample', id: first.id, token: 't' }], [data]), /sample#item-word-031/);
+  for (const key of ['front', 'pattern', 'contrast']) assert.ok(html.includes('&lt;' + key + '&gt;'));
+  assert.doesNotMatch(html, /<(?:front|pattern|contrast)>/);
+  for (const value of [null, {}, { ...first.studyCard, contrast: ' ' }, { ...first.studyCard, front: 'x'.repeat(501) }]) {
+    first.studyCard = value;
+    assert.throws(() => validateLesson(data));
+  }
+});
+
 test('publisher rejects duplicate units, symlinks and paths outside the library', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-invalid-'));
   t.after(() => fs.rm(root, { recursive: true, force: true }));

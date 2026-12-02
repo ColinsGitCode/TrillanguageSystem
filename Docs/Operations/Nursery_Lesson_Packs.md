@@ -14,6 +14,8 @@
 
 在 Git 外创建一份 UTF-8 `lesson.json` 和同目录的 `audio/`。格式见 `services/handbooks/lessonLibrary.js`，虚构样例见 `tests/unit/nurseryLessons.test.js`。必填：format（nursery-lesson/v1）、slug、title、intro、order 和 units。每项填写 id、kind（词汇/句型/表达/练习）、topic、cue、ja、reading、note、audio；originalZh 可选。文件名为「稳定单元 ID-normal.wav」与「稳定单元 ID-slow.wav」，audio.normal/slow 分别记录 sha256、bytes。用校对后的日语原句合成两档单声道 PCM16 音频；发布前检查读音、语体、句子对应及真实播放。不要在仓库、客户端 bundle 或静态目录存放私有内容。
 
+可选：只在需要例句卡的学习项添加 `studyCard: { front, pattern, contrast }`，三项均为不超过 500 字符的纯文本。正面用中文提出回想任务，答案复用原句、读音、双速音频、用法和原标记。没有此字段的学习项仍按原样展示。课程内的 `#card-<id>` 可直达回想面；清单原有的答案锚点不变。这是课程内的练习，不生成 Cards Factory 卡片，也不加入学习排程。
+
 ## 发布一课
 
 在 X86-MAC 源仓库运行，ROOT 指向宿主机实际教材素材根，不是 viewer 内挂载路径。PACK 是 Git 外的待发布包。写操作由宿主机 CLI 执行，viewer 的挂载仍然只读。示例中的变量由操作者填入：

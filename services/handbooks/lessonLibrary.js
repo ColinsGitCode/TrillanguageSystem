@@ -24,6 +24,9 @@ function validateLesson(data) {
     ensure(['表达', '词汇', '句型', '练习'].includes(u.kind) && textOK(u.topic, 100));
     for (const k of ['cue', 'ja', 'reading', 'note']) ensure(textOK(u[k], 1500));
     ensure(u.originalZh === undefined || textOK(u.originalZh, 1500));
+    if (u.studyCard !== undefined) {
+      ensure(u.studyCard && ['front', 'pattern', 'contrast'].every(k => textOK(u.studyCard[k], 500)));
+    }
     for (const s of speeds) {
       const c = u.audio?.[s];
       ensure(typeof c?.sha256 === 'string' && digestPattern.test(c.sha256));

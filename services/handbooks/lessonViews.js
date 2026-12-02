@@ -8,6 +8,23 @@ function markButton(slug, id, token = '') {
     '" data-mark-token="' + escape(token) + '" aria-pressed="' + Boolean(token) + '">' + (token ? '已标记 · 取消' : '还想练') +
     '</button><span role="status"></span></div>';
 }
+function unitView(slug, base, u, marked) {
+  const card = u.studyCard;
+  const frontId = 'card-' + u.id;
+  const details = '<details id="' + anchor(slug, u.id) + '" data-clip="' + base + '/' + u.id + '">';
+  const answer = '<div class="answer">' + (card ? '<p class="face-label">答案面 · 日本語</p>' : '') +
+    '<p class="ja" lang="ja">' + escape(u.ja) + '</p><p class="read" lang="ja">' + escape(u.reading) + '</p>' +
+    (card ? '<dl class="card-breakdown"><dt>句型</dt><dd lang="ja">' + escape(card.pattern) +
+      '</dd><dt>用法</dt><dd>' + escape(u.note) + '</dd><dt>易混点</dt><dd>' + escape(card.contrast) + '</dd></dl>' : '<p>' + escape(u.note) + '</p>') +
+    (u.originalZh ? '<small>笔记原译：' + escape(u.originalZh) + '</small>' : '') +
+    (marked ? markButton(slug, u.id, marked.get(u.id)) : '') + '</div></details>';
+  if (!card) return details + '<summary><small>' + escape(u.kind) + ' ' + u.id + '</small>' + escape(u.cue) + '</summary>' + answer;
+  return '<article class="unit-card" id="' + frontId + '" aria-labelledby="prompt-' + u.id + '"><p class="face-label">' +
+    '<span>例句卡 ' + u.id + '</span> 回想面 · 中 → 日</p><h3 id="prompt-' + u.id + '">' + escape(card.front) +
+    '</h3><p class="card-hint">试着用日语说一遍，再核对原句。</p>' + details +
+    '<summary aria-describedby="prompt-' + u.id + '"><span class="when-closed">揭示答案</span><span class="when-open">收起答案</span></summary>' +
+    answer + '</article>';
+}
 function catalog(lessons) {
   return page('课程目录', 'catalog', header('学习 / 个人工作区', '保育园日语', '选一课，先看中文回想日语，再展开原句试听。') +
     '<section aria-labelledby="courses"><h2 id="courses">课程目录 <small>（' + lessons.length + ' 门）</small></h2><div class="course-grid">' +
@@ -24,12 +41,9 @@ function lesson({ data: l, digest }, marked = null) {
     '<p class="meta" data-lesson>' + l.units.length + ' 项 · 正常 / 慢速朗读 · 不加入今日学习' +
     (marked ? '' : ' · 标记暂不可用，可继续读和听') + '</p><nav class="topic-links" aria-label="按主题跳转">' +
     groups.map((t, i) => '<a href="#t' + i + '">' + escape(t) + '</a>').join('') + '</nav>' +
-    groups.map((t, i) => '<section class="lesson-group" id="t' + i + '"><h2>' + escape(t) + '</h2><div class="surface">' + l.units.filter(u => u.topic === t).map(u => {
-      return '<details id="' + anchor(l.slug, u.id) + '" data-clip="' + base + '/' + u.id + '"><summary><small>' + escape(u.kind) + ' ' + u.id + '</small>' +
-        escape(u.cue) + '</summary><div class="answer"><p class="ja" lang="ja">' + escape(u.ja) + '</p><p class="read" lang="ja">' +
-        escape(u.reading) + '</p><p>' + escape(u.note) + '</p>' + (u.originalZh ? '<small>笔记原译：' + escape(u.originalZh) + '</small>' : '') +
-        (marked ? markButton(l.slug, u.id, marked.get(u.id)) : '') + '</div></details>';
-    }).join('') + '</div></section>').join('') + '<p><a href="#top">回到课首</a> · <a href="' + home + '">选另一课</a></p>');
+    groups.map((t, i) => '<section class="lesson-group" id="t' + i + '"><h2>' + escape(t) + '</h2><div class="surface">' +
+      l.units.filter(u => u.topic === t).map(u => unitView(l.slug, base, u, marked)).join('') +
+      '</div></section>').join('') + '<p><a href="#top">回到课首</a> · <a href="' + home + '">选另一课</a></p>');
 }
 function savedList(rows, lessons) {
   const courses = new Map(lessons.map(l => [l.slug, l]));
