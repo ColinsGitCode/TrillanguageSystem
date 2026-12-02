@@ -49,6 +49,21 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   }
   const first = await add('core-30', 'First', 1);
   await add('growth-play', 'Second', 2);
+  const catalog = await get('/lessons');
+  const catalogHtml = await catalog.text();
+  const asset = catalogHtml.match(/<link rel="stylesheet" href="(\/handbook\/nursery\/assets\/[a-f0-9]+\.css)">/)[1];
+  const theme = catalogHtml.match(/<script>([^<]+)<\/script>/)[1];
+  const policyHeader = catalog.headers.get('content-security-policy');
+  assert.ok(policyHeader.includes("'sha256-" + createHash('sha256').update(theme).digest('base64') + "'"));
+  assert.doesNotMatch(policyHeader, /unsafe-inline|connect-src/);
+  assert.match(catalogHtml, /href="\/handbook\/nursery\/lessons" class="active" aria-current="page"/);
+  assert.match(catalogHtml, /class="course-card surface"[^>]+href="\/handbook\/nursery\/lessons\/core-30"/);
+  assert.match(catalog.headers.get('cache-control'), /no-store/);
+  const stylesheet = await fetch(new URL(asset, home));
+  assert.equal(stylesheet.status, 200);
+  assert.match(stylesheet.headers.get('content-type'), /text\/css/);
+  assert.match(stylesheet.headers.get('cache-control'), /private.*immutable/);
+  assert.match(await stylesheet.text(), /--color-primary:/);
   const core = await (await get('')).text();
   assert.equal(core, await (await get('/lessons/core-30')).text());
   assert.match(core, /nursery-core-word-031/);
@@ -80,6 +95,7 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   assert.equal((await get(media)).status, 404);
   await checkOthers();
   policy.mode = 'sandbox';
+  assert.equal((await fetch(new URL(asset, home))).status, 404);
   for (const p of ['', '/lessons', '/lessons/core-30', '/lessons/core-30/audio/' + first + '/word-031-normal.wav']) assert.equal((await get(p)).status, 404);
 });
 

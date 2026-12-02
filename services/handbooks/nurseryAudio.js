@@ -22,9 +22,10 @@ async function openRelease(root, digest = manifestHash) {
   };
 }
 
-function renderAudioPage(page) {
-  return page.toString('utf8').replace('<main>', style + '<main>')
-    .replace('</main></html>', '</main><script>' + script + '</script></html>');
+function renderAudioPage(page, modern = false) {
+  const html = page.toString('utf8');
+  return (modern ? html : html.replace('<main>', style + '<main>'))
+    .replace('</main>', () => '<script>' + script + '</script></main>');
 }
 
 module.exports = { openRelease, renderAudioPage, scriptHash, validClip };
