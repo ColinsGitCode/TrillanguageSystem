@@ -46,6 +46,7 @@ export type SandboxRuntime = {
 
 export type RuntimeDescriptor = {
   success: true;
+  features?: { nurseryHandbook?: boolean };
   workspace: WorkspaceRuntime;
   sandbox: SandboxRuntime | null;
   build: {
