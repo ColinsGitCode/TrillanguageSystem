@@ -11,16 +11,20 @@ function nurseryEnabled(policy, env = process.env) {
   return policy?.mode === 'owner' && env.NURSERY_HANDBOOK_ENABLED === 'true';
 }
 
-async function readReviewedPage(root, digest = reviewedHash) {
+async function readPinned(root, relative, digest, limit) {
   if (!root) throw new Error('SOURCE_UNAVAILABLE');
   const base = await fs.realpath(root);
-  const file = path.join(base, entry);
+  const file = path.join(base, relative);
   if (await fs.realpath(file) !== file) throw new Error('SOURCE_UNAVAILABLE');
   const stat = await fs.stat(file);
-  if (!stat.isFile() || stat.size > 128 * 1024) throw new Error('SOURCE_UNAVAILABLE');
+  if (!stat.isFile() || stat.size > limit) throw new Error('SOURCE_UNAVAILABLE');
   const bytes = await fs.readFile(file);
   if (createHash('sha256').update(bytes).digest('hex') !== digest) throw new Error('SOURCE_UNAVAILABLE');
   return bytes;
 }
 
-module.exports = { nurseryEnabled, readReviewedPage };
+function readReviewedPage(root, digest = reviewedHash) {
+  return readPinned(root, entry, digest, 128 * 1024);
+}
+
+module.exports = { nurseryEnabled, readReviewedPage, readPinned };
