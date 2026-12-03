@@ -211,3 +211,46 @@ test('private marks survive reopen and course revisions, stay separate by course
   await drop(newMark); await change('withdraw', root, 'growth-play', rev); await drop(b);
   assert.deepEqual(marks.list(), []);
 });
+
+test('full learning card is opt-in, gated, revision-bound and only references units in its own lesson', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-full-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const pack = path.join(tmp, 'pack'), root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  await fixture(pack, 'sample', 'Demo', 1);
+  const file = path.join(pack, 'lesson.json');
+  const data = JSON.parse(await fs.readFile(file));
+  const id = data.units[0].id;
+  data.units[0].fullCard = { title: 'Demo', point: '<test>', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }] };
+  await fs.writeFile(file, JSON.stringify(data));
+  const { digest } = await inspect(pack);
+  await change('publish', root, 'sample', digest, pack);
+  const policy = { mode: 'owner' }, env = { NURSERY_HANDBOOK_ENABLED: 'true', TEXTBOOK_SOURCE_ROOT: root };
+  const app = express();
+  app.use(createNurseryHandbookRouter(policy, { env }));
+  app.get('/lesson-card/sample/:id', (_req, res) => res.send('host'));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening'); t.after(() => new Promise(r => server.close(r)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const course = base + '/handbook/nursery/lessons/sample', entry = base + '/lesson-card/sample/' + id;
+  const endpoint = course + '/cards/' + id;
+  const html = await fetch(course);
+  assert.match(html.headers.get('Content-Security-Policy'), /frame-src 'self'/);
+  assert.match(await html.text(), /data-lesson-card/);
+  const response = await fetch(endpoint);
+  assert.match(response.headers.get('cache-control'), /no-store/);
+  const card = await response.json();
+  assert.equal(card.digest, digest);
+  assert.match(card.markdown, /&lt;test&gt;/);
+  assert.equal(card.audio[id + '-slow'], '/handbook/nursery/lessons/sample/audio/' + digest + '/' + id + '-slow.wav');
+  assert.equal((await fetch(course + '/cards/missing')).status, 404);
+  assert.equal((await fetch(entry)).status, 200);
+  for (const state of ['sandbox', 'disabled']) {
+    policy.mode = state === 'sandbox' ? 'sandbox' : 'owner';
+    env.NURSERY_HANDBOOK_ENABLED = state === 'disabled' ? 'false' : 'true';
+    for (const url of [endpoint, entry]) assert.equal((await fetch(url)).status, 404);
+  }
+  data.units[0].fullCard.examples.push({ id: 'another-course', zh: 'Not in this lesson' });
+  await fs.writeFile(file, JSON.stringify(data));
+  await assert.rejects(inspect(pack));
+});

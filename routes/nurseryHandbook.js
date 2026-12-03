@@ -6,6 +6,7 @@ const { openRelease, renderAudioPage, scriptHash, validClip } = require('../serv
 const { listLessons, readActive, slugOK } = require('../services/handbooks/lessonLibrary');
 const views = require('../services/handbooks/lessonViews');
 const shell = require('../services/handbooks/lessonShell');
+const fullCard = require('../services/handbooks/fullCard');
 const { markHash, withMarks } = require('../services/handbooks/markControls');
 
 const base = '/handbook/nursery';
@@ -14,11 +15,13 @@ function shellPolicy(hashes, connect = false) {
   return csp.replace("style-src 'unsafe-inline'", "style-src 'self'") + '; script-src ' +
     [shell.themeHash, ...hashes].map(h => "'sha256-" + h + "'").join(' ') + (connect ? "; connect-src 'self'" : '');
 }
-function playable(res, html, marksEnabled = false, modern = false) {
-  const policy = modern ? shellPolicy(marksEnabled ? [scriptHash, markHash] : [scriptHash], marksEnabled)
+function playable(res, html, marksEnabled = false, modern = false, hasFullCard = false) {
+  const hashes = [scriptHash, ...(marksEnabled ? [markHash] : []), ...(hasFullCard ? [fullCard.hash] : [])];
+  const policy = modern ? shellPolicy(hashes, marksEnabled) + (hasFullCard ? "; frame-src 'self'" : '')
     : csp + "; script-src 'sha256-" + scriptHash + "'";
   res.set('Content-Security-Policy', policy + "; media-src 'self'");
-  return res.type('html').send(renderAudioPage(marksEnabled ? withMarks(html) : html, modern));
+  const page = hasFullCard ? html.replace('</main>', () => '<script>' + fullCard.script + '</script></main>') : html;
+  return res.type('html').send(renderAudioPage(marksEnabled ? withMarks(page) : page, modern));
 }
 function sendAudio(req, res, bytes) {
   if (!bytes) return res.sendStatus(404);
@@ -39,14 +42,27 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     let marked = null;
     try { if (marks) marked = new Map(marks.forLesson(release.data.slug).map(m => [m.id, m.token])); }
     catch { /* Fail closed for marks, but keep the lesson readable. */ }
-    return playable(res, views.lesson(release, marked), Boolean(marked), true);
+    return playable(res, views.lesson(release, marked), Boolean(marked), true, release.data.units.some(u => u.fullCard));
   }
+  router.use('/lesson-card', (_req, res, next) => {
+    res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" });
+    return nurseryEnabled(policy, env) ? next() : res.sendStatus(404);
+  });
   router.use(base, (_req, res, next) => {
     res.set({ 'Cache-Control': 'private, no-store', 'Content-Security-Policy': csp, 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
     if (!nurseryEnabled(policy, env)) return res.sendStatus(404);
     return next();
   });
   router.get(shell.asset, (_req, res) => res.set('Cache-Control', 'private, max-age=31536000, immutable').type('css').send(shell.css));
+  router.get(base + '/lessons/:slug/cards/:id', async (req, res) => {
+    const { slug, id } = req.params;
+    if (!slugOK(slug) || !slugOK(id)) return res.sendStatus(404);
+    try {
+      const release = await readActive(source(), slug);
+      const unit = release?.data.units.find(u => u.id === id);
+      return unit?.fullCard ? res.json(fullCard.project(release, unit)) : res.sendStatus(404);
+    } catch { return res.sendStatus(503); }
+  });
   router.get(base + '/lessons', async (_req, res) => {
     res.set('Content-Security-Policy', shellPolicy([]));
     try { return res.type('html').send(views.catalog(await listLessons(source()))); }

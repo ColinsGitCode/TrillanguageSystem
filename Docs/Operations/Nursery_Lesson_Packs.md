@@ -37,3 +37,9 @@ node scripts/handbooks/lessonPack.js withdraw "$ROOT" "$SLUG" "$CURRENT_DIGEST"
 ```
 
 两条命令分别用于切回保留的旧版本、撤下当前课；不是依次执行。撤回后该课的正式页面及音频均不再提供（原版 30 句的兼容地址除外）。不要删除旧版本。备份教材素材根下 personal-handbooks/nursery 的完整目录，包含 library-v1 的 active、releases 以及首课旧版资源；在空目录恢复后重新检查课程数、版本摘要和音频。若出现遗留发布锁，应先确认没有活跃发布进程，不要无条件清锁。
+
+## 课程中的完整学习卡
+
+学习项可选使用 `fullCard`（与 `studyCard` 互斥）。提供 title、point、structure、scene、usage、mistakes，以及 examples（首例必须是当前项，以同课学习项 id 和中文译文 zh 引用）。例句、读音与音频取自该课程的现行版本。发布前用 lessonPack check 检查，保留旧版本供回退。
+
+从课内「打开完整学习卡」使用卡库同一弹窗；无弹层支持时链接可独立打开。私有校对卡只读，提供来源、选区复制、词典与朗读，不创建 generation 或学习队列，也不提供依赖卡库记录的高亮、笔记或删除。

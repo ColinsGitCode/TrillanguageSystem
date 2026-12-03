@@ -58,6 +58,7 @@ function mountNurseryPlayer() {
     reading.after(group);
     card.addEventListener('toggle', () => { if (!card.open && current?.card === card) stop(); });
   }
+  document.addEventListener('handbook:open-card', stop);
   window.addEventListener('pagehide', stop);
 }
 

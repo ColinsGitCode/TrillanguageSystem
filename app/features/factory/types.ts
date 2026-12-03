@@ -123,4 +123,5 @@ export type CardSelection = {
   title: string;
   cardType: CardType;
   generationId?: number;
+  lessonSource?: { title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string };
 };

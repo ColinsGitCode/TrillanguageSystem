@@ -1135,3 +1135,9 @@
   .react-card-modal, .card-note-panel { animation: card-surface-reveal 140ms ease-out; }
   @keyframes card-surface-reveal { from { opacity: 0; } to { opacity: 1; } }
 }
+html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transparent; }
+.lesson-card-status { width: fit-content; margin: 15vh auto; padding: var(--space-5); }
+.lesson-card-kana { font-size: .9em; color: var(--color-text-secondary); }
+[data-hide-lesson-readings] li:has(> .lesson-card-kana) { display: none; }
+[data-hide-lesson-readings] .lesson-card-kana { display: none; }
+.lesson-card-host .audio-btn[data-src$="-normal"], .lesson-card-host .audio-btn[data-src$="-slow"] { width: auto; min-width: 44px; padding-inline: 8px; }

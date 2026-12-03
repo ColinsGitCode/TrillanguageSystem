@@ -288,8 +288,8 @@ export function CardModal({
     annotations: CardAnnotation[];
   } | null>(null);
   const cardQuery = useQuery({
-    queryKey: ['card', selection.folder, selection.baseName],
-    queryFn: () => factoryApi.card(selection),
+    queryKey: selection.lessonSource ? ['handbook-modal', selection.folder, selection.baseName, selection.lessonSource.digest] : ['card', selection.folder, selection.baseName],
+    queryFn: () => selection.lessonSource ? Promise.resolve({ markdown: selection.lessonSource.markdown, record: null }) : factoryApi.card(selection),
   });
   const generationId = cardQuery.data?.record?.id || selection.generationId || null;
   const legacyRubyCard = LEGACY_RUBY_PATTERN.test(cardQuery.data?.markdown || '');
@@ -510,7 +510,8 @@ export function CardModal({
   }, []);
 
   const exampleAudioUrl = (source: string) => (
-    `/api/folders/${encodeURIComponent(selection.folder)}/files/${encodeURIComponent(source)}`
+    selection.lessonSource ? selection.lessonSource.audio[source] :
+      `/api/folders/${encodeURIComponent(selection.folder)}/files/${encodeURIComponent(source)}`
   );
 
   useEffect(() => {
@@ -528,6 +529,7 @@ export function CardModal({
     const source = button?.dataset.src;
     if (!source) return;
     const url = exampleAudioUrl(source);
+    if (!url) return;
     if (prefetchedAudioRef.current.has(url) || prefetchingAudioRef.current.has(url)) return;
     prefetchingAudioRef.current.add(url);
     const prefetching = prefetchingAudioRef.current;
@@ -1015,6 +1017,7 @@ export function CardModal({
       contentRef.current?.querySelectorAll('.audio-btn.is-playing').forEach((node) => node.classList.remove('is-playing'));
       button.classList.add('is-playing');
       const url = exampleAudioUrl(source);
+      if (!url) { button.classList.remove('is-playing'); return; }
       void cardAudio.playUrl(
         prefetchedAudioRef.current.get(url) || url,
         {
@@ -1169,7 +1172,7 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
+      <section className="react-card-modal" data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
             <h1 id="react-card-title" title={displayTitle}>{displayTitle}</h1>
@@ -1194,7 +1197,7 @@ export function CardModal({
             event.currentTarget.querySelector<HTMLButtonElement>(`[data-card-tab="${next}"]`)?.focus();
           }}>
             <button id={`${tabsId}-content`} data-card-tab="content" type="button" role="tab" aria-controls={`${tabsId}-content-panel`} tabIndex={tab === 'content' ? 0 : -1} aria-selected={tab === 'content'} className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>学习内容</button>
-            <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>生成信息</button>
+            <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>{selection.lessonSource ? '卡片来源' : '生成信息'}</button>
           </nav>
           <div className="card-head-actions">
             {!readOnly && selection.cardType === 'trilingual' && generationId && (
@@ -1279,7 +1282,8 @@ export function CardModal({
           )}
           </div>
           <div role="tabpanel" id={`${tabsId}-intel-panel`} aria-labelledby={`${tabsId}-intel`} tabIndex={0} hidden={tab !== 'intel'}>
-          {tab === 'intel' && (
+          {tab === 'intel' && selection.lessonSource && <p>保育园日语 · {selection.lessonSource.lessonTitle} · 第 {selection.baseName} 句。课程原句与音频，不加入今日学习。</p>}
+          {tab === 'intel' && !selection.lessonSource && (
             <Suspense fallback={<div className="modal-panel-loading" role="status">正在载入生成信息…</div>}>
               <DeferredCardEngagementSummary generationId={generationId ? Number(generationId) : null} />
               <DeferredIntelPanel record={cardQuery.data?.record || null} />
@@ -1369,11 +1373,11 @@ export function CardModal({
                   triggerRef={lookupTriggerRef} onKnowledge={openKnowledgeLookup} onNote={() => openNote()}
                   onPronunciation={() => setPronunciationDetailTokenKey(toolbar.pronunciationToken?.tokenKey || null)} /></Suspense>
               </div>
-              <div className="csa-primary-actions">
+              {!selection.lessonSource && <div className="csa-primary-actions">
                 <DeferredSelectionGenerateAction genMenuOpen={genMenuOpen} setGenMenuOpen={setGenMenuOpen}
                   generateTriggerRef={generateTriggerRef} pending={generateMutation.isPending} restoreGenerateTriggerFocus={restoreGenerateTriggerFocus}
                   types={SELECTION_CARD_TYPES} labels={CARD_TYPE_LABEL} onGenerate={(type) => generateMutation.mutate({ phrase: toolbar.phrase, cardType: type })} />
-              </div>
+              </div>}
             </div>
             </Suspense>
             {!toolbar.annotationId && <Suspense fallback={null}><DeferredSelectionScopeControls value={selectionScope} onChange={(scope) => void changeSelectionScope(scope)} /></Suspense>}

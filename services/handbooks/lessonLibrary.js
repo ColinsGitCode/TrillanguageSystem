@@ -33,6 +33,14 @@ function validateLesson(data) {
       ensure(Number.isSafeInteger(c.bytes) && c.bytes > 0 && c.bytes <= maxClip);
     }
   }
+  for (const u of data.units) {
+    const c = u.fullCard;
+    if (c === undefined) continue;
+    ensure(!u.studyCard && c && ['title', 'point', 'structure', 'scene', 'usage'].every(k => textOK(c[k], 500)));
+    ensure(Array.isArray(c.mistakes) && c.mistakes.length > 0 && c.mistakes.length <= 5 && c.mistakes.every(s => textOK(s, 500)));
+    ensure(Array.isArray(c.examples) && c.examples.length > 0 && c.examples.length <= 4 && c.examples[0]?.id === u.id);
+    ensure(c.examples.every(e => e && seen.has(e.id) && textOK(e.zh, 500)) && new Set(c.examples.map(e => e.id)).size === c.examples.length);
+  }
   return data;
 }
 function releaseDir(slug, digest) {

@@ -18,7 +18,11 @@ function unitView(slug, base, u, marked) {
       '</dd><dt>用法</dt><dd>' + escape(u.note) + '</dd><dt>易混点</dt><dd>' + escape(card.contrast) + '</dd></dl>' : '<p>' + escape(u.note) + '</p>') +
     (u.originalZh ? '<small>笔记原译：' + escape(u.originalZh) + '</small>' : '') +
     (marked ? markButton(slug, u.id, marked.get(u.id)) : '') + '</div></details>';
-  if (!card) return details + '<summary><small>' + escape(u.kind) + ' ' + u.id + '</small>' + escape(u.cue) + '</summary>' + answer;
+  if (!card) {
+    const row = details + '<summary><small>' + escape(u.kind) + ' ' + u.id + '</small>' + escape(u.cue) + '</summary>' + answer;
+    return u.fullCard ? '<div class="lesson-card-entry" id="' + frontId + '">' + row +
+      '<a data-lesson-card href="/lesson-card/' + slug + '/' + u.id + '">打开完整学习卡</a></div>' : row;
+  }
   return '<article class="unit-card" id="' + frontId + '" aria-labelledby="prompt-' + u.id + '"><p class="face-label">' +
     '<span>例句卡 ' + u.id + '</span> 回想面 · 中 → 日</p><h3 id="prompt-' + u.id + '">' + escape(card.front) +
     '</h3><p class="card-hint">试着用日语说一遍，再核对原句。</p>' + details +
