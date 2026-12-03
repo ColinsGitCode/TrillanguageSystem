@@ -34,15 +34,41 @@ function positiveIds(values) {
   return [...new Set((values || []).map(Number).filter((value) => Number.isSafeInteger(value) && value > 0))];
 }
 
+function isTextbookUnit(row) {
+  return row.unit_kind === 'textbook_en' || row.unit_kind === 'textbook_ja';
+}
+
+function expressionRevisionId(row) {
+  return Number(row.locator.expressionRevisionId || 0);
+}
+
+function readStudyExpressions(db, rows) {
+  const ids = [...new Set(rows.filter(isTextbookUnit).map(expressionRevisionId))];
+  const expressions = new Map();
+  // EN and JA often reference the same revision. Keep each IN list below SQLite's bind limit.
+  const batchSize = 500;
+  for (let i = 0; i < ids.length; i += batchSize) {
+    const batch = ids.slice(i, i + batchSize);
+    const found = db.prepare(`
+      SELECT id, official_en_text, official_ja_text FROM textbook_expression_revisions
+      WHERE id IN (${batch.map(() => '?').join(',')})
+    `).all(...batch);
+    for (const expression of found) expressions.set(Number(expression.id), expression);
+  }
+  return expressions;
+}
+
 function studyItemSources(db, options = {}) {
   const sourceRefIds = positiveIds(options.sourceRefIds);
   const sourceFilter = sourceRefIds.length
     ? `AND item.id IN (${sourceRefIds.map(() => '?').join(',')})`
     : '';
   const rows = db.prepare(`
-    SELECT item.*, generation.phrase, generation.card_type, generation.markdown_content,
-      generation.en_translation, generation.ja_translation, generation.zh_translation,
-      admission.status AS admission_status
+    SELECT item.id, item.unit_kind, item.unit_key, item.unit_locator_json, item.content_revision, item.content_hash,
+      CASE WHEN item.unit_kind = 'scenario_bilingual' THEN generation.markdown_content END AS markdown_content,
+      CASE WHEN item.unit_kind = 'grammar_ja' THEN generation.phrase END AS phrase,
+      CASE WHEN item.unit_kind = 'trilingual_en' THEN generation.en_translation END AS en_translation,
+      CASE WHEN item.unit_kind IN ('grammar_ja', 'trilingual_ja') THEN generation.ja_translation END AS ja_translation
     FROM study_items item
     JOIN generations generation ON generation.id = item.generation_id
     JOIN learning_source_admissions admission ON admission.generation_id = item.source_generation_id
@@ -52,10 +78,12 @@ function studyItemSources(db, options = {}) {
       ${sourceFilter}
     ORDER BY item.id
   `).all(...sourceRefIds);
+  for (const row of rows) row.locator = parseJson(row.unit_locator_json);
+  const expressions = readStudyExpressions(db, rows);
   const sources = [];
   const unresolved = [];
   for (const row of rows) {
-    const locator = parseJson(row.unit_locator_json);
+    const locator = row.locator;
     const base = {
       sourceKind: 'study_item',
       sourceRefId: Number(row.id),
@@ -67,11 +95,8 @@ function studyItemSources(db, options = {}) {
       unresolved.push({ ...base, reason: 'whole-card-extractor-unavailable' });
       continue;
     }
-    if (row.unit_kind === 'textbook_en' || row.unit_kind === 'textbook_ja') {
-      const expression = db.prepare(`
-        SELECT official_en_text, official_ja_text
-        FROM textbook_expression_revisions WHERE id = ?
-      `).get(Number(locator.expressionRevisionId || 0));
+    if (isTextbookUnit(row)) {
+      const expression = expressions.get(expressionRevisionId(row));
       if (!expression) {
         unresolved.push({ ...base, reason: 'textbook-expression-revision-missing' });
         continue;

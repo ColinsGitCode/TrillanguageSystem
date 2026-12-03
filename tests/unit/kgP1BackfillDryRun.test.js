@@ -9,6 +9,7 @@ const databaseModule = require('../../services/storage/databaseService');
 const { DatabaseService } = databaseModule;
 const {
   buildKnowledgeBackfillManifest,
+  studyItemSources,
 } = require('../../services/kg/application/buildKnowledgeBackfillManifest');
 const { prepareSourceText, stripJapaneseRuby } = require('../../services/kg/domain/sourceTextQuality');
 const { buildKnowledgePointIdentity, buildSurfaceIdentity } = require('../../services/kg/domain/knowledgeIdentity');
@@ -83,6 +84,58 @@ function seedSources(db) {
 }
 
 test.after(() => databaseModule.close());
+
+test('source extraction limits Markdown to scenarios and batches only requested textbook revisions', () => {
+  const database = new DatabaseService(':memory:');
+  const db = database.db;
+  try {
+    seedSources(db);
+    const generation = db.prepare('SELECT id FROM generations').pluck().get();
+    const revision = db.prepare('SELECT id FROM textbook_expression_revisions').pluck().get();
+    db.prepare('UPDATE generations SET markdown_content=? WHERE id=?').run(
+      '### 01.\n- **英文**: Test scene.\n- **日本語**: テスト。', generation);
+    const insert = db.prepare(`INSERT INTO study_items(generation_id, source_generation_id, unit_key,
+      unit_kind, unit_locator_json, content_hash, content_revision, lifecycle, created_at_utc, updated_at_utc)
+      VALUES (?, ?, ?, ?, ?, ?, 1, 'active', ?, ?)`);
+    const add = (key, kind, locator) => Number(insert.run(generation, generation, key, kind,
+      JSON.stringify(locator), HASH_A, NOW, NOW).lastInsertRowid);
+    add('scene', 'scenario_bilingual', { sourceHeading: '01' });
+    for (let i = 0; i < 501; i++) add('missing-' + i, 'textbook_en', { expressionRevisionId: revision + i + 1 });
+    const en = add('book-en', 'textbook_en', { expressionRevisionId: String(revision) });
+    const ja = add('book-ja', 'textbook_ja', { expressionRevisionId: revision });
+
+    let expressionReads = 0;
+    let unusedMarkdownBytes = 0;
+    const observed = { prepare(sql) {
+      const stmt = db.prepare(sql);
+      if (/FROM textbook_expression_revisions\b/i.test(sql)) {
+        const count = method => (...args) => { expressionReads++; return stmt[method](...args); };
+        return { get: count('get'), all: count('all') };
+      }
+      if (!/FROM study_items item\b/i.test(sql)) return stmt;
+      return { all(...args) {
+        const rows = stmt.all(...args);
+        for (const row of rows) if (row.unit_kind !== 'scenario_bilingual') {
+          unusedMarkdownBytes += Buffer.byteLength(row.markdown_content || '');
+        }
+        return rows;
+      } };
+    } };
+    const result = studyItemSources(observed);
+    assert.equal(result.unresolved.filter(s => s.reason === 'textbook-expression-revision-missing').length, 501);
+    assert.deepEqual(result.sources.filter(s => s.locator.unitKind === 'scenario_bilingual').map(s => s.text),
+      ['Test scene.', 'テスト。']);
+    const book = result.sources.filter(s => [en, ja].includes(s.sourceRefId));
+    assert.deepEqual(book.map(s => [s.language, s.text]), [['en', 'Good morning.'], ['ja', 'おはようございます。']]);
+    assert.ok(expressionReads > 0 && expressionReads < 5, `unexpected textbook queries: ${expressionReads}`);
+    assert.equal(unusedMarkdownBytes, 0);
+    expressionReads = 0;
+    assert.deepEqual(studyItemSources(observed, { sourceRefIds: [ja] }), { sources: [book[1]], rowCount: 1, unresolved: [] });
+    assert.equal(expressionReads, 1);
+  } finally {
+    database.close();
+  }
+});
 
 test('KG source preparation strips Japanese ruby and rejects target-language or markup drift', () => {
   assert.equal(stripJapaneseRuby('<ruby>引<rt>ひ</rt></ruby>き<ruby>継<rt>つ</rt></ruby>ぐ'), '引き継ぐ');
