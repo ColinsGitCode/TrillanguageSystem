@@ -46,6 +46,11 @@ function evidenceMatchesSource(evidence, source) {
     && evidence.language === source.language;
 }
 
+// A bilingual study item is reconciled as one job; textbook languages are separate jobs.
+function sourceIdentity(kind, refId, language) {
+  return `${kind}:${Number(refId)}:${kind === 'textbook_expression' ? language : ''}`;
+}
+
 function terminalSkipCoversMissingSource(db, descriptor, matchingEvidenceCount) {
   const row = db.prepare(`
     SELECT result_json FROM kg_source_sync_jobs
@@ -70,10 +75,18 @@ function buildKnowledgeSyncPlan({ db } = {}) {
   const textbook = publishedTextbookSources(db);
   const currentSources = [...study.sources, ...textbook];
   const activeEvidence = db.prepare(`
-    SELECT * FROM kg_evidence
+    SELECT source_kind, source_ref_id, source_revision, language, source_content_hash FROM kg_evidence
     WHERE lifecycle = 'active' AND source_kind IN ('study_item', 'textbook_expression')
     ORDER BY source_kind, source_ref_id, language, id
   `).all();
+
+  const evidenceBySource = new Map();
+  for (const row of activeEvidence) {
+    const key = sourceIdentity(row.source_kind, row.source_ref_id, row.language);
+    const bucket = evidenceBySource.get(key);
+    if (bucket) bucket.push(row);
+    else evidenceBySource.set(key, [row]);
+  }
 
   const descriptorMap = new Map();
   const currentGroups = new Map();
@@ -86,11 +99,7 @@ function buildKnowledgeSyncPlan({ db } = {}) {
   }
 
   for (const { descriptor, sources } of currentGroups.values()) {
-    const sourceEvidence = activeEvidence.filter((evidence) => (
-      evidence.source_kind === descriptor.sourceKind
-      && Number(evidence.source_ref_id) === descriptor.sourceRefId
-      && (!descriptor.language || evidence.language === descriptor.language)
-    ));
+    const sourceEvidence = evidenceBySource.get(sourceIdentity(descriptor.sourceKind, descriptor.sourceRefId, descriptor.language)) || [];
     const missing = sources.some((source) => !sourceEvidence.some((evidence) => evidenceMatchesSource(evidence, source)));
     const matchingEvidenceCount = sourceEvidence.filter((evidence) => (
       Number(evidence.source_revision) === descriptor.sourceRevision
@@ -107,10 +116,10 @@ function buildKnowledgeSyncPlan({ db } = {}) {
   }
 
   const currentIdentity = new Set(currentSources.map((source) => (
-    `${source.sourceKind}:${source.sourceRefId}:${source.sourceKind === 'textbook_expression' ? source.language : ''}`
+    sourceIdentity(source.sourceKind, source.sourceRefId, source.language)
   )));
   for (const evidence of activeEvidence) {
-    const identity = `${evidence.source_kind}:${evidence.source_ref_id}:${evidence.source_kind === 'textbook_expression' ? evidence.language : ''}`;
+    const identity = sourceIdentity(evidence.source_kind, evidence.source_ref_id, evidence.language);
     if (currentIdentity.has(identity)) continue;
     const descriptor = absentDescriptor(evidence);
     descriptorMap.set(descriptorKey(descriptor), descriptor);

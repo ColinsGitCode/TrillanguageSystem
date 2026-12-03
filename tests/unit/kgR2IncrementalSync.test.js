@@ -112,6 +112,73 @@ test('KG-R2 outbox is idempotent, FIFO, retryable, and restart-recoverable', () 
   }
 });
 
+test('reconciliation groups bilingual study evidence but never borrows textbook evidence with the same ID', () => {
+  const database = new DatabaseService(':memory:');
+  const db = database.db;
+  try {
+    const { enId, jaId } = seedEligiblePair(db);
+    db.prepare("UPDATE study_items SET unit_kind='scenario_bilingual' WHERE id=?").run(enId);
+    db.prepare("UPDATE study_items SET lifecycle='archived' WHERE id=?").run(jaId);
+    const insertEvidence = db.prepare(`
+      INSERT INTO kg_evidence(evidence_key, source_kind, source_ref_id, source_revision, language,
+        source_text, source_content_hash, evidence_role, created_at_utc, updated_at_utc)
+      VALUES (?, ?, ?, 1, ?, 'fixture', ?, 'primary', ?, ?)
+    `);
+    insertEvidence.run(HASH_A, 'study_item', enId, 'en', HASH_A, NOW, NOW);
+    insertEvidence.run(HASH_B, 'textbook_expression', enId, 'ja', HASH_A, NOW, NOW);
+    const plan = () => buildKnowledgeSyncPlan({ db }).descriptors;
+    const active = { operation: 'active', sourceKind: 'study_item', sourceRefId: enId,
+      sourceRevision: 1, language: '', sourceContentHash: HASH_A };
+    const absent = { ...active, operation: 'absent', sourceKind: 'textbook_expression', language: 'ja' };
+    assert.deepEqual(plan(), [absent, active]);
+
+    jobs.enqueueJob(db, active, { now: NOW });
+    const claimed = jobs.claimNextJob(db, { now: NOW });
+    jobs.finishJob(db, claimed.id, 'succeeded', { skipped: 1, resolved: 1 }, { now: NOW });
+    assert.deepEqual(plan(), [absent]);
+
+    db.prepare("UPDATE kg_evidence SET source_revision=2 WHERE source_kind='study_item'").run();
+    assert.deepEqual(plan(), [absent, active]);
+    db.prepare("UPDATE kg_evidence SET source_revision=1 WHERE source_kind='study_item'").run();
+    insertEvidence.run('c'.repeat(64), 'study_item', enId, 'ja', HASH_A, NOW, NOW);
+    db.prepare('DELETE FROM kg_source_sync_jobs WHERE id=?').run(claimed.id);
+    assert.deepEqual(plan(), [absent]);
+  } finally {
+    database.close();
+  }
+});
+
+test('reconciliation visits evidence in proportion to the input, not once per source', () => {
+  const database = new DatabaseService(':memory:');
+  const db = database.db;
+  try {
+    const { generationId } = seedEligiblePair(db);
+    const add = db.prepare(`INSERT INTO study_items (generation_id, source_generation_id, unit_key,
+      unit_kind, unit_locator_json, content_hash, content_revision, lifecycle, created_at_utc, updated_at_utc)
+      VALUES (?, ?, ?, 'trilingual_en', '{}', ?, 1, 'active', ?, ?)`);
+    for (let i = 0; i < 64; i++) add.run(generationId, generationId, 'fixture-' + i, HASH_A, NOW, NOW);
+    db.exec(`INSERT INTO kg_evidence (evidence_key, source_kind, source_ref_id, source_revision, language,
+      source_text, source_content_hash, evidence_role, created_at_utc, updated_at_utc)
+      SELECT printf('%064x', id), 'study_item', id, 1, CASE unit_kind WHEN 'trilingual_ja' THEN 'ja' ELSE 'en' END,
+        'fixture', content_hash, 'primary', created_at_utc, updated_at_utc FROM study_items`);
+    let reads = 0;
+    const counted = { prepare(sql) {
+      const stmt = db.prepare(sql);
+      if (!/FROM kg_evidence\b/i.test(sql)) return stmt;
+      return { all: () => stmt.all().map(row => {
+        const kind = row.source_kind;
+        return Object.defineProperty(row, 'source_kind', { get() { reads++; return kind; } });
+      }) };
+    } };
+    const plan = buildKnowledgeSyncPlan({ db: counted });
+    assert.deepEqual(plan.descriptors, []);
+    assert.equal(plan.summary.activeEvidence, 66);
+    assert.ok(reads > 0 && reads <= 8 * plan.summary.activeEvidence, `unexpected evidence visits: ${reads}`);
+  } finally {
+    database.close();
+  }
+});
+
 test('KG-R2 worker drains a durable job without enabling the feature globally', async () => {
   const database = new DatabaseService(':memory:');
   try {
