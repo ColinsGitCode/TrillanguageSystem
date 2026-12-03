@@ -1825,6 +1825,25 @@ test.describe.serial('React Cards Factory P3 + P4 + CA-P5', () => {
       await page.keyboard.press('Escape');
     }
   });
+  test('a long card title stays inside a phone-width modal instead of widening it', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.getByTestId('react-file-list').locator('button').filter({ hasText: '〜なくなった' }).click();
+    const modal = page.locator('.react-card-modal');
+    await expect(modal).toBeVisible();
+    // The title truncates with an ellipsis, but its full text once sized the
+    // modal's only grid column, so focusing the close button scrolled the
+    // whole card sideways. The fixtures' titles are short; lengthen one.
+    await page.locator('.card-head-title h1').evaluate((h1) => { h1.textContent = '本日もよろしくお願いいたします：今天也请多关照'.repeat(2); });
+    await page.getByTestId('react-card-modal-close').focus();
+    const layout = await modal.evaluate((node) => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, scrollLeft: node.scrollLeft }));
+    expect(layout.scrollWidth).toBeLessThanOrEqual(layout.clientWidth);
+    expect(layout.scrollLeft).toBe(0);
+    const close = await page.getByTestId('react-card-modal-close').boundingBox();
+    expect(close.x + close.width).toBeLessThanOrEqual(390);
+    await page.keyboard.press('Escape');
+  });
+
   test('reading toolbar adjusts scopes, explains on demand and saves a linked note', async ({ page, request }) => {
     let explainCalls = 0;
     await page.route('**/api/local-glossary/capabilities', (route) => route.fulfill({ json: { success: true, contextExplanation: true } }));
