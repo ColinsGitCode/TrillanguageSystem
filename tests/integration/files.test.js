@@ -96,6 +96,18 @@ test.describe('/api/folders/:folder/files/:file', () => {
     assert.equal(revalidated.status, 304);
   });
 
+  test.it('serves card text as an inert document', async () => {
+    fs.writeFileSync(path.join(records, '20260101', 'card.md'), '# Card\n\n<img src=x onerror="alert(1)">');
+    const response = await rawGet('/api/folders/20260101/files/card.md');
+    assert.equal(response.status, 200);
+    assert.match(response.body.toString(), /^# Card/);
+    assert.equal(response.headers['content-security-policy'], "default-src 'none'; frame-ancestors 'none'; sandbox");
+    assert.equal(response.headers['x-content-type-options'], 'nosniff');
+    // Audio keeps its own headers and is played from page and Blob URLs.
+    const clip = await rawGet('/api/folders/20260101/files/clip_ja_1.wav');
+    assert.equal(clip.headers['content-security-policy'], undefined);
+  });
+
   test.it('never reads outside the named folder', async () => {
     for (const requestPath of [
       '/api/folders/20260101/files/..%2F20260101x%2Fsecret.md',

@@ -67,7 +67,15 @@ router.get('/api/folders/:folder/files/:file', (req, res) => {
         return;
     }
     try {
-        res.send(readFileInFolder(req.params.folder, req.params.file));
+        const content = readFileInFolder(req.params.folder, req.params.file);
+        // Card text is read with fetch, but res.send labels a string text/html,
+        // so a card opened directly would render its model-written Markdown as
+        // a page on this origin. The policy keeps such a page inert.
+        res.set({
+            'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'; sandbox",
+            'X-Content-Type-Options': 'nosniff',
+        });
+        res.send(content);
     } catch (e) { res.status(404).send('Not Found'); }
 });
 

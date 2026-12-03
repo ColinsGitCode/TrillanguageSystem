@@ -440,7 +440,7 @@ Generated files live under RECORDS_PATH. Do not expose RECORDS_PATH through expr
 - Never commit a real DeepSeek key.
 - Generated HTML rejects script, iframe, object, and embed.
 - Card HTML is sanitized with DOMPurify.
-- HTML responses use CSP.
+- HTML responses use CSP. `app/entry.server.tsx` gives every React Router page a fresh nonce and the policy in `app/lib/document-policy.mjs`: scripts only from this origin or carrying that nonce (no `unsafe-inline`/`unsafe-eval`), media from this origin or Blob URLs, requests to this origin, and `frame-ancestors 'self'`, so only this origin can frame a page (the nursery handbook embeds `/lesson-card/...`). A new inline script must get its nonce from React Router, not loosen `script-src`. Card text from the files route is sent with `default-src 'none'; sandbox` and `nosniff`. `npm run test:architecture` checks the header and nonces on the production build, and `tests/e2e/page-security-policy.spec.js` fails on any browser policy violation.
 - File paths must remain constrained under RECORDS_PATH.
 - Test-only endpoints mount only under E2E_TEST_MODE=1.
 

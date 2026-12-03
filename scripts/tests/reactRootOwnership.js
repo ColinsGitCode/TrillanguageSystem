@@ -43,6 +43,31 @@ async function assertResponse(baseUrl, route, status, expectedText) {
   }
 }
 
+// Every React Router page carries a per-response nonce in its policy, and every
+// inline script in the page carries that same nonce.
+async function assertDocumentPolicy(baseUrl, route) {
+  const response = await fetch(baseUrl + route);
+  const policy = response.headers.get('content-security-policy') || '';
+  const nonce = /script-src 'self' 'nonce-([A-Za-z0-9+/=]+)'/u.exec(policy)?.[1];
+  if (!nonce) throw new Error(route + ': missing nonce script-src policy: ' + policy);
+  for (const directive of ["frame-ancestors 'self'", "object-src 'none'", "base-uri 'self'"]) {
+    if (!policy.includes(directive)) throw new Error(route + ': policy lacks ' + directive);
+  }
+  if (/'unsafe-inline'|'unsafe-eval'/u.test(policy.split('; ').find(d => d.startsWith('script-src')))) {
+    throw new Error(route + ': script-src must not allow unsafe inline or eval');
+  }
+  const html = await response.text();
+  const scripts = [...html.matchAll(/<script\b([^>]*)>/gu)].map(match => match[1]);
+  if (!scripts.length) throw new Error(route + ': page has no scripts to check');
+  for (const attributes of scripts) {
+    if (/\bsrc=/u.test(attributes)) continue;
+    if (!attributes.includes('nonce="' + nonce + '"')) {
+      throw new Error(route + ': inline script without the response nonce: <script' + attributes + '>');
+    }
+  }
+  return nonce;
+}
+
 async function main() {
   const port = await getFreePort();
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'three-lans-react-root-'));
@@ -72,6 +97,10 @@ async function main() {
     // 创建学习卡 now lives inside the on-demand composer drawer, so the marker
     // is the trigger that server-rendered HTML must still carry.
     await assertResponse(baseUrl, '/', 200, '新建学习卡');
+    const firstNonce = await assertDocumentPolicy(baseUrl, '/');
+    await assertDocumentPolicy(baseUrl, '/learn');
+    await assertDocumentPolicy(baseUrl, '/no-such-page');
+    if (firstNonce === await assertDocumentPolicy(baseUrl, '/')) throw new Error('page nonce must change per response');
     await assertResponse(baseUrl, '/__rr-poc', 404);
     await assertResponse(baseUrl, '/index.html', 404);
     await assertResponse(baseUrl, '/api/health', 200);
