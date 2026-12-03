@@ -478,4 +478,24 @@ test('launchd renders daily LaunchAgent plist with RunAtLoad=false and Umask=0o0
   assert.match(xml, /<key>Hour<\/key>\s*<integer>4<\/integer>/);
   assert.match(xml, /<key>Minute<\/key>\s*<integer>15<\/integer>/);
   assert.match(xml, /<string>scheduled<\/string>/);
+  assert.match(xml, /<string>--deadline-seconds<\/string>\s*<string>3600<\/string>/);
+});
+
+test('snapshot names why a child process failed, including a timeout that writes no stderr', () => {
+  const { spawnSync } = require('node:child_process');
+  const recordable = /^[A-Za-z0-9_.:-]{1,80}$/;
+
+  const slow = spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 5000)'], { timeout: 200 });
+  assert.equal(String(slow.stderr || ''), '');
+  assert.equal(snapshot.childFailureReason(slow), 'timeout');
+  assert.match(`snapshot_tar_failed:${snapshot.childFailureReason(slow)}`, recordable);
+
+  const killed = spawnSync(process.execPath, ['-e', 'process.kill(process.pid, "SIGKILL")']);
+  assert.equal(snapshot.childFailureReason(killed), 'signal_SIGKILL');
+
+  const exited = spawnSync(process.execPath, ['-e', 'process.exit(3)']);
+  assert.equal(snapshot.childFailureReason(exited), 'exit_3');
+
+  const missing = spawnSync('/nonexistent/tlans-no-such-binary');
+  assert.equal(snapshot.childFailureReason(missing), 'spawn_ENOENT');
 });

@@ -40,7 +40,9 @@ const {
 
 const TARGET_NAME = 'google_drive';
 const DEFAULT_LOCAL_OUTBOX_KEEP = 2;
-const DEFAULT_DEADLINE_SECONDS = 900;
+// One hour: launchd runs the job at background priority, where packing the
+// 1 GB textbook payload alone takes four to five minutes (2026-12-03).
+const DEFAULT_DEADLINE_SECONDS = 3600;
 
 function loadDrivePolicy(rootDir = DEFAULT_REMOTE_BACKUP_ROOT) {
   const policyPath = path.join(rootDir, 'drive-policy.json');
@@ -275,6 +277,7 @@ async function runBackupAndUpload({
   client = null,
   now = null,
   uploadChunkBytes = undefined,
+  deadlineAt = undefined,
 } = {}) {
   const startedAt = now || new Date();
   ensurePrivateDir(rootDir);
@@ -321,6 +324,7 @@ async function runBackupAndUpload({
         includeCardAudio: policy.include_card_audio,
         includeTextbooks: policy.include_textbooks,
         now: startedAt,
+        deadlineAt,
       });
     }
 
@@ -501,7 +505,7 @@ async function main() {
   }
 
   if (action !== 'run' && action !== 'upload-only') {
-    console.error('Usage: node scripts/backup/upload.js <run|upload-only|status> [--origin manual|scheduled] [--root <dir>] [--deadline-seconds 900]');
+    console.error('Usage: node scripts/backup/upload.js <run|upload-only|status> [--origin manual|scheduled] [--root <dir>] [--deadline-seconds 3600]');
     return 2;
   }
 
@@ -510,6 +514,7 @@ async function main() {
     throw new Error('invalid_run_origin');
   }
   const deadlineSeconds = Number(flags['deadline-seconds'] || DEFAULT_DEADLINE_SECONDS);
+  const deadlineAt = Date.now() + Math.max(30, deadlineSeconds) * 1000;
   const timer = setTimeout(() => {
     console.error(JSON.stringify({ status: 'FAIL', error_type: 'TimeoutError', error_code: 'drive_backup_deadline' }));
     process.exit(124);
@@ -521,6 +526,7 @@ async function main() {
       origin,
       rootDir,
       createSnapshot: action === 'run',
+      deadlineAt,
     });
     console.log(JSON.stringify(result));
     return 0;

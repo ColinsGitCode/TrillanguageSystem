@@ -52,6 +52,29 @@ const EXCLUDED_TOP_LEVEL_RECORD_DIRS = new Set([
 const EXCLUDED_RECORD_EXTS = new Set(['.db', '.db-wal', '.db-shm', '.sqlite', '.bak']);
 const CARD_AUDIO_EXTS = new Set(['.mp3', '.wav']);
 
+// Time a snapshot may take when the caller gives no deadline (upload.js does).
+const DEFAULT_SNAPSHOT_BUDGET_MS = 900_000;
+
+// A synchronous child blocks the event loop, so upload.js's deadline timer
+// cannot interrupt it: each child that moves backup data gets the time left
+// before the run's deadline. A fixed 300 s cap, sized for a 40 MB payload,
+// killed the final tar once textbook audio grew the payload to 1 GB and
+// launchd's background priority made it seven times slower (2026-12-03).
+function remainingMs(deadlineAt) {
+  return Math.max(1_000, deadlineAt - Date.now());
+}
+
+// Why a child failed, as a code upload.js can record. A child killed by its
+// timeout writes no stderr, which is why that failure read only
+// "snapshot_tar_failed:".
+function childFailureReason(res) {
+  if (res.error) {
+    return res.error.code === 'ETIMEDOUT' ? 'timeout' : `spawn_${res.error.code || 'error'}`;
+  }
+  if (res.signal) return `signal_${res.signal}`;
+  return `exit_${res.status}`;
+}
+
 function generateRunId(now = new Date()) {
   const iso = now.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   return `${iso}-${crypto.randomBytes(4).toString('hex')}`;
@@ -252,7 +275,7 @@ function copyFilteredTree(sourceRoot, destRoot, filterFn) {
   return copied;
 }
 
-function streamCommandToFile(command, args, destPath, { timeout = 300_000 } = {}) {
+function streamCommandToFile(command, args, destPath, { timeout = DEFAULT_SNAPSHOT_BUDGET_MS } = {}) {
   ensurePrivateDir(path.dirname(destPath));
   const flags = fs.constants.O_WRONLY
     | fs.constants.O_CREAT
@@ -269,22 +292,21 @@ function streamCommandToFile(command, args, destPath, { timeout = 300_000 } = {}
     fs.closeSync(fd);
   }
   if (res.status !== 0) {
-    const stderr = (res.stderr || '').toString('utf8').slice(0, 200);
-    throw new Error(`command_stream_failed:${stderr || res.status}`);
+    throw new Error(`command_stream_failed:${childFailureReason(res)}`);
   }
   return fs.statSync(destPath).size;
 }
 
-function extractTarFileToDir(tarFilePath, destDir) {
+function extractTarFileToDir(tarFilePath, destDir, { timeout = DEFAULT_SNAPSHOT_BUDGET_MS } = {}) {
   ensurePrivateDir(destDir);
   if (!fs.existsSync(tarFilePath) || fs.statSync(tarFilePath).size === 0) return;
   const res = spawnSync('tar', ['-xf', tarFilePath, '-C', destDir], {
-    timeout: 300_000,
+    timeout,
     env: tarEnv({ COPYFILE_DISABLE: '1' }),
     stdio: 'pipe',
   });
   if (res.status !== 0) {
-    throw new Error(`tar_extract_failed:${(res.stderr || '').toString('utf8').slice(0, 160)}`);
+    throw new Error(`tar_extract_failed:${childFailureReason(res)}`);
   }
 }
 
@@ -296,6 +318,7 @@ function collectFromDockerCompose({
   includeCardAudio = false,
   includeTextbooks = true,
   textbookSourcesDir = null,
+  deadlineAt = Date.now() + DEFAULT_SNAPSHOT_BUDGET_MS,
 }) {
   const dbDest = path.join(stagingDir, 'db', 'trilingual_records.db');
   ensurePrivateDir(path.dirname(dbDest));
@@ -318,13 +341,14 @@ function collectFromDockerCompose({
 
   try {
     execFileSync(composeCommand, ['exec', '-T', viewerService, 'node', '-e', containerBackupScript], {
-      timeout: 300_000,
+      timeout: remainingMs(deadlineAt),
       stdio: 'pipe',
     });
     const dbBytes = streamCommandToFile(
       composeCommand,
       ['exec', '-T', viewerService, 'cat', snapName],
-      dbDest
+      dbDest,
+      { timeout: remainingMs(deadlineAt) }
     );
     if (dbBytes === 0) {
       throw new Error('docker_sqlite_snapshot_empty');
@@ -384,9 +408,10 @@ function collectFromDockerCompose({
         'exec', '-T', viewerService, 'sh', '-c',
         `if [ -s "${listFile}" ]; then tar -C /data/trilingual_records -T "${listFile}" -cf -; fi`,
       ],
-      recordsTarPath
+      recordsTarPath,
+      { timeout: remainingMs(deadlineAt) }
     );
-    extractTarFileToDir(recordsTarPath, path.join(stagingDir, 'records'));
+    extractTarFileToDir(recordsTarPath, path.join(stagingDir, 'records'), { timeout: remainingMs(deadlineAt) });
   } finally {
     try {
       execFileSync(composeCommand, ['exec', '-T', viewerService, 'rm', '-f', listFile], {
@@ -407,9 +432,10 @@ function collectFromDockerCompose({
           'exec', '-T', viewerService, 'sh', '-c',
           'if [ -d /data/textbooks ] && [ "$(ls -A /data/textbooks 2>/dev/null)" ]; then tar -C /data/textbooks -cf - .; fi',
         ],
-        tbWorkTarPath
+        tbWorkTarPath,
+        { timeout: remainingMs(deadlineAt) }
       );
-      extractTarFileToDir(tbWorkTarPath, path.join(stagingDir, 'textbook_work'));
+      extractTarFileToDir(tbWorkTarPath, path.join(stagingDir, 'textbook_work'), { timeout: remainingMs(deadlineAt) });
     } finally {
       try { fs.unlinkSync(tbWorkTarPath); } catch {}
     }
@@ -524,6 +550,7 @@ async function createEncryptedSnapshot({
   includeTextbooks = true,
   now = new Date(),
   runId = null,
+  deadlineAt = Date.now() + DEFAULT_SNAPSHOT_BUDGET_MS,
 }) {
   assertPrivateFile(publicKeyPath, { maxBytes: 16384 });
   const publicPem = fs.readFileSync(publicKeyPath);
@@ -558,6 +585,7 @@ async function createEncryptedSnapshot({
         includeCardAudio,
         includeTextbooks,
         textbookSourcesDir,
+        deadlineAt,
       });
     } else if (sourceMode === 'local') {
       if (!dbPath) throw new Error('local_db_path_required');
@@ -600,12 +628,12 @@ async function createEncryptedSnapshot({
       'tar',
       ['-czf', tarPath, '-C', stagingDir, '.'],
       {
-        timeout: 300_000,
+        timeout: remainingMs(deadlineAt),
         env: tarEnv({ COPYFILE_DISABLE: '1' }),
       }
     );
     if (tarRes.status !== 0) {
-      throw new Error(`snapshot_tar_failed:${(tarRes.stderr || '').toString('utf8').slice(0, 160)}`);
+      throw new Error(`snapshot_tar_failed:${childFailureReason(tarRes)}`);
     }
     fs.chmodSync(tarPath, 0o600);
 
@@ -647,5 +675,6 @@ module.exports = {
   inspectSqliteFile,
   backupLocalSqlite,
   shouldIncludeRecordFile,
+  childFailureReason,
   createEncryptedSnapshot,
 };

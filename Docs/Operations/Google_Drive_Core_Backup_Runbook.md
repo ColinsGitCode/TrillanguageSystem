@@ -14,7 +14,7 @@
    - 导出后校验 `PRAGMA integrity_check == ok`，并记录 `schema_migrations` 版本与核心表行数到 `manifest.json`。
 2. **卡片文本产物**（`records/`）：
    - 仅收集 `/data/trilingual_records` 下的活跃卡片文本产物（`.md`、`.html`、`.json` 等），自动排除历史备份目录（`backups/`、`kg-r0/`、`kg-r1/`、`kg-r2/`）与体积庞大的旧 `.db`/`.sqlite`/`.bak` 副本。
-   - 卡片音频（`.mp3`/`.wav`，可通过本地 Kokoro/VOICEVOX 再生）默认不纳入每日全量包（`include_card_audio: false`），使单日加密归档保持在 ~35–45 MB；如需包含，可在 `drive-policy.json` 中显式改为 `true`。
+   - 卡片音频（`.mp3`/`.wav`，可通过本地 Kokoro/VOICEVOX 再生）默认不纳入每日全量包（`include_card_audio: false`）；如需包含，可在 `drive-policy.json` 中显式改为 `true`。不含教材时单日加密归档约 35–45 MB；2026-12-01 起教材正式朗读（约 7,000 段）与教材素材入包，单日约 0.96 GB（2026-12-03 实测）。
 3. **教材课程核心资产**（默认开启，`include_textbooks: true`）：
    - `textbook_work/`（`/data/textbooks`，教材正式 EN/JA 单句 TTS）；
    - `textbook_sources/`（宿主机 `/Users/colin/ThreeLANS/textbook_sources`，教材截图、官方音频、Manifest、dry-run summary）。
@@ -123,6 +123,8 @@ ssh ts_x86_mac 'plutil -lint /Users/colin/Library/LaunchAgents/com.threelans.cor
 ```
 
 > 说明：plist 中固定 `RunAtLoad = false`、`Umask = 0o077`，加载任务不会立即伪造计划运行；请等待次日 `04:15` 后查看状态确认首次 `scheduled` 运行成功。
+>
+> 时限：plist 中 `ProcessType = Background`，macOS 会压低这类任务的 CPU 与磁盘优先级。2026-12-03 实测，同样 1 GB 的最终打包在前台约 40 秒，在后台优先级下约 4.5 分钟。整轮时限默认 `--deadline-seconds 3600`。快照中搬运数据的每个子进程，时限都是“距整轮截止还剩多少时间”，不设固定上限，因为同步子进程运行时整轮计时器无法打断它。子进程失败时，错误码写明原因：`timeout`、`signal_<信号>`、`exit_<退出码>` 或 `spawn_<错误>`。2026-12-03 的 `snapshot_tar_failed:` 是被旧的 300 秒固定上限掐断的，被掐断的子进程不留 stderr，所以原因一栏是空的。
 
 查看运行状态：
 

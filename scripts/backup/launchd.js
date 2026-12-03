@@ -8,6 +8,8 @@ const { writePrivateFileAtomic } = require('./fsGuards');
 const DEFAULT_LABEL = 'com.threelans.core-backup.daily';
 const DEFAULT_NODE_BIN = '/usr/local/bin/node';
 const DEFAULT_REPO_ROOT = '/Users/colin/ThreeLANS/source-repository';
+// Same as upload.js: the job runs at background priority (see the runbook).
+const DEFAULT_DEADLINE_SECONDS = 3600;
 
 function escapeXml(str) {
   return String(str)
@@ -50,7 +52,7 @@ function buildLaunchAgentConfig({
   hour = 4,
   minute = 15,
   timezone = 'Asia/Tokyo',
-  deadlineSeconds = 900,
+  deadlineSeconds = DEFAULT_DEADLINE_SECONDS,
 } = {}) {
   if (!/^[A-Za-z0-9._-]{3,120}$/.test(label)) {
     throw new Error('invalid_launchd_label');
@@ -139,7 +141,7 @@ function main() {
     hour: flags.hour !== undefined ? Number(flags.hour) : 4,
     minute: flags.minute !== undefined ? Number(flags.minute) : 15,
     timezone: flags.tz || 'Asia/Tokyo',
-    deadlineSeconds: flags['deadline-seconds'] !== undefined ? Number(flags['deadline-seconds']) : 900,
+    deadlineSeconds: flags['deadline-seconds'] !== undefined ? Number(flags['deadline-seconds']) : DEFAULT_DEADLINE_SECONDS,
   });
 
   if (flags.output) {
