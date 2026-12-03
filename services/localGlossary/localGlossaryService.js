@@ -157,7 +157,10 @@ async function findPair(pairs, language, term) {
   const querySurfaces = new Set(term.aliases.map((item) => normalizeSurface(item).toLocaleLowerCase(language === 'en' ? 'en-US' : 'ja-JP')));
   for (const pair of pairs) {
     if (pair.language !== language) continue;
-    const normalized = await normalizeTerm(pair.source, language);
+    // A card or textbook pair translates one form. Deinflecting it as broadly
+    // as the selection would give 楽しい the translation of the textbook's
+    // 楽しかった (刚才真愉快), so its source keeps the narrower rule.
+    const normalized = await normalizeTerm(pair.source, language, { inflectedPhrases: false });
     const candidates = normalized.aliases.map((item) => normalizeSurface(item).toLocaleLowerCase(language === 'en' ? 'en-US' : 'ja-JP'));
     if (candidates.some((item) => querySurfaces.has(item))) return pair;
   }

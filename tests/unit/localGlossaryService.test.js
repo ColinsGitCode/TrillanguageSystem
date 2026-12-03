@@ -47,6 +47,85 @@ test('normalizes English inflections and a single Japanese conjugation conservat
   assert.equal(japanese.canonicalForm, '食べる');
 });
 
+test('maps an inflected Japanese selection to its dictionary form after the form as written', async () => {
+  const cases = {
+    落ち着いて: ['落ち着いて', '落ち着く'],
+    挟んで: ['挟んで', '挟む'],
+    乱れています: ['乱れています', '乱れる'],
+    寝ちゃった: ['寝ちゃった', '寝る'],
+    楽しかった: ['楽しかった', '楽しい'],
+    楽しくて: ['楽しくて', '楽しい'],
+    見ないで: ['見ないで', '見る'],
+    言われて: ['言われて', '言われる', '言う'],
+    受診しました: ['受診しました', '受診する', '受診'],
+    処方してもらいました: ['処方してもらいました', '処方する', '処方'],
+    体を動かして: ['体を動かして', '体を動かす'],
+    楽しみにしています: ['楽しみにしています', '楽しみにする'],
+    活発な: ['活発な', '活発'],
+    元気でした: ['元気でした', '元気'],
+  };
+  for (const [text, aliases] of Object.entries(cases)) {
+    const term = await normalizeTerm(text, 'ja');
+    assert.deepEqual(term.aliases, aliases, text);
+    assert.equal(term.normalizedForm, aliases[1], text);
+  }
+});
+
+test('leaves Japanese words and phrases that are not one inflected word as written', async () => {
+  for (const text of ['体を動かす', '読み聞かせ', 'じゃれ合う', '楽しそう', '起きた後', '入園してから', 'ています', '依然として']) {
+    const term = await normalizeTerm(text, 'ja');
+    assert.deepEqual(term.aliases, [text], text);
+    assert.equal(term.normalizedForm, text, text);
+  }
+});
+
+test('does not give a dictionary-form selection the translation of an inflected card sentence', async () => {
+  const database = new DatabaseService(':memory:');
+  try {
+    const generationId = Number(database.db.prepare(`
+      INSERT INTO generations(
+        phrase, phrase_language, card_type, source_mode, llm_provider, llm_model,
+        folder_name, base_filename, md_file_path, html_file_path, meta_file_path,
+        markdown_content, content_hash, generation_date, request_id
+      ) VALUES (
+        '楽しかった', 'ja', 'trilingual', 'input', 'deepseek', 'deepseek-v4-pro',
+        '20261204', 'local-glossary', '/tmp/fun.md', '/tmp/fun.html', '/tmp/fun.json',
+        @markdown, @hash, '2026-12-04', @requestId
+      )
+    `).run({
+      hash: HASH,
+      requestId: `local-glossary-fun-${Date.now()}`,
+      markdown: ['# 楽しかった', '## 2. 日本語', '- **例句1**: 楽しかった。', '  - 刚才真愉快。'].join('\n'),
+    }).lastInsertRowid);
+    const service = new LocalGlossaryService({ database, llmEnabled: false });
+    await service.createEntry({ language: 'ja', canonicalForm: '楽しい', zhGloss: '开心、有趣', sourceKind: 'imported' });
+    const dictionaryForm = await service.lookup({ language: 'ja', text: '楽しい', generationId });
+    assert.equal(dictionaryForm.gloss.zhGloss, '开心、有趣');
+    const asWritten = await service.lookup({ language: 'ja', text: '楽しかった', generationId });
+    assert.equal(asWritten.gloss.sourceKind, 'current-card');
+    assert.equal(asWritten.gloss.zhGloss, '刚才真愉快。');
+  } finally {
+    database.close();
+  }
+});
+
+test('finds a local entry stored by dictionary form from its te-form selection', async () => {
+  const database = new DatabaseService(':memory:');
+  try {
+    const service = new LocalGlossaryService({ database, llmEnabled: false });
+    await service.createEntry({ language: 'ja', canonicalForm: '落ち着く', zhGloss: '平静、稳定', sourceKind: 'imported' });
+    await service.createEntry({ language: 'ja', canonicalForm: '受診', zhGloss: '就诊', sourceKind: 'imported' });
+    const teForm = await service.lookup({ language: 'ja', text: '落ち着いて' });
+    assert.equal(teForm.status, 'exact');
+    assert.equal(teForm.gloss.zhGloss, '平静、稳定');
+    const suru = await service.lookup({ language: 'ja', text: '受診しました' });
+    assert.equal(suru.gloss.zhGloss, '就诊');
+    assert.equal(suru.status, 'candidate');
+  } finally {
+    database.close();
+  }
+});
+
 test('reads an exact Chinese example translation from the current card without writing glossary rows', async () => {
   const database = new DatabaseService(':memory:');
   try {
