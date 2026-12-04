@@ -75,7 +75,6 @@ services:
       - TTS_EN_SPEED=1.0
       - TTS_EN_VOICE=af_bella
       - TTS_EN_MODEL=hexgrad/Kokoro-82M
-      - HTML_RENDER_MODE=local
       - TTS_JA_ENDPOINT=${TTS_JA_ENDPOINT:-http://tts-ja:50021}
       - TTS_JA_TYPE=${TTS_JA_TYPE:-voicevox}
       - TTS_JA_SBV2_ENDPOINT=${TTS_JA_SBV2_ENDPOINT:-}

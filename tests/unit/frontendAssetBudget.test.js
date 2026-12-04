@@ -106,3 +106,17 @@ test('frontend budget rejects global CSS growth and eager CardModal imports', ()
     assert.match(result.failures[1], /eagerly imports deferred module CardModal/u);
   });
 });
+
+test('frontend budget rejects a page route that has no budget of its own', () => {
+  withFixture((clientDir) => {
+    const manifest = fixtureManifest();
+    manifest.routes['routes/practice'] = {
+      module: '/assets/factory.js',
+      imports: [],
+      css: [],
+    };
+    const result = evaluateFrontendBudgets({ clientDir, budgetConfig: budget, manifest });
+    assert.equal(result.failures.length, 1);
+    assert.match(result.failures[0], /routes\/practice has no initial-asset budget/u);
+  });
+});

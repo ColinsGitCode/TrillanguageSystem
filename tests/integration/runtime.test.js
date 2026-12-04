@@ -222,6 +222,54 @@ test.describe('/api/runtime and workspace access middleware', () => {
     }
   });
 
+  test.it('keeps sentence practice to the owner workspace, even in a writable high-cost sandbox', async () => {
+    const workspaceId = 'sandbox_runtime_practice';
+    const instanceRoot = path.join(tmpRoot, workspaceId);
+    const policy = resolveWorkspacePolicy({
+      WORKSPACE_MODE: 'sandbox',
+      DEPLOYMENT_EXPOSURE: 'public',
+      SANDBOX_INSTANCE_ID: workspaceId,
+      SANDBOX_STORAGE_ROOT: tmpRoot,
+      SANDBOX_WRITE_ENABLED: 'true',
+      SANDBOX_HIGH_COST_ENABLED: 'true',
+      DB_PATH: path.join(instanceRoot, 'database', 'records.db'),
+      RECORDS_PATH: path.join(instanceRoot, 'records'),
+      TEXTBOOK_SOURCE_ROOT: path.join(instanceRoot, 'source'),
+      TEXTBOOK_WORK_PATH: path.join(instanceRoot, 'work'),
+      SELECTION_TTS_CACHE_PATH: path.join(instanceRoot, 'tts-cache'),
+    });
+    const quotaService = new SandboxQuotaService(policy, { generation: 1, ocr: 0, tts: 0, storageBytes: 1_000_000 });
+    const owner = await listen(createApp({ workspacePolicy: resolveWorkspacePolicy({}) }));
+    const sandbox = await listen(createApp({ workspacePolicy: policy, sandboxQuotaService: quotaService }));
+    try {
+      const ownerHistory = await fetch(`${owner.baseUrl}/api/sentence-practice/history`);
+      assert.equal(ownerHistory.status, 200);
+
+      const requests = [
+        ['GET', '/api/sentence-practice/history'],
+        ['POST', '/api/sentence-practice/prompts'],
+        ['POST', '/api/sentence-practice/1/answer'],
+        ['PATCH', '/api/sentence-practice/1'],
+      ];
+      for (const [method, url] of requests) {
+        const response = await fetch(`${sandbox.baseUrl}${url}`, {
+          method,
+          headers: { 'content-type': 'application/json' },
+          body: method === 'GET' ? undefined : JSON.stringify({ language: 'ja', answer: 'x' }),
+        });
+        assert.equal(response.status, 403, `${method} ${url}`);
+        assert.equal((await response.json()).code, 'PRACTICE_OWNER_ONLY', `${method} ${url}`);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+      }
+      const runtime = await (await fetch(`${sandbox.baseUrl}/api/runtime`)).json();
+      assert.equal(runtime.sandbox.quota.categories.generation.remaining, 1);
+    } finally {
+      await close(owner.server);
+      await close(sandbox.server);
+      fs.rmSync(instanceRoot, { recursive: true, force: true });
+    }
+  });
+
   test.it('caches card audio briefly for the owner, never in a sandbox, and keeps warm-up to the owner', async () => {
     const records = process.env.RECORDS_PATH;
     fs.mkdirSync(path.join(records, '20260102'), { recursive: true });

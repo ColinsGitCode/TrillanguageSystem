@@ -7,6 +7,11 @@
       "maxInitialRawBytes": 520000,
       "maxInitialGzipBytes": 165000
     },
+    "lesson-card": {
+      "label": "保育园课卡",
+      "maxInitialRawBytes": 520000,
+      "maxInitialGzipBytes": 165000
+    },
     "routes/learn": {
       "label": "今日学习",
       "maxInitialRawBytes": 500000,
@@ -41,6 +46,11 @@
       "label": "本地词典",
       "maxInitialRawBytes": 510000,
       "maxInitialGzipBytes": 165000
+    },
+    "routes/practice": {
+      "label": "练一句",
+      "maxInitialRawBytes": 455000,
+      "maxInitialGzipBytes": 147000
     }
   },
   "deferredModules": {
@@ -49,8 +59,8 @@
   },
   "chunkBudgets": {
     "CardModal": {
-      "maxRawBytes": 121000,
-      "maxGzipBytes": 40500
+      "maxRawBytes": 56000,
+      "maxGzipBytes": 19000
     },
     "IntelPanel": {
       "maxRawBytes": 3400,

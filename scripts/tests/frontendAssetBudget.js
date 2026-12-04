@@ -66,6 +66,15 @@ function evaluateFrontendBudgets({
     );
   }
 
+  // Every page route must carry its own budget, so a new page cannot grow unchecked.
+  for (const routeId of Object.keys(manifest.routes)) {
+    if (routeId !== 'root' && !budgetConfig.routes[routeId]) {
+      failures.push(
+        `${routeId} has no initial-asset budget in config/frontend-asset-budgets.json.`
+      );
+    }
+  }
+
   for (const [routeId, routeBudget] of Object.entries(budgetConfig.routes)) {
     const urls = initialRouteAssets(manifest, routeId);
     const assets = urls.map((url) => assetStats(clientDir, url));
