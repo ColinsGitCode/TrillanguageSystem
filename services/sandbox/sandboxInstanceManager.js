@@ -6,6 +6,23 @@ const http = require('node:http');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
+// These switches default on for the owner workspace. A sandbox keeps each one
+// off unless the gateway's own environment sets it, which is how sandboxes
+// behaved before the owner defaults were aligned with production.
+const OWNER_DEFAULT_ON_SWITCHES = Object.freeze([
+  'SELECTION_TTS_ENABLED',
+  'PRONUNCIATION_OVERLAY_ENABLED',
+  'PRONUNCIATION_ACTIONS_ENABLED',
+  'PRONUNCIATION_TELEMETRY_ENABLED',
+  'CARD_READER_V3_SHADOW_ENABLED',
+  'CARD_READER_V3_CANARY_ENABLED',
+  'LANGUAGE_METADATA_ENABLED',
+  'LANGUAGE_METADATA_EXTRACTION_ENABLED',
+  'LANGUAGE_METADATA_A2_ENABLED',
+  'LOCAL_GLOSSARY_LLM_ENABLED',
+  'NURSERY_HANDBOOK_ENABLED',
+]);
+
 function numberOption(value, fallback, { min = 1, max = Number.MAX_SAFE_INTEGER } = {}) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -242,6 +259,9 @@ class SandboxInstanceManager {
       UI_PERFORMANCE_ENABLED: process.env.PUBLIC_SANDBOX_UI_PERFORMANCE_ENABLED || '1',
       UI_PERFORMANCE_SAMPLE_RATE: process.env.PUBLIC_SANDBOX_UI_PERFORMANCE_SAMPLE_RATE || '0.1',
     };
+    for (const name of OWNER_DEFAULT_ON_SWITCHES) {
+      env[name] = String(process.env[name] || '').trim() || '0';
+    }
     return env;
   }
 
@@ -384,6 +404,7 @@ class SandboxInstanceManager {
 }
 
 module.exports = {
+  OWNER_DEFAULT_ON_SWITCHES,
   SandboxCapacityError,
   SandboxInstanceManager,
   isInside,

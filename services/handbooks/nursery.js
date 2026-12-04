@@ -9,7 +9,7 @@ const entry = 'personal-handbooks/nursery/core-30-v1/study.html';
 const reviewedHash = 'd7cc69391e72e2e336b406a1251a6bce0eb7a740ac399f614338dba7e3ad42b4';
 
 function nurseryEnabled(policy, env = process.env) {
-  return policy?.mode === 'owner' && parseFlag(env.NURSERY_HANDBOOK_ENABLED);
+  return policy?.mode === 'owner' && parseFlag(env.NURSERY_HANDBOOK_ENABLED, true);
 }
 
 async function readBounded(root, relative, limit) {

@@ -6,6 +6,7 @@ const { spawnSync } = require('node:child_process');
 
 delete process.env.KG_ENABLED;
 delete process.env.KG_PLANNING_ENABLED;
+delete process.env.KG_INCREMENTAL_SYNC_ENABLED;
 delete process.env.KG_LLM_ENRICHMENT_ENABLED;
 delete process.env.CARD_ANNOTATIONS_ENABLED;
 delete process.env.LANGUAGE_METADATA_ENABLED;
@@ -14,9 +15,9 @@ delete process.env.LANGUAGE_METADATA_A2_ENABLED;
 
 const cfg = require('../../lib/serverConfig');
 
-test('KG feature flags are disabled by default', () => {
-  assert.equal(cfg.KG_ENABLED, false);
-  assert.equal(cfg.KG_PLANNING_ENABLED, false);
+test('KG core and planning are on by default; LLM enrichment stays off', () => {
+  assert.equal(cfg.KG_ENABLED, true);
+  assert.equal(cfg.KG_PLANNING_ENABLED, true);
   assert.equal(cfg.KG_LLM_ENRICHMENT_ENABLED, false);
 });
 
@@ -24,10 +25,21 @@ test('card annotations are the default runtime path', () => {
   assert.equal(cfg.CARD_ANNOTATIONS_ENABLED, true);
 });
 
-test('JLM metadata and A2 cutover are disabled by default', () => {
-  assert.equal(cfg.LANGUAGE_METADATA_ENABLED, false);
-  assert.equal(cfg.LANGUAGE_METADATA_EXTRACTION_ENABLED, false);
-  assert.equal(cfg.LANGUAGE_METADATA_A2_ENABLED, false);
+test('JLM metadata and A2 cutover are on by default, as in production', () => {
+  assert.equal(cfg.LANGUAGE_METADATA_ENABLED, true);
+  assert.equal(cfg.LANGUAGE_METADATA_EXTRACTION_ENABLED, true);
+  assert.equal(cfg.LANGUAGE_METADATA_A2_ENABLED, true);
+});
+
+test('A2 stays off when either upstream metadata switch is turned off', () => {
+  for (const off of ['LANGUAGE_METADATA_ENABLED', 'LANGUAGE_METADATA_EXTRACTION_ENABLED']) {
+    const result = spawnSync(process.execPath, ['-e', "process.stdout.write(String(require('./lib/serverConfig').LANGUAGE_METADATA_A2_ENABLED))"], {
+      cwd: require('node:path').join(__dirname, '../..'),
+      env: { ...process.env, [off]: '0', LANGUAGE_METADATA_A2_ENABLED: '1' },
+      encoding: 'utf8',
+    });
+    assert.equal(result.stdout, 'false', off);
+  }
 });
 
 test.describe('serverConfig.toNumberOr', () => {

@@ -1,5 +1,7 @@
 'use strict';
 
+const { LANGUAGE_METADATA_A2_ENABLED } = require('../../lib/serverConfig');
+
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
@@ -112,7 +114,7 @@ test.describe('cardGenerationService DeepSeek provider wiring', () => {
       phrase: 'hello',
       filenameBase: 'base',
       cardType: 'trilingual',
-      omitInlineLoanwordAnnotations: false,
+      omitInlineLoanwordAnnotations: LANGUAGE_METADATA_A2_ENABLED,
     });
     assert.deepEqual(captured.options, {
       model: 'deepseek-v4-pro',

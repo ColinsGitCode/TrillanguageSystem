@@ -148,7 +148,7 @@ CardModal 读取 generation.id
 - API 不接收 Markdown，浏览器也不接收 CardDocument 或正文差异；
 - 报告不含标题、正文、选区、译文或读音，只含固定字段、计数、hash 与有界 code；
 - `GET` 只调用 `getGenerationById()`，集成测试用 SQLite `total_changes()` 证明前后不变；
-- `CARD_READER_V3_SHADOW_ENABLED` 代码与示例环境默认关闭，Compose 本地观察默认开启；
+- `CARD_READER_V3_SHADOW_ENABLED` 代码与示例环境默认关闭，Compose 本地观察默认开启（2026-12-05 起代码默认开启，与线上一致；见 CLAUDE.md 的功能开关说明）；
 - 页面 DOM 继续只有 `data-card-renderer-version="2"`，CR-P1 不授权 v3 可见 Canary；
 - 危险节点只进入 `UNSAFE_NODE_DROPPED` 等诊断统计，不进入 React 或 API 正文。
 
@@ -174,7 +174,7 @@ CardModal 读取 generation.id
 
 实施合同：
 
-- `CARD_READER_V3_CANARY_ENABLED` 代码与示例环境默认关闭；Compose 本地观察显式开启；
+- `CARD_READER_V3_CANARY_ENABLED` 代码与示例环境默认关闭；Compose 本地观察显式开启（2026-12-05 起代码默认开启，与线上一致；见 CLAUDE.md 的功能开关说明），试点卡片编号只写在运行目录的 `.env`；
 - `CARD_READER_V3_CANARY_GENERATION_IDS` 是唯一可见白名单，当前为 `1040,1039,1038`；
 - 浏览器只按 config 决定是否发起请求，服务端仍独立校验白名单、三语卡型、shadow parity 和零 diagnostics，不能信任前端；
 - CardDocument 由服务端 parser 生成；浏览器 bundle 不包含 Unified/Remark/Rehype；

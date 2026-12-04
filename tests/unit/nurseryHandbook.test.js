@@ -79,7 +79,7 @@ test('audio rollout verifies manifest and clip bytes; supports HEAD and Safari b
 
 test('private release route denies before reading, handles a missing release and never exposes siblings', async t => {
   const policy = { mode: 'owner' };
-  const env = {};
+  const env = { NURSERY_HANDBOOK_ENABLED: 'false' };
   let reads = 0;
   const app = express();
   app.use(createNurseryHandbookRouter(policy, { env, readPage: async () => {
@@ -105,4 +105,11 @@ test('private release route denies before reading, handles a missing release and
   const failure = await fetch(url);
   assert.equal(failure.status, 503);
   assert.doesNotMatch(await failure.text(), /private\/path/);
+});
+
+test('the handbook is on by default for the owner workspace only', () => {
+  const { nurseryEnabled } = require('../../services/handbooks/nursery');
+  assert.equal(nurseryEnabled({ mode: 'owner' }, {}), true);
+  assert.equal(nurseryEnabled({ mode: 'owner' }, { NURSERY_HANDBOOK_ENABLED: 'off' }), false);
+  assert.equal(nurseryEnabled({ mode: 'sandbox' }, {}), false);
 });

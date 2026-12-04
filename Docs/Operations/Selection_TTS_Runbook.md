@@ -16,8 +16,8 @@ curl -fsS http://127.0.0.1:3010/api/health
 curl -fsS http://127.0.0.1:3010/api/tts/selection
 ```
 
-代码与 `.env.example` 的安全默认值仍为关闭。Compose 本地部署通过
-`SELECTION_TTS_ENABLED=true` 开启。
+2026-12-05 起代码、Compose 与 `.env.example` 默认开启，与线上一致；
+`SELECTION_TTS_ENABLED=false` 关闭。
 
 关闭功能：
 
@@ -32,7 +32,7 @@ bin/compose up -d --no-build --no-deps viewer   # 先在 /Users/colin/ThreeLANS/
 
 | 环境变量 | 默认值 | 含义 |
 |---|---:|---|
-| `SELECTION_TTS_ENABLED` | `false` | 总开关 |
+| `SELECTION_TTS_ENABLED` | `true` | 总开关 |
 | `SELECTION_TTS_CACHE_PATH` | `/data/selection_tts_cache` | 独立缓存目录 |
 | `SELECTION_TTS_MAX_CHARS` | `300` | 服务端 code point 上限 |
 | `SELECTION_TTS_TIMEOUT_MS` | `15000` | provider timeout |

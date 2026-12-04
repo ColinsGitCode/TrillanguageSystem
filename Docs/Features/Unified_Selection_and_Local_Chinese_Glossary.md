@@ -82,7 +82,7 @@ DeepSeek 不参与普通查询。只有用户点击“AI 候选”时才调用�
 6. 取消会把 proposal 标为 `rejected`；
 7. 模型、prompt 版本、响应哈希和 token usage 留作审计，不保存完整模型原文。
 
-服务端默认关闭该能力：`LOCAL_GLOSSARY_LLM_ENABLED=0`。本地 owner Compose 可显式开启；关闭时返回 `LOCAL_GLOSSARY_LLM_DISABLED`，不得自动降级成其它远端模型。
+服务端默认关闭该能力：`LOCAL_GLOSSARY_LLM_ENABLED=0`（2026-12-05 起代码默认开启，与线上一致；见 CLAUDE.md 的功能开关说明）。本地 owner Compose 可显式开启；关闭时返回 `LOCAL_GLOSSARY_LLM_DISABLED`，不得自动降级成其它远端模型。
 
 ## 7. 数据与 API
 

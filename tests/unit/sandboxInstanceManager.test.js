@@ -7,10 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {
-  SandboxCapacityError,
-  SandboxInstanceManager,
-} = require('../../services/sandbox/sandboxInstanceManager');
+const { OWNER_DEFAULT_ON_SWITCHES, SandboxCapacityError, SandboxInstanceManager } = require('../../services/sandbox/sandboxInstanceManager');
 
 function fakeChild() {
   const child = new EventEmitter();
@@ -58,6 +55,32 @@ function managerFixture(overrides = {}) {
 }
 
 test.describe('public sandbox instance manager', () => {
+  test.it('keeps owner-default switches off in a sandbox unless the gateway sets them', async () => {
+    const saved = Object.fromEntries(OWNER_DEFAULT_ON_SWITCHES.map((name) => [name, process.env[name]]));
+    for (const name of OWNER_DEFAULT_ON_SWITCHES) delete process.env[name];
+    process.env.SELECTION_TTS_ENABLED = 'true';
+    process.env.KG_ENABLED = '1';
+    const fixture = managerFixture();
+    try {
+      await fixture.manager.createSession();
+      const env = fixture.environments[0];
+      assert.equal(env.SELECTION_TTS_ENABLED, 'true');
+      for (const name of OWNER_DEFAULT_ON_SWITCHES.filter((item) => item !== 'SELECTION_TTS_ENABLED')) {
+        assert.equal(env[name], '0', name);
+      }
+      assert.equal(env.KG_ENABLED, '0');
+      assert.equal(env.KG_PLANNING_ENABLED, '0');
+    } finally {
+      await fixture.manager.close();
+      fs.rmSync(fixture.rootDir, { recursive: true, force: true });
+      delete process.env.KG_ENABLED;
+      for (const [name, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
+  });
+
   test.it('creates one isolated process environment without owner paths', async () => {
     const fixture = managerFixture();
     try {

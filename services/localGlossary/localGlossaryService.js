@@ -453,7 +453,7 @@ class LocalGlossaryService {
     this.database = database;
     this.llm = llm;
     this.now = now;
-    this.llmEnabled = llmEnabled ?? envFlag('LOCAL_GLOSSARY_LLM_ENABLED');
+    this.llmEnabled = llmEnabled ?? envFlag('LOCAL_GLOSSARY_LLM_ENABLED', true);
   }
 
   async lookup(payload = {}) {

@@ -106,15 +106,15 @@ Public SaaS readiness adds no account, tenant, role or billing UI. `lib/workspac
 - `routes/cardReader.js`: CR-P1 shadow report and CR-P2 CardDocument Canary by generation id.
 - `routes/learning.js`: `/api/learning` plan, queue, session, review, Study Item and read-only history/metrics.
 - `routes/textbooks.js`: `/api/textbooks` import, reads, verification, publish, highlights, derivation jobs, official audio and per-expression TTS content (on by default; `TEXTBOOK_FEATURE_ENABLED=false` disables).
-- `routes/languageMetadata.js`: `/api/language-metadata` inspection, adjudication and job compensation; 404 unless `LANGUAGE_METADATA_ENABLED`.
+- `routes/languageMetadata.js`: `/api/language-metadata` inspection, adjudication and job compensation; 404 when `LANGUAGE_METADATA_ENABLED` is off.
 - `routes/annotations.js`: `/api/annotations` CRUD for `card_annotations` highlights and notes.
 - `routes/cardEngagement.js`: `POST /api/card-engagement/events` idempotent open/query events, per-card stats, today's summary.
-- `routes/kg.js`: `/api/kg` search, lookup submission, points, surfaces, Evidence, resolution cases; unavailable unless `KG_ENABLED`.
+- `routes/kg.js`: `/api/kg` search, lookup submission, points, surfaces, Evidence, resolution cases; unavailable when `KG_ENABLED` is off.
 - `routes/manualTags.js`: `/api/manual-tags` tag CRUD/archive, assignment replacement, tagged-target listing.
 - `routes/onboarding.js`: read-only first-run checklist at `GET /api/onboarding`.
 - `routes/pronunciation.js`: Japanese reading overlay and human reading corrections. `routes/pronunciationTelemetry.js`: allowlisted in-memory UI counters and their snapshot.
 - `routes/sentencePractice.js`: `/api/sentence-practice`, owner workspace only.
-- `routes/nurseryHandbook.js`: server-rendered `/handbook/nursery` pages, lesson audio, and the 还想练 marks at `/handbook/nursery/saved`; owner workspace and `NURSERY_HANDBOOK_ENABLED=true` only.
+- `routes/nurseryHandbook.js`: server-rendered `/handbook/nursery` pages, lesson audio, and the 还想练 marks at `/handbook/nursery/saved`; owner workspace only; `NURSERY_HANDBOOK_ENABLED=false` disables it.
 - `routes/testReset.js`: E2E-only reset. `routes/_shared.js`: shared route helpers.
 
 Routes under `/api/dashboard`, `/api/knowledge` and `/api/srs` do not exist and must return 404.
@@ -166,7 +166,7 @@ Do not create a second copy of backend services inside the React app. React serv
 - `localLlmService` is only an optional OpenAI-compatible OCR/development adapter.
 - English TTS: Kokoro, MP3. The `tts-en` container uses `TTS_EN_THREADS` (default 3) for `OMP_NUM_THREADS`/`MKL_NUM_THREADS`; do not raise it on the 4-core X86-MAC (measurements: `Docs/Architecture/TTS_Model_Selection.md`).
 - Japanese TTS: VOICEVOX, WAV. Style-Bert-VITS2 is archived behind an opt-in Compose profile.
-- Provider errors use structured `Error.code`, `Error.status` and `Error.payload`. Do not classify errors by matching message text.
+- Provider errors use structured `Error.code`, `Error.status` and `Error.payload`. Do not classify errors by matching message text; the same holds for SQLite errors (for example `SQLITE_CONSTRAINT_UNIQUE`) and textbook contract errors (`contractErrorCode` in `manifestContract.mjs`).
 
 **Selection TTS** (`Docs/Features/Selection_TTS_Product_and_Technical_Design.md`) is a desktop-only, on-demand English/Japanese tool on the same providers through `synthesizeSpeech()` and the shared priority coordinator: interactive work goes before waiting batch work, with a 5-second anti-starvation window for batch progress.
 
@@ -186,7 +186,7 @@ Detail: `Docs/Features/Unified_Selection_and_Local_Chinese_Glossary.md` and `Doc
 
 ## Japanese language metadata
 
-`services/languageMetadata/` owns JLM foreign-origin proposals (detail and ADR: `Docs/Features/LLM_Generated_Japanese_Linguistic_Metadata_Design.md`, `Docs/Architecture/Language_Metadata_Proposal_ADR.md`). `LANGUAGE_METADATA_ENABLED`, `LANGUAGE_METADATA_EXTRACTION_ENABLED` and `LANGUAGE_METADATA_A2_ENABLED` default false; A2 is effective only with the first two.
+`services/languageMetadata/` owns JLM foreign-origin proposals (detail and ADR: `Docs/Features/LLM_Generated_Japanese_Linguistic_Metadata_Design.md`, `Docs/Architecture/Language_Metadata_Proposal_ADR.md`). `LANGUAGE_METADATA_ENABLED`, `LANGUAGE_METADATA_EXTRACTION_ENABLED` and `LANGUAGE_METADATA_A2_ENABLED` default on, as in production; A2 is effective only with the first two.
 
 - Card generation only enqueues a durable job after persistence; a separate worker calls the provider with a timeout and a persisted three-attempt budget, and recovers interrupted jobs after restart. Enqueue failure is recorded in `generation_errors`; `POST /api/language-metadata/jobs` is idempotent compensation. The result never enters `/api/generate`.
 - The pure validator re-locates every proposed katakana surface itself and rejects what it cannot locate; its `proposal_key` separator is NUL, never a space.
@@ -222,7 +222,7 @@ Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learn
 
 Detail: `Docs/Features/Nursery_Handbook.md`; publishing and rollback: `Docs/Operations/Nursery_Lesson_Packs.md`.
 
-- `/handbook/nursery` pages are server-rendered by `routes/nurseryHandbook.js` and `services/handbooks/`, owner workspace only, behind `NURSERY_HANDBOOK_ENABLED=true`. Their inline scripts are allowed by SHA-256 hashes computed from each script's source at module load, so editing a script updates its hash; a new inline script must export its hash and be added to the route's policy and tests. Never loosen the policy.
+- `/handbook/nursery` pages are server-rendered by `routes/nurseryHandbook.js` and `services/handbooks/`, owner workspace only, and off when `NURSERY_HANDBOOK_ENABLED=false`. Their inline scripts are allowed by SHA-256 hashes computed from each script's source at module load, so editing a script updates its hash; a new inline script must export its hash and be added to the route's policy and tests. Never loosen the policy.
 - Lessons come from the private library outside Git: `active/<slug>.json` points at a content-addressed release `releases/<slug>/<digest>/` holding a `nursery-lesson/v1` `lesson.json` and audio. Packs are checked, published, activated and withdrawn only with `scripts/handbooks/lessonPack.js`; reads verify the digest and fail closed.
 - Browsing writes nothing and creates no learning records or review tasks. The only server write is an explicit 还想练 mark in `nursery_practice_marks`; reading progress stays in the browser.
 - The lesson card reader `/lesson-card/:slug/:id` reuses CardModal through `LessonCardHost` with a `lessonSource`; only same-origin pages may frame it.
@@ -246,7 +246,7 @@ Current tables: generations; audio_files; observability_metrics; generation_erro
 
 **Learning Assistance 2.0** (LA-P0–P4 complete; `Docs/Architecture/Learning_Assistance_2_0_Domain_and_Data_ADR.md`). Online generation materializes eligible Study Items in the same transaction. Loading any learning page or `GET /api/learning/history` must stay read-only; history is derived from Review Events, queue snapshots and sessions without an analytics table. Historical skip counts are intentionally unavailable. `services/learning/planning` owns the synchronous, side-effect-free PlanningSignalProvider contract; providers run only after the base queue set is selected, and a missing, empty, failed, asynchronous or over-budget provider must preserve the base set and deterministic fallback order. Bucket 5 (`difficult-reappearance` and `manual-lookup`) always orders after due buckets 1–4 and before fresh bucket 6.
 
-**Knowledge Graph 2.0** (KG-P0–P3, KG-R0–R1 complete; `Docs/Architecture/Knowledge_Graph_2_0_Domain_and_Data_ADR.md`, `Docs/Operations/Knowledge_Graph_2_0_Runbook.md`). `KG_ENABLED`, `KG_PLANNING_ENABLED` and `KG_LLM_ENRICHMENT_ENABLED` default to disabled.
+**Knowledge Graph 2.0** (KG-P0–P3, KG-R0–R1 complete; `Docs/Architecture/Knowledge_Graph_2_0_Domain_and_Data_ADR.md`, `Docs/Operations/Knowledge_Graph_2_0_Runbook.md`). `KG_ENABLED`, `KG_PLANNING_ENABLED` and `KG_INCREMENTAL_SYNC_ENABLED` default on, as in production; `KG_LLM_ENRICHMENT_ENABLED` defaults off.
 
 - `applyKnowledgeBackfill` is the only initial-facts path: it needs an approved stable manifest hash, an empty KG store and a fresh source-hash match, and writes in one transaction; its CLI requires `--apply`, an SQLite backup path and a non-overwrite report path. Read the runbook before using it on a volume.
 - SQLite restore happens with the viewer stopped and the matching WAL/SHM removed before replacing the main database.
@@ -278,7 +278,7 @@ The image's `build-info.json` records the Git baseline commit, UTC build time, d
 ## Testing
 
 - Unit: `npm test` (node:test, in-memory SQLite where applicable).
-- Integration: `npm run test:integration` boots the real Express stack with `DB_PATH=:memory:`, `E2E_TEST_MODE=1` and a random port. `server.js` loads the checkout's `.env`, so the harness pins the language-metadata and KG flags off; a test file opts in with `TEST_LANGUAGE_METADATA_*` or `TEST_KG_*` before requiring the harness. Never let a developer `.env` decide a test result.
+- Integration: `npm run test:integration` boots the real Express stack with `DB_PATH=:memory:`, `E2E_TEST_MODE=1` and a random port. `server.js` loads the checkout's `.env`, so the harness pins the language-metadata, KG and local-glossary LLM switches off; a test file opts in with `TEST_LANGUAGE_METADATA_*`, `TEST_KG_*` or `TEST_LOCAL_GLOSSARY_LLM_ENABLED` before requiring the harness. Never let a developer `.env` decide a test result.
 - E2E: `npm run test:e2e` uses deterministic generation and OCR fixtures and does not validate real DeepSeek or TTS quality. Core coverage includes the three card types, queue success/failure/retry/detail, OCR, folder and card browsing, the CONTENT/INTEL modal, highlights and deletion, theme, keyboard, desktop layout, visual snapshots, and 404 for retired pages and APIs.
 - Full acceptance: `npm run test:acceptance`; Docker runtime is verified separately.
 - Never update visual baselines without inspecting the images.
@@ -288,6 +288,8 @@ The image's `build-info.json` records the Git baseline commit, UTC build time, d
 Use `lib/logger.js` (`LOG_LEVEL`, `LOG_PRETTY`, `LOG_SILENT`), not new console calls in backend code.
 
 `.env.example` lists every runtime variable with its default. Key groups: DeepSeek (`DEEPSEEK_API_KEY`, `DEEPSEEK_BASE_URL`, `DEEPSEEK_MODEL`, `DEEPSEEK_TIMEOUT_MS`); storage (`DB_PATH`, `RECORDS_PATH`, `RECORDS_TIMEZONE`); TTS (`TTS_EN_ENDPOINT`, `TTS_JA_ENDPOINT`); OCR (`OCR_PROVIDER`, `OCR_TESSERACT_ENDPOINT`, `OCR_LANGS`); optional local OCR/dev LLM (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_OCR_MODEL`); feature flags. Knowledge and SRS environment variables are retired and must not be reintroduced.
+
+Feature switches have one source of truth: their defaults in `lib/serverConfig.js` (plus `LOCAL_GLOSSARY_LLM_ENABLED` in `localGlossaryService` and `NURSERY_HANDBOOK_ENABLED` in `services/handbooks/nursery.js`), which match the owner deployment: everything on except `KG_LLM_ENRICHMENT_ENABLED`. Parse every switch with `lib/envFlag.js` (1/true/yes/on, 0/false/no/off, otherwise the default); never compare an environment value to `'1'` or `'true'` by hand. `docker-compose.yml` passes each switch as `${NAME:-}`, so an empty value means the code default and the runtime `.env` holds only real overrides, such as the per-database `CARD_READER_V3_CANARY_GENERATION_IDS`. A sandbox child keeps the owner-default switches off unless the gateway sets them (`OWNER_DEFAULT_ON_SWITCHES` in `sandboxInstanceManager.js`), and its KG switches stay off.
 
 ## Migration rules
 

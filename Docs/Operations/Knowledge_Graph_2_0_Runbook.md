@@ -5,19 +5,19 @@
 > 内容边界：回填 Manifest、SQLite 备份与 apply 报告保存在本地业务卷，禁止进入 Git
 
 > 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
-> 2026-12-05 X86-MAC 运行状态：`KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_INCREMENTAL_SYNC_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；代码和 `.env.example` 默认值仍全为 `0`。下文 2026-07 的验收记录发生在旧工作站上。
+> 2026-12-05 X86-MAC 运行状态：`KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_INCREMENTAL_SYNC_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；2026-12-05 起代码、Compose 和 `.env.example` 的默认值与此一致，只有 `KG_LLM_ENRICHMENT_ENABLED` 默认 `0`。下文 2026-07 的验收记录发生在旧工作站上。
 
 ## 1. 运行边界
 
 知识图谱只组织、解释和受限细排学习单元：它不拥有 FSRS，不直接写 Review Event 或 Schedule State。运行时开关分级如下：
 
-| 开关 | 能力 | 初始值 |
+| 开关 | 能力 | 默认值（2026-12-05 起） |
 |---|---|---:|
-| `KG_ENABLED` | `/api/kg`、显式 lookup 与 `/knowledge` 数据读取 | `0` |
-| `KG_PLANNING_ENABLED` | 只读 Graph signalReader 对既有基础队列细排 | `0` |
+| `KG_ENABLED` | `/api/kg`、显式 lookup 与 `/knowledge` 数据读取 | `1` |
+| `KG_PLANNING_ENABLED` | 只读 Graph signalReader 对既有基础队列细排 | `1` |
 | `KG_LLM_ENRICHMENT_ENABLED` | 未来异步候选提案，不属于 KG v1 | `0` |
 
-首次回填期间三项都必须保持 `0`。回填不产生 lookup 事件、复习事件或调度状态。
+在一个新库上首次回填期间，三项都必须在 `.env` 里显式设为 `0`。回填不产生 lookup 事件、复习事件或调度状态。
 
 ## 2. 回填器安全契约
 
@@ -177,7 +177,7 @@ bin/compose exec -T viewer node scripts/maintenance/kgR1PlanningCanary.js \
 
 ### 7.3 开启、复验与立即回退
 
-首次报告全部通过后，才允许把**本地运行环境**的 `KG_PLANNING_ENABLED` 设为 `1` 并重建 viewer；代码、Compose 与 `.env.example` 默认值继续保持 `0`。重建后再次使用新的输出路径执行同一命令，并检查 `/api/health`。
+首次报告全部通过后，才允许把**本地运行环境**的 `KG_PLANNING_ENABLED` 设为 `1` 并重建 viewer；当时代码、Compose 与 `.env.example` 默认值保持 `0`（2026-12-05 起已改为默认开启）。重建后再次使用新的输出路径执行同一命令，并检查 `/api/health`。
 
 当前没有生产学习计划时，planning 只处于“能力已开启但无持久化队列消费者”的休眠状态；不得为了观察而替用户创建计划。以后产生真实队列后，检查 queue snapshot 的 `graph-contract` diagnostics 和 explanation，仍必须满足集合/base-key 不变。
 
@@ -187,7 +187,7 @@ bin/compose exec -T viewer node scripts/maintenance/kgR1PlanningCanary.js \
 
 首次启用前后两份报告均为 `overallPass=true`。真实 volume 有 1 条 score 8 的 Graph signal，代表性 20 项集合中 Study Item 7 从 baseline 索引 6 细排到索引 0；集合、bucket、available/due 三键不变，强制失败精确回退。启用前/后 reader p95 分别为 0.0013ms / 0.0014ms，500 次探针均未超过 10ms；网络调用和 18 张观察表计数变化均为 0。
 
-本地环境已设为 `KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；代码与示例环境默认值仍全关。当前 API 返回 `plan:null`、`queue:null / not-created`，所以 planning 处于无持久化队列消费者的休眠状态。详细证据见 `Docs/TestReports/Knowledge_Graph_KG_R1_Canary_20260717.md`，JSON 报告留在业务卷、禁止进入 Git。
+本地环境已设为 `KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；2026-12-05 起代码与示例环境的默认值也与此一致。当前 API 返回 `plan:null`、`queue:null / not-created`，所以 planning 处于无持久化队列消费者的休眠状态。详细证据见 `Docs/TestReports/Knowledge_Graph_KG_R1_Canary_20260717.md`，JSON 报告留在业务卷、禁止进入 Git。
 
 ## 8. KG-R2 增量事实维护
 

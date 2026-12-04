@@ -21,10 +21,10 @@
 
 | 环境变量 | 默认 | 作用 |
 |---|---:|---|
-| `PRONUNCIATION_OVERLAY_ENABLED` | `false` | 返回 pronunciation document/token 并显示浮层 |
-| `PRONUNCIATION_ACTIONS_ENABLED` | `false` | 开启 Popover 的播放、查询、生成和纠音动作 |
+| `PRONUNCIATION_OVERLAY_ENABLED` | `true` | 返回 pronunciation document/token 并显示浮层 |
+| `PRONUNCIATION_ACTIONS_ENABLED` | `true` | 开启 Popover 的播放、查询、生成和纠音动作 |
 | `PRONUNCIATION_LEGACY_RUBY_READER_ENABLED` | `true` | 读取尚未迁移的历史 Ruby 输入 |
-| `PRONUNCIATION_TELEMETRY_ENABLED` | `false` | 开启不含正文的运行观测 |
+| `PRONUNCIATION_TELEMETRY_ENABLED` | `true` | 开启不含正文的运行观测 |
 
 Compose 验收环境会显式打开前两个和 telemetry；这不等于已经批准历史 Ruby 退役。
 

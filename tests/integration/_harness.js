@@ -37,6 +37,9 @@ process.env.RECORDS_PATH = tmpRecords;
 // requiring this harness.
 process.env.LANGUAGE_METADATA_ENABLED = process.env.TEST_LANGUAGE_METADATA_ENABLED || '0';
 process.env.LANGUAGE_METADATA_EXTRACTION_ENABLED = process.env.TEST_LANGUAGE_METADATA_EXTRACTION_ENABLED || '0';
+// DeepSeek glossary proposals and explanations default on in production; route
+// tests never reach a real provider unless a test file opts in.
+process.env.LOCAL_GLOSSARY_LLM_ENABLED = process.env.TEST_LOCAL_GLOSSARY_LLM_ENABLED || '0';
 // The same holds for the Knowledge Graph flags. server.js loads the checkout's
 // .env, and a developer .env with KG_ENABLED=1 decided whether tests that never
 // asked for KG saw KG data: activity.test.js passed on such machines and failed
