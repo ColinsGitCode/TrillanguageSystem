@@ -40,6 +40,8 @@ Retired on 2026-07-13: Mission Control; Knowledge Hub and Knowledge OPS; the kno
     npm run test:public-sandbox
     npm run deploy:viewer            # see Traceable Viewer Deployment
 
+Node is 22 (`.nvmrc`, `engines`), matching the `node:22.22-alpine` image. `npm install` points `core.hooksPath` at `.githooks`, whose pre-commit hook runs lint and the React typecheck (about 15 seconds); `git commit --no-verify` skips it once.
+
 The Compose project name is `three_lans_system`; the viewer listens on 127.0.0.1:3010 of the host that runs it. On X86-MAC, operate the running stack only through `/Users/colin/ThreeLANS/bin/compose`, never raw `docker compose`.
 
 ## Host and workspace
@@ -108,9 +110,9 @@ Public SaaS readiness adds no account, tenant, role or billing UI. `lib/workspac
 - `routes/textbooks.js`: `/api/textbooks` import, reads, verification, publish, highlights, derivation jobs, official audio and per-expression TTS content (on by default; `TEXTBOOK_FEATURE_ENABLED=false` disables).
 - `routes/languageMetadata.js`: `/api/language-metadata` inspection, adjudication and job compensation; 404 when `LANGUAGE_METADATA_ENABLED` is off.
 - `routes/annotations.js`: `/api/annotations` CRUD for `card_annotations` highlights and notes.
-- `routes/cardEngagement.js`: `POST /api/card-engagement/events` idempotent open/query events, per-card stats, today's summary.
+- `routes/cardEngagement.js`: `POST /api/card-engagement/events` idempotent open/query events, per-card stats, today's summary. Event metadata keeps only an allowlist of flags, counts and short labels; other fields are dropped.
 - `routes/kg.js`: `/api/kg` search, lookup submission, points, surfaces, Evidence, resolution cases; unavailable when `KG_ENABLED` is off.
-- `routes/manualTags.js`: `/api/manual-tags` tag CRUD/archive, assignment replacement, tagged-target listing.
+- `routes/manualTags.js`: `/api/manual-tags` tag CRUD/archive, assignment replacement, tagged-target listing. Creating the name of an archived tag restores that tag; replacing a target's tags leaves archived-tag rows alone; deleting a card removes its assignments.
 - `routes/onboarding.js`: read-only first-run checklist at `GET /api/onboarding`.
 - `routes/pronunciation.js`: Japanese reading overlay and human reading corrections. `routes/pronunciationTelemetry.js`: allowlisted in-memory UI counters and their snapshot.
 - `routes/sentencePractice.js`: `/api/sentence-practice`, owner workspace only.
@@ -240,7 +242,7 @@ Detail: `Docs/Features/Nursery_Handbook.md`; publishing and rollback: `Docs/Oper
 
 SQLite uses better-sqlite3 with WAL, foreign keys, `busy_timeout`, bounded SQLITE_BUSY retry and an atomic `UPDATE ... RETURNING` queue claim. Startup requeues stale running jobs. SIGTERM/SIGINT stops HTTP intake, drains the current worker job, and only then closes SQLite.
 
-`database/schema.sql` is the complete desired-state schema. Existing-database transitions are versioned and idempotent under `database/migrations/` (001–019), with checksums recorded by `services/storage/db/migrationRunner.js`. Every schema change must update the full schema and add its transition in the same commit. `databaseService` initializes schema.sql, keeps `ensureSchemaMigrations` only for pre-runner compatibility, then runs the migration runner; do not add learning-domain migrations to `ensureSchemaMigrations`. SQL storage lives under `services/storage/db`; learning application and scheduling code lives under `services/learning`. `dropDeprecatedTables` permanently removes the legacy training, Knowledge, SRS, `card_reviews` and `user_preferences` tables; this destructive cleanup is part of the approved retirement.
+`database/schema.sql` is the complete desired-state schema. Existing-database transitions are versioned and idempotent under `database/migrations/` (001–019), with checksums recorded by `services/storage/db/migrationRunner.js`. Every schema change must update the full schema and add its transition in the same commit. `databaseService` initializes schema.sql, keeps `ensureSchemaMigrations` only to add columns that older databases lack (it creates no tables or indexes), then runs the migration runner, which checks after every run that each migration's tables exist and that 019's dropped tables are gone (a new migration adds its entry to `MIGRATION_POSTCONDITIONS`); do not add learning-domain migrations to `ensureSchemaMigrations`. SQL storage lives under `services/storage/db`; learning application and scheduling code lives under `services/learning`. `dropDeprecatedTables` permanently removes the legacy training, Knowledge, SRS, `card_reviews` and `user_preferences` tables; this destructive cleanup is part of the approved retirement.
 
 Current tables: generations; audio_files; observability_metrics; generation_errors; card_highlights (frozen snapshot); card_annotations; card_annotation_migration_events; generation_jobs; generation_job_events; card_tags; schema_migrations; learning_profiles; learning_source_admissions; learning_plans; study_items; learning_daily_queues; learning_queue_entries; learning_sessions; learning_review_events; learning_schedule_states; learning_manual_queue_intents; textbook_courses; textbook_tracks; textbook_track_revisions; textbook_track_assets; textbook_expressions; textbook_expression_revisions; textbook_card_derivations; textbook_operations; textbook_operation_events; textbook_expression_review_states; kg_points; kg_surface_forms; kg_evidence; kg_resolution_cases; kg_resolution_events; kg_point_transitions; kg_point_surface_links; kg_point_evidence_links; kg_lookup_events; kg_point_stats; kg_planning_signals; kg_source_sync_jobs; local_glossary_entries; local_glossary_proposals; local_dictionary_entries; local_glossary_lookup_events; language_metadata_jobs; language_metadata_proposals; card_engagement_events; manual_tag_definitions; manual_tag_assignments; pronunciation_documents; pronunciation_tokens; pronunciation_correction_events; sentence_practice_attempts; nursery_practice_marks; plus the `generations_fts` and `textbook_expressions_fts` virtual tables and triggers.
 
@@ -280,6 +282,9 @@ The image's `build-info.json` records the Git baseline commit, UTC build time, d
 - Unit: `npm test` (node:test, in-memory SQLite where applicable).
 - Integration: `npm run test:integration` boots the real Express stack with `DB_PATH=:memory:`, `E2E_TEST_MODE=1` and a random port. `server.js` loads the checkout's `.env`, so the harness pins the language-metadata, KG and local-glossary LLM switches off; a test file opts in with `TEST_LANGUAGE_METADATA_*`, `TEST_KG_*` or `TEST_LOCAL_GLOSSARY_LLM_ENABLED` before requiring the harness. Never let a developer `.env` decide a test result.
 - E2E: `npm run test:e2e` uses deterministic generation and OCR fixtures and does not validate real DeepSeek or TTS quality. Core coverage includes the three card types, queue success/failure/retry/detail, OCR, folder and card browsing, the CONTENT/INTEL modal, highlights and deletion, theme, keyboard, desktop layout, visual snapshots, and 404 for retired pages and APIs.
+- `tests/unit/docsAlignment.test.js` fails when this file's route or table list, `.env.example`, or the server containers' Compose environment drift from the code; fix the description in the same commit.
+- Every page route needs its own entry in `config/frontend-asset-budgets.json`; the budget check fails on a route without one.
+- `tests/e2e/nursery-handbook.spec.js` publishes a synthetic lesson into the E2E source root and fails on any page-policy refusal; real handbook content never enters tests.
 - Full acceptance: `npm run test:acceptance`; Docker runtime is verified separately.
 - Never update visual baselines without inspecting the images.
 
