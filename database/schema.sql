@@ -335,6 +335,7 @@ CREATE TABLE IF NOT EXISTS generation_jobs (
 
 CREATE INDEX IF NOT EXISTS idx_gj_status_created ON generation_jobs(status, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_gj_active_queue ON generation_jobs(cleared_at, status, id ASC);
+CREATE INDEX IF NOT EXISTS idx_gj_phrase_status ON generation_jobs(phrase_normalized, status);
 CREATE INDEX IF NOT EXISTS idx_gj_result_generation ON generation_jobs(result_generation_id);
 
 -- ========================================

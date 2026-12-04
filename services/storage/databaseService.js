@@ -185,91 +185,9 @@ class DatabaseService {
     });
 
     ensureGenerationsFtsInfrastructure(this.db);
-    cardTagsDomain.ensureSchema(this.db);
-    this.db.exec(`
-      CREATE TRIGGER IF NOT EXISTS generations_content_hash_required_insert
-      BEFORE INSERT ON generations
-      WHEN NEW.content_hash IS NULL OR length(trim(NEW.content_hash)) != 64
-      BEGIN
-        SELECT RAISE(ABORT, 'generations.content_hash must be a SHA-256 hash');
-      END;
-      CREATE TRIGGER IF NOT EXISTS generations_content_hash_required_update
-      BEFORE UPDATE OF content_hash ON generations
-      WHEN NEW.content_hash IS NULL OR length(trim(NEW.content_hash)) != 64
-      BEGIN
-        SELECT RAISE(ABORT, 'generations.content_hash must be a SHA-256 hash');
-      END;
-      CREATE UNIQUE INDEX IF NOT EXISTS idx_audio_generation_suffix
-        ON audio_files(generation_id, filename_suffix);
-    `);
 
-    // card_highlights: 兼容旧库（schema 17）
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS card_highlights (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        generation_id INTEGER,
-        folder_name TEXT NOT NULL,
-        base_filename TEXT NOT NULL,
-        source_hash TEXT NOT NULL,
-        version INTEGER NOT NULL DEFAULT 1,
-        html_content TEXT NOT NULL,
-        mark_count INTEGER NOT NULL DEFAULT 0,
-        highlighted_chars INTEGER NOT NULL DEFAULT 0,
-        updated_by TEXT DEFAULT 'ui',
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(folder_name, base_filename, source_hash),
-        FOREIGN KEY (generation_id) REFERENCES generations(id) ON DELETE CASCADE
-      );
-      CREATE INDEX IF NOT EXISTS idx_ch_generation ON card_highlights(generation_id);
-      CREATE INDEX IF NOT EXISTS idx_ch_file ON card_highlights(folder_name, base_filename);
-      CREATE INDEX IF NOT EXISTS idx_ch_updated_at ON card_highlights(updated_at DESC);
-    `);
-
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS generation_jobs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        job_type TEXT NOT NULL DEFAULT 'trilingual',
-        phrase_raw TEXT,
-        phrase_normalized TEXT NOT NULL,
-        source_mode TEXT,
-        target_folder TEXT,
-        llm_provider TEXT NOT NULL DEFAULT 'deepseek',
-        llm_model TEXT,
-        enable_compare INTEGER DEFAULT 0,
-        status TEXT NOT NULL DEFAULT 'queued',
-        attempts INTEGER NOT NULL DEFAULT 0,
-        max_retries INTEGER NOT NULL DEFAULT 2,
-        error_message TEXT,
-        source_context_json TEXT,
-        created_by_client TEXT,
-        result_generation_id INTEGER,
-        result_folder TEXT,
-        result_base_filename TEXT,
-        request_payload_json TEXT,
-        result_summary_json TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        started_at DATETIME,
-        finished_at DATETIME,
-        cleared_at DATETIME,
-        FOREIGN KEY (result_generation_id) REFERENCES generations(id) ON DELETE SET NULL
-      );
-      CREATE INDEX IF NOT EXISTS idx_gj_status_created ON generation_jobs(status, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_gj_active_queue ON generation_jobs(cleared_at, status, id ASC);
-      CREATE INDEX IF NOT EXISTS idx_gj_result_generation ON generation_jobs(result_generation_id);
-
-      CREATE TABLE IF NOT EXISTS generation_job_events (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        job_id INTEGER NOT NULL,
-        event_type TEXT NOT NULL,
-        payload_json TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (job_id) REFERENCES generation_jobs(id) ON DELETE CASCADE
-      );
-      CREATE INDEX IF NOT EXISTS idx_gje_job_created ON generation_job_events(job_id, created_at DESC);
-      CREATE INDEX IF NOT EXISTS idx_gje_type_created ON generation_job_events(event_type, created_at DESC);
-    `);
-
+    // database/schema.sql creates every table, index and trigger and runs first; this
+    // method only adds columns that databases older than those definitions still lack.
     ensureTableColumns(this.db, 'generation_jobs', [
       "job_type TEXT NOT NULL DEFAULT 'trilingual'",
       'phrase_raw TEXT',
@@ -290,9 +208,6 @@ class DatabaseService {
       'cleared_at DATETIME'
     ]);
 
-    this.db.exec(`
-      CREATE INDEX IF NOT EXISTS idx_gj_phrase_status ON generation_jobs(phrase_normalized, status);
-    `);
   }
 
   // ========== 写入操作 ==========

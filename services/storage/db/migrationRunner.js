@@ -97,6 +97,19 @@ const LANGUAGE_METADATA_TABLES = Object.freeze([
   'language_metadata_proposals',
 ]);
 
+const SENTENCE_PRACTICE_TABLES = Object.freeze([
+  'sentence_practice_attempts',
+]);
+
+const NURSERY_PRACTICE_MARK_TABLES = Object.freeze([
+  'nursery_practice_marks',
+]);
+
+const DROPPED_STATISTICS_TABLES = Object.freeze([
+  'model_statistics',
+  'system_health',
+]);
+
 const SUPPORTED_DIRECTIVES = new Set(['foreign-keys-off']);
 
 function sha256(value) {
@@ -131,116 +144,43 @@ function listMigrationFiles(migrationsDir = DEFAULT_MIGRATIONS_DIR) {
     });
 }
 
+// What each migration must leave behind, checked after every run so a partly applied or
+// hand-edited database fails at startup instead of at the first request that needs it.
+const MIGRATION_POSTCONDITIONS = Object.freeze([
+  { label: 'Learning P0', tables: LEARNING_P0_TABLES },
+  { label: 'Textbook P1', tables: TEXTBOOK_P1_TABLES },
+  { label: 'Knowledge Graph P1', tables: KG_P1_TABLES },
+  { label: 'Learning P3', tables: LEARNING_P3_TABLES },
+  { label: 'Knowledge Graph R2', tables: KG_R2_TABLES },
+  { label: 'Textbook workflow', tables: TEXTBOOK_WORKFLOW_TABLES },
+  { label: 'Card Annotation P3', tables: CARD_ANNOTATION_P3_TABLES },
+  { label: 'Manual tag', tables: MANUAL_TAG_TABLES },
+  { label: 'Card engagement', tables: CARD_ENGAGEMENT_TABLES },
+  { label: 'Pronunciation', tables: PRONUNCIATION_TABLES },
+  { label: 'Local glossary', tables: LOCAL_GLOSSARY_TABLES },
+  { label: 'Local dictionary', tables: LOCAL_DICTIONARY_TABLES },
+  { label: 'Local glossary feedback', tables: LOCAL_GLOSSARY_FEEDBACK_TABLES },
+  { label: 'Language metadata', tables: LANGUAGE_METADATA_TABLES },
+  { label: 'Sentence practice', tables: SENTENCE_PRACTICE_TABLES },
+  { label: 'Nursery practice marks', tables: NURSERY_PRACTICE_MARK_TABLES },
+  { label: 'Unused statistics cleanup', absentTables: DROPPED_STATISTICS_TABLES },
+]);
+
+function assertPostconditions(db, postconditions = MIGRATION_POSTCONDITIONS) {
+  const existing = new Set(
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
+  );
+  for (const { label, tables = [], absentTables = [] } of postconditions) {
+    const missing = tables.filter((table) => !existing.has(table));
+    if (missing.length) throw new Error(`${label} migration missing tables: ${missing.join(', ')}`);
+    const left = absentTables.filter((table) => existing.has(table));
+    if (left.length) throw new Error(`${label} migration left tables: ${left.join(', ')}`);
+  }
+}
+
+// The Learning P0 materializer checks its own tables before it writes.
 function assertLearningP0Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LEARNING_P0_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Learning P0 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertTextbookP1Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = TEXTBOOK_P1_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Textbook P1 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertKnowledgeGraphP1Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = KG_P1_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Knowledge Graph P1 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertLearningP3Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LEARNING_P3_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Learning P3 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertKnowledgeGraphR2Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = KG_R2_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Knowledge Graph R2 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertTextbookWorkflowPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = TEXTBOOK_WORKFLOW_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Textbook workflow migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertCardAnnotationP3Postconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = CARD_ANNOTATION_P3_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Card Annotation P3 migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertManualTagPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = MANUAL_TAG_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Manual tag migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertCardEngagementPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = CARD_ENGAGEMENT_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Card engagement migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertPronunciationPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = PRONUNCIATION_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Pronunciation migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertLocalGlossaryPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LOCAL_GLOSSARY_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Local glossary migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertLocalDictionaryPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LOCAL_DICTIONARY_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Local dictionary migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertLocalGlossaryFeedbackPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LOCAL_GLOSSARY_FEEDBACK_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Local glossary feedback migration missing tables: ${missing.join(', ')}`);
-}
-
-function assertLanguageMetadataPostconditions(db) {
-  const existing = new Set(
-    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name)
-  );
-  const missing = LANGUAGE_METADATA_TABLES.filter((table) => !existing.has(table));
-  if (missing.length) throw new Error(`Language metadata migration missing tables: ${missing.join(', ')}`);
+  assertPostconditions(db, MIGRATION_POSTCONDITIONS.filter(({ tables }) => tables === LEARNING_P0_TABLES));
 }
 
 function parseMigrationDirectives(migration) {
@@ -337,20 +277,7 @@ function runMigrations(db, options = {}) {
     applied.push(migration.version);
   }
 
-  assertLearningP0Postconditions(db);
-  assertTextbookP1Postconditions(db);
-  assertKnowledgeGraphP1Postconditions(db);
-  assertLearningP3Postconditions(db);
-  assertKnowledgeGraphR2Postconditions(db);
-  assertTextbookWorkflowPostconditions(db);
-  assertCardAnnotationP3Postconditions(db);
-  assertManualTagPostconditions(db);
-  assertCardEngagementPostconditions(db);
-  assertPronunciationPostconditions(db);
-  assertLocalGlossaryPostconditions(db);
-  assertLocalDictionaryPostconditions(db);
-  assertLocalGlossaryFeedbackPostconditions(db);
-  assertLanguageMetadataPostconditions(db);
+  assertPostconditions(db);
   return { applied, skipped, baselineRegistered };
 }
 
@@ -371,20 +298,12 @@ module.exports = {
   LEARNING_P0_TABLES,
   TEXTBOOK_P1_TABLES,
   TEXTBOOK_WORKFLOW_TABLES,
-  assertCardAnnotationP3Postconditions,
-  assertCardEngagementPostconditions,
-  assertPronunciationPostconditions,
-  assertLocalGlossaryPostconditions,
-  assertLocalDictionaryPostconditions,
-  assertLocalGlossaryFeedbackPostconditions,
-  assertLanguageMetadataPostconditions,
-  assertManualTagPostconditions,
+  MIGRATION_POSTCONDITIONS,
+  NURSERY_PRACTICE_MARK_TABLES,
+  SENTENCE_PRACTICE_TABLES,
+  DROPPED_STATISTICS_TABLES,
   assertLearningP0Postconditions,
-  assertKnowledgeGraphP1Postconditions,
-  assertKnowledgeGraphR2Postconditions,
-  assertLearningP3Postconditions,
-  assertTextbookP1Postconditions,
-  assertTextbookWorkflowPostconditions,
+  assertPostconditions,
   ensureMigrationTable,
   listMigrationFiles,
   runMigrations,

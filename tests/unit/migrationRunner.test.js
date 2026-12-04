@@ -145,6 +145,38 @@ test.describe('versioned migration runner', () => {
     }
   });
 
+  test.it('refuses to finish when 017-019 did not leave the expected tables', () => {
+    const cases = [
+      ['DROP TABLE sentence_practice_attempts', /Sentence practice migration missing tables: sentence_practice_attempts/u],
+      ['DROP TABLE nursery_practice_marks', /Nursery practice marks migration missing tables: nursery_practice_marks/u],
+      ['CREATE TABLE model_statistics (id INTEGER PRIMARY KEY)', /Unused statistics cleanup migration left tables: model_statistics/u],
+    ];
+    for (const [sql, expected] of cases) {
+      const service = new DatabaseService(':memory:');
+      try {
+        service.db.exec(sql);
+        assert.throws(() => runMigrations(service.db), expected);
+      } finally {
+        service.close();
+      }
+    }
+  });
+
+  test.it('schema.sql alone creates every table and index; databaseService creates none of its own', () => {
+    const db = new Database(':memory:');
+    try {
+      db.exec(fs.readFileSync(path.join(__dirname, '../../database/schema.sql'), 'utf8'));
+      const indexes = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type = 'index'").all().map((row) => row.name));
+      for (const name of ['idx_gj_phrase_status', 'idx_gj_active_queue', 'idx_card_tags_generation', 'idx_ch_updated_at', 'idx_gje_type_created']) {
+        assert.ok(indexes.has(name), name);
+      }
+    } finally {
+      db.close();
+    }
+    const source = fs.readFileSync(path.join(__dirname, '../../services/storage/databaseService.js'), 'utf8');
+    assert.doesNotMatch(source, /CREATE (?:VIRTUAL )?TABLE|CREATE (?:UNIQUE )?INDEX/u);
+  });
+
   test.it('registers the pre-LA baseline and converges to the new-install schema', () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'three-lans-migration-'));
     const dbPath = path.join(tempDir, 'legacy.db');
