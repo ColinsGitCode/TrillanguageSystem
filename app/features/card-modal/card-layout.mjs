@@ -144,6 +144,22 @@ export function extractGrammarSummary(markdown) {
   return fields.point && fields.structure ? { point: fields.point, structure: fields.structure } : null;
 }
 
+/**
+ * A course scene card lists its 核心结构 as one or two reusable patterns, each
+ * written 「pattern」：meaning and joined by "；". Returns them, or null when the
+ * structure is in any other form (the "A ＋ B ＋ C" breakdown of a sentence).
+ */
+export function structurePatterns(structure) {
+  const items = String(structure || '').split('；').map(item => item.trim());
+  const patterns = [];
+  for (const item of items) {
+    const match = /^「([^」]+)」：(.+)$/u.exec(item);
+    if (!match) return null;
+    patterns.push({ pattern: match[1].trim(), meaning: match[2].trim() });
+  }
+  return patterns.length ? patterns : null;
+}
+
 function indexOfSequence(haystack, needle, from = 0) {
   outer: for (let index = Math.max(0, from); index + needle.length <= haystack.length; index += 1) {
     for (let offset = 0; offset < needle.length; offset += 1) {

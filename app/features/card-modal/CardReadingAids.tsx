@@ -5,7 +5,7 @@ import { factoryApi } from '../factory/factory-api';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { workspaceRuntimeApi } from '../../lib/runtime/workspace';
 import { selectionTtsApi, type SelectionTtsLanguage } from './selection-tts';
-import { readingFromTokens } from './card-layout.mjs';
+import { readingFromTokens, structurePatterns } from './card-layout.mjs';
 import type { GrammarSummary, ScenarioOutlineItem, TrilingualSummary } from './card-layout.mjs';
 
 type Playback = { lang: SelectionTtsLanguage; status: 'loading' | 'playing' } | null;
@@ -149,8 +149,10 @@ export function CardSummaryStrip({ summary, generationId, showReadings = true }:
  * example sentences below already have audio.
  */
 export function GrammarSummaryStrip({ summary, segmented = false }: { summary: GrammarSummary; segmented?: boolean }) {
-  // Lesson structures read "A ＋ B ＋ C"; each part stays whole so a narrow screen never breaks one apart.
-  const parts = segmented ? summary.structure.split(/\s*＋\s*/u).filter(Boolean) : [];
+  // Scene lessons list reusable patterns, one per line with its meaning. Grammar lessons read
+  // "A ＋ B ＋ C"; each part stays whole so a narrow screen never breaks one apart.
+  const patterns = segmented ? structurePatterns(summary.structure) : null;
+  const parts = segmented && !patterns ? summary.structure.split(/\s*＋\s*/u).filter(Boolean) : [];
   return (
     <section className="card-summary is-grammar" aria-label="语法要点" data-testid="card-summary">
       <div className="card-summary-cell">
@@ -159,7 +161,14 @@ export function GrammarSummaryStrip({ summary, segmented = false }: { summary: G
       </div>
       <div className="card-summary-cell">
         <header><span>核心结构</span></header>
-        {parts.length > 1
+        {patterns
+          ? <ul className="card-structure-patterns">{patterns.map((item, index) => (
+            <li key={index}>
+              <span className="card-structure-pattern">{item.pattern}</span>
+              <span className="card-structure-meaning">{item.meaning}</span>
+            </li>
+          ))}</ul>
+          : parts.length > 1
           ? <p className="card-structure-parts">{parts.map((part, index) => (
             // The "＋" travels with the part after it, so no line ends on a dangling plus.
             <span key={index} className="card-structure-step">

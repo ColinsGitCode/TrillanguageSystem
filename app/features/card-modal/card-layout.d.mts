@@ -18,6 +18,7 @@ export function cleanMarkdownValue(value: string | null | undefined): string;
 export function rubyReading(value: string | null | undefined): string | null;
 export function extractTrilingualSummary(markdown: string): TrilingualSummary | null;
 export function extractGrammarSummary(markdown: string): GrammarSummary | null;
+export function structurePatterns(structure: string): Array<{ pattern: string; meaning: string }> | null;
 export function readingFromTokens(
   plainText: string,
   tokens: Array<{ surface: string; startCodePoint: number; endCodePoint: number; readingHiragana: string | null }>,

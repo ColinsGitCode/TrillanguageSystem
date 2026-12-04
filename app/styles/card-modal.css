@@ -1152,6 +1152,10 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .card-structure-step { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; }
 .card-structure-part { min-width: 0; padding: 1px 8px; background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
 .card-structure-plus { color: var(--color-text-tertiary); font-weight: 400; }
+.card-structure-patterns { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.card-structure-patterns li { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.card-structure-pattern { min-width: 0; padding: 1px 8px; background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-wrap: anywhere; font-size: 18px; font-weight: 600; line-height: 1.5; }
+.card-structure-meaning { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-secondary); font-size: 15px; line-height: 1.5; }
 /* Course cards: the paging bar sits below the scrolling card, always in reach. */
 .react-card-modal[data-lesson-card] { grid-template-rows: auto minmax(0, 1fr) auto; }
 .react-card-modal[data-lesson-card] .card-head-title h1:focus { outline: none; }

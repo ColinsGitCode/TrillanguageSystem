@@ -136,6 +136,21 @@ test('a grammar card summary takes 语法点 and 核心结构 from its first sec
   assert.equal(fieldOf('核心结构'), 'structure');
 });
 
+test('scene lesson structures parse into patterns; any other form stays a single structure', async () => {
+  const { structurePatterns } = await import(moduleUrl('card-layout.mjs'));
+  assert.deepEqual(structurePatterns('「～てもいい＋东西」：……了也没关系的……；「东西＋で大丈夫です」：……就可以了'), [
+    { pattern: '～てもいい＋东西', meaning: '……了也没关系的……' },
+    { pattern: '东西＋で大丈夫です', meaning: '……就可以了' },
+  ]);
+  // A meaning may quote Japanese; only the leading 「…」 is the pattern.
+  assert.deepEqual(structurePatterns('「～が下がりました」：……降下来了（「熱が下がる」：退烧）'), [
+    { pattern: '～が下がりました', meaning: '……降下来了（「熱が下がる」：退烧）' },
+  ]);
+  assert.equal(structurePatterns('薬を ＋ 飲む → 飲んで ＋ います'), null);
+  assert.equal(structurePatterns('「～ています」：持续；然后还有说明'), null);
+  assert.equal(structurePatterns(''), null);
+});
+
 test('loanword notes that only say 无 are marked empty; real ones are not', async () => {
   const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
   const { buildVisibleTextProjection } = await import(moduleUrl('text-projection.mjs'));
