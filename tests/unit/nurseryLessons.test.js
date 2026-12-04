@@ -222,6 +222,9 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   const data = JSON.parse(await fs.readFile(file));
   const id = data.units[0].id;
   data.units[0].fullCard = { title: 'Demo', point: '<test>', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }] };
+  for (const speed of ['normal', 'slow']) await fs.copyFile(path.join(pack, 'audio', id + '-' + speed + '.wav'), path.join(pack, 'audio', 'word-032-' + speed + '.wav'));
+  data.units.push({ ...data.units[0], id: 'word-032', ja: '例二', reading: 'れいに',
+    fullCard: { title: 'Next：下一句', point: 'P', structure: 'X ＋ Y', scene: 'S', usage: 'U', mistakes: ['M'], examples: [{ id: 'word-032', zh: 'Second' }] } });
   await fs.writeFile(file, JSON.stringify(data));
   const { digest } = await inspect(pack);
   await change('publish', root, 'sample', digest, pack);
@@ -236,13 +239,22 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   const endpoint = course + '/cards/' + id;
   const html = await fetch(course);
   assert.match(html.headers.get('Content-Security-Policy'), /frame-src 'self'/);
-  assert.match(await html.text(), /data-lesson-card/);
+  const lessonHtml = await html.text();
+  assert.match(lessonHtml, /data-lesson-card/);
+  assert.match(lessonHtml, /保育园日语 \/ 场景与表达 · 第 01 课/);
   const response = await fetch(endpoint);
   assert.match(response.headers.get('cache-control'), /no-store/);
   const card = await response.json();
   assert.equal(card.digest, digest);
   assert.match(card.markdown, /&lt;test&gt;/);
   assert.equal(card.audio[id + '-slow'], '/handbook/nursery/lessons/sample/audio/' + digest + '/' + id + '-slow.wav');
+  assert.equal(card.slug, 'sample');
+  assert.equal(card.lessonLabel, '场景 · 第 01 课');
+  assert.deepEqual([card.position, card.total, card.prev, card.next], [1, 2, null, { id: 'word-032', title: 'Next：下一句' }]);
+  assert.match(card.markdown, /- \*\*怎么用\*\*: C/);
+  assert.doesNotMatch(card.markdown, /注意事项/);
+  const second = await (await fetch(course + '/cards/word-032')).json();
+  assert.deepEqual([second.position, second.total, second.prev, second.next], [2, 2, { id, title: 'Demo' }, null]);
   assert.equal((await fetch(course + '/cards/missing')).status, 404);
   assert.equal((await fetch(entry)).status, 200);
   for (const state of ['sandbox', 'disabled']) {
@@ -253,4 +265,22 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   data.units[0].fullCard.examples.push({ id: 'another-course', zh: 'Not in this lesson' });
   await fs.writeFile(file, JSON.stringify(data));
   await assert.rejects(inspect(pack));
+});
+
+test('catalog lists scene and grammar lessons as two separately numbered groups', () => {
+  const views = require('../../services/handbooks/lessonViews');
+  const lesson = (slug, title) => ({ slug, title, intro: 'Intro ' + slug, units: [{}] });
+  const lessons = [lesson('core-30', 'Core'), lesson('grammar-a', 'Grammar A'), lesson('sick-call', 'Sick'), lesson('grammar-b', 'Grammar B')];
+  assert.deepEqual(views.groupLessons(lessons).map(g => [g.key, g.lessons.map(l => l.slug)]),
+    [['scene', ['core-30', 'sick-call']], ['grammar', ['grammar-a', 'grammar-b']]]);
+  assert.equal(views.lessonPlace(lessons, 'sick-call').label, '场景 · 第 02 课');
+  assert.equal(views.lessonPlace(lessons, 'grammar-b').label, '语法 · 第 02 课');
+  assert.equal(views.lessonPlace(lessons, 'missing'), null);
+  const html = views.catalog(lessons);
+  assert.match(html, /课程目录 <small>（4 门）<\/small>/);
+  assert.match(html, /href="#lessons-scene">场景与表达（2）<\/a><a href="#lessons-grammar">语法（2）<\/a>/);
+  const scene = html.indexOf('id="lessons-scene"'), grammar = html.indexOf('id="lessons-grammar"');
+  assert.ok(scene > 0 && scene < grammar);
+  assert.match(html.slice(grammar), /^[^]*?第 01 课[^]*?Grammar A[^]*?第 02 课[^]*?Grammar B/);
+  assert.doesNotMatch(views.catalog([lesson('core-30', 'Core')]), /按类别跳转/);
 });

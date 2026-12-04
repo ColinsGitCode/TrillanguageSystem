@@ -215,7 +215,7 @@
   .card-practice-entry { min-height: 44px; }
   .highlight-selection-button, .reading-toggle-button { font-size: 0 !important; }
   .card-content-layout, .card-content-layout.has-outline { grid-template-columns: 1fr; padding: 18px 14px; }
-  .card-summary { grid-template-columns: 1fr; }
+  .card-summary, .card-summary.is-grammar { grid-template-columns: 1fr; }
   .card-summary-cell + .card-summary-cell { border-left: 0; border-top: 1px solid var(--color-border); }
   .react-card-renderer { font-size: 16px; line-height: 1.7; }
   .react-card-renderer h2 { margin-top: 24px; }
@@ -1140,4 +1140,38 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .lesson-card-kana { font-size: .9em; color: var(--color-text-secondary); }
 [data-hide-lesson-readings] li:has(> .lesson-card-kana) { display: none; }
 [data-hide-lesson-readings] .lesson-card-kana { display: none; }
-.lesson-card-host .audio-btn[data-src$="-normal"], .lesson-card-host .audio-btn[data-src$="-slow"] { width: auto; min-width: 44px; padding-inline: 8px; }
+/* Lesson cards: a course label and place instead of a card type, the Chinese
+   title on its own line on a phone, and example audio buttons a finger can hit. */
+.card-type-chip.type-lesson { color: var(--color-primary); background: var(--color-primary-subtle); }
+.react-card-modal[data-lesson-card] .card-head-title h1 { white-space: normal; overflow-wrap: anywhere; }
+.lesson-title-sub { font-weight: 600; }
+.lesson-card-host .lesson-card-audio { display: inline-flex; gap: 8px; margin-left: 8px; vertical-align: middle; }
+.lesson-card-host .lesson-card-audio .audio-btn { position: static; width: auto; min-width: 52px; height: 32px; padding: 0 12px; border-radius: var(--radius-full); font-size: 13px; }
+.card-structure-parts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.card-summary-cell p.card-structure-parts { line-height: 1.4; }
+.card-structure-step { min-width: 0; max-width: 100%; display: inline-flex; align-items: center; gap: 6px; }
+.card-structure-part { min-width: 0; padding: 1px 8px; background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow-wrap: anywhere; }
+.card-structure-plus { color: var(--color-text-tertiary); font-weight: 400; }
+.lesson-card-footer { margin-top: 28px; padding-top: 16px; display: grid; gap: 12px; border-top: 1px solid var(--color-border); }
+.lesson-card-pager { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
+.lesson-card-pager > :first-child { justify-self: start; }
+.lesson-card-pager > :last-child { justify-self: end; }
+.lesson-card-pager a { min-height: 44px; padding: 0 14px; display: inline-flex; align-items: center; gap: 4px; color: var(--color-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-weight: 600; text-decoration: none; }
+.lesson-card-pager a:hover { border-color: var(--color-primary); }
+.lesson-card-pager a:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.lesson-card-pager svg { width: 18px; height: 18px; flex: none; }
+.lesson-card-pager .is-edge { color: var(--color-text-tertiary); font-size: 13px; }
+.lesson-card-position { color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.lesson-card-source { margin: 0; color: var(--color-text-tertiary); font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .lesson-card-host .lesson-card-audio { display: flex; margin: 8px 0 4px; }
+  .lesson-card-host .lesson-card-audio .audio-btn { height: 44px; min-width: 76px; font-size: 15px; }
+}
+@media (max-width: 760px) {
+  .react-card-modal[data-lesson-card] .react-card-head { flex-wrap: nowrap; align-items: flex-start; }
+  .react-card-modal[data-lesson-card] .card-head-title { flex: 1 1 auto; flex-wrap: wrap; row-gap: 6px; }
+  .react-card-modal[data-lesson-card] .card-head-title h1 { flex: 1 1 100%; font-size: 19px; }
+  .react-card-modal[data-lesson-card] .lesson-title-sep { display: none; }
+  .react-card-modal[data-lesson-card] .lesson-title-sub { display: block; margin-top: 2px; color: var(--color-text-secondary); font-size: 15px; }
+  .react-card-modal[data-lesson-card] .card-head-actions { flex: none; flex-wrap: nowrap; }
+}

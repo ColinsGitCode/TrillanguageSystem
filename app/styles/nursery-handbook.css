@@ -22,7 +22,10 @@
 .course-sequence { font: 600 12px/1.4 var(--font-mono); }
 .course-count { font-size: 12px; border-radius: var(--radius-full); padding: 2px 8px; background: var(--color-bg-subtle); }
 .course-title { font-size: 18px; margin: var(--space-4) 0 0; }
-.course-desc { margin: 6px 0 var(--space-5); color: var(--color-text-secondary); }
+.course-desc { margin: 6px 0 var(--space-5); color: var(--color-text-secondary); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* Scene and grammar lessons are listed and numbered as two groups. */
+.course-group { margin: var(--space-6) 0 0; }
+.course-group-title { font-size: 16px; margin: 0 0 var(--space-3); }
 .course-foot { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-action); font-weight: 600; }
 .topic-links, .mark-action, .nursery-audio { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .topic-links a, .handbook button { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); color: var(--color-text-primary); background: var(--color-bg-surface); font: inherit; cursor: pointer; text-decoration: none; }

@@ -38,11 +38,14 @@ function sendAudio(req, res, bytes) {
 function createNurseryHandbookRouter(policy, { env = process.env, readPage = readReviewedPage, readRelease = openRelease, marks = null } = {}) {
   const router = express.Router();
   const source = () => env.TEXTBOOK_SOURCE_ROOT;
-  function renderLesson(res, release) {
+  // The catalog place is a label only: an unreadable catalog must not hide a readable lesson or card.
+  const placeOf = async slug => views.lessonPlace(await listLessons(source()).catch(() => []), slug);
+  async function renderLesson(res, release) {
     let marked = null;
     try { if (marks) marked = new Map(marks.forLesson(release.data.slug).map(m => [m.id, m.token])); }
     catch { /* Fail closed for marks, but keep the lesson readable. */ }
-    return playable(res, views.lesson(release, marked), Boolean(marked), true, release.data.units.some(u => u.fullCard));
+    const place = await placeOf(release.data.slug);
+    return playable(res, views.lesson(release, marked, place), Boolean(marked), true, release.data.units.some(u => u.fullCard));
   }
   router.use('/lesson-card', (_req, res, next) => {
     res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" });
@@ -60,7 +63,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     try {
       const release = await readActive(source(), slug);
       const unit = release?.data.units.find(u => u.id === id);
-      return unit?.fullCard ? res.json(fullCard.project(release, unit)) : res.sendStatus(404);
+      return unit?.fullCard ? res.json(fullCard.project(release, unit, await placeOf(slug))) : res.sendStatus(404);
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons', async (_req, res) => {
@@ -107,7 +110,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     if (!slugOK(req.params.slug)) return res.sendStatus(404);
     try {
       const release = await readActive(source(), req.params.slug);
-      return release ? renderLesson(res, release) : res.sendStatus(404);
+      return release ? await renderLesson(res, release) : res.sendStatus(404);
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons/:slug/audio/:revision/:name', async (req, res) => {
@@ -122,7 +125,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
   router.get(base, async (_req, res) => {
     try {
       const core = await readActive(source(), 'core-30').catch(() => null);
-      if (core) return renderLesson(res, core);
+      if (core) return await renderLesson(res, core);
       const page = await readPage(source());
       if (await readRelease(source()).catch(() => null)) return playable(res, page);
       return res.type('html').send(page);

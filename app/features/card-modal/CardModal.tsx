@@ -1,4 +1,4 @@
-import { useBlocker } from 'react-router';
+import { Link, useBlocker } from 'react-router';
 import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
@@ -14,6 +14,8 @@ import {
   useState,
 } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Eraser,
   Highlighter,
@@ -134,6 +136,35 @@ const CARD_TYPE_LABEL: Record<CardType, string> = {
   scenario_phrase: '场景卡',
 };
 const SELECTION_CARD_TYPES: CardType[] = ['trilingual', 'grammar_ja', 'scenario_phrase'];
+type LessonSource = NonNullable<CardSelection['lessonSource']>;
+
+/** "熱が出ました：发烧了" → ["熱が出ました", "发烧了"], so a phone can put the Chinese on its own line. */
+function splitLessonTitle(title: string): [string, string] {
+  const at = title.indexOf('：');
+  return at > 0 ? [title.slice(0, at), title.slice(at + 1)] : [title, ''];
+}
+
+/** Paging through one lesson's cards, and where the card comes from. Outside the anchored card text. */
+function LessonCardFooter({ lesson }: { lesson: LessonSource }) {
+  const href = (id: string) => '/lesson-card/' + encodeURIComponent(lesson.slug || '') + '/' + encodeURIComponent(id);
+  const paged = Boolean(lesson.slug && lesson.position && lesson.total);
+  return (
+    <footer className="lesson-card-footer">
+      {paged && (
+        <nav className="lesson-card-pager" aria-label="本课学习卡">
+          {lesson.prev
+            ? <Link replace to={href(lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
+            : <span className="is-edge">已是第一句</span>}
+          <span className="lesson-card-position">第 {lesson.position} / {lesson.total} 句</span>
+          {lesson.next
+            ? <Link replace to={href(lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
+            : <span className="is-edge">已是最后一句</span>}
+        </nav>
+      )}
+      <p className="lesson-card-source">保育园日语 · {lesson.lessonTitle} · 课程原句与音频，不加入今日学习。</p>
+    </footer>
+  );
+}
 const HIGHLIGHT_COLORS: Array<{
   value: AnnotationColor;
   label: string;
@@ -321,6 +352,8 @@ export function CardModal({
     retry: false,
   });
   const displayTitle = extractMarkdownTitle(cardQuery.data?.markdown || '', selection.title);
+  const lesson = selection.lessonSource;
+  const [lessonTitleMain, lessonTitleSub] = splitLessonTitle(displayTitle);
   // Reading aids read the Markdown, never the rendered body, so nothing they
   // show enters the text that highlights are anchored to.
   const summary = useMemo(() => (
@@ -1172,12 +1205,21 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
+      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
-            <h1 id="react-card-title" title={displayTitle}>{displayTitle}</h1>
-            <span className={`card-type-chip type-${selection.cardType}`}>{CARD_TYPE_LABEL[selection.cardType] || '学习卡'}</span>
-            {readOnly && <span className="card-modal-readonly">READ ONLY</span>}
+            <h1 id="react-card-title" title={displayTitle}>{lesson && lessonTitleSub
+              ? <><span className="lesson-title-main">{lessonTitleMain}</span><span className="lesson-title-sep">：</span><span className="lesson-title-sub">{lessonTitleSub}</span></>
+              : displayTitle}</h1>
+            {lesson
+              ? <>
+                <span className="card-type-chip type-lesson">{lesson.lessonLabel || '课程卡'}</span>
+                {lesson.position && lesson.total ? <span className="card-modal-readonly">第 {lesson.position} / {lesson.total} 句</span> : null}
+              </>
+              : <>
+                <span className={`card-type-chip type-${selection.cardType}`}>{CARD_TYPE_LABEL[selection.cardType] || '学习卡'}</span>
+                {readOnly && <span className="card-modal-readonly">READ ONLY</span>}
+              </>}
             {cardQuery.data?.record?.id && (
               <Suspense fallback={null}>
                 <DeferredManualTagBar
@@ -1189,7 +1231,7 @@ export function CardModal({
               </Suspense>
             )}
           </div>
-          <nav className="card-modal-tabs" aria-label="学习卡片视图" role="tablist" onKeyDown={(event) => {
+          {!lesson && <nav className="card-modal-tabs" aria-label="学习卡片视图" role="tablist" onKeyDown={(event) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
             event.preventDefault();
             const next = event.key === 'Home' ? 'content' : event.key === 'End' ? 'intel' : tab === 'content' ? 'intel' : 'content';
@@ -1197,8 +1239,8 @@ export function CardModal({
             event.currentTarget.querySelector<HTMLButtonElement>(`[data-card-tab="${next}"]`)?.focus();
           }}>
             <button id={`${tabsId}-content`} data-card-tab="content" type="button" role="tab" aria-controls={`${tabsId}-content-panel`} tabIndex={tab === 'content' ? 0 : -1} aria-selected={tab === 'content'} className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>学习内容</button>
-            <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>{selection.lessonSource ? '卡片来源' : '生成信息'}</button>
-          </nav>
+            <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>生成信息</button>
+          </nav>}
           <div className="card-head-actions">
             {!readOnly && selection.cardType === 'trilingual' && generationId && (
               <PracticeEntry generationId={generationId} />
@@ -1251,7 +1293,13 @@ export function CardModal({
         <div ref={setScrollRoot} className="react-card-scroll" onScroll={() => {
           setToolbar(null);
         }}>
-          <div role="tabpanel" id={`${tabsId}-content-panel`} aria-labelledby={`${tabsId}-content`} tabIndex={0} hidden={tab !== 'content'}>
+          <div
+            {...(lesson
+              ? { role: 'region', 'aria-label': '学习内容' }
+              : { role: 'tabpanel', id: `${tabsId}-content-panel`, 'aria-labelledby': `${tabsId}-content` })}
+            tabIndex={0}
+            hidden={tab !== 'content'}
+          >
           {cardQuery.isLoading && <div className="modal-state">正在读取 Markdown…</div>}
           {cardQuery.isError && <div className="modal-state error">无法读取卡片内容。</div>}
           {tab === 'content' && renderedHtml && (
@@ -1273,23 +1321,23 @@ export function CardModal({
                 )}
                 {grammarSummary && (
                   <Suspense fallback={null}>
-                    <DeferredGrammarSummaryStrip summary={grammarSummary} />
+                    <DeferredGrammarSummaryStrip summary={grammarSummary} segmented={Boolean(lesson)} />
                   </Suspense>
                 )}
                 {cardContent}
+                {lesson && <LessonCardFooter lesson={lesson} />}
               </div>
             </div>
           )}
           </div>
-          <div role="tabpanel" id={`${tabsId}-intel-panel`} aria-labelledby={`${tabsId}-intel`} tabIndex={0} hidden={tab !== 'intel'}>
-          {tab === 'intel' && selection.lessonSource && <p>保育园日语 · {selection.lessonSource.lessonTitle} · 第 {selection.baseName} 句。课程原句与音频，不加入今日学习。</p>}
-          {tab === 'intel' && !selection.lessonSource && (
+          {!lesson && <div role="tabpanel" id={`${tabsId}-intel-panel`} aria-labelledby={`${tabsId}-intel`} tabIndex={0} hidden={tab !== 'intel'}>
+          {tab === 'intel' && (
             <Suspense fallback={<div className="modal-panel-loading" role="status">正在载入生成信息…</div>}>
               <DeferredCardEngagementSummary generationId={generationId ? Number(generationId) : null} />
               <DeferredIntelPanel record={cardQuery.data?.record || null} />
             </Suspense>
           )}
-          </div>
+          </div>}
         </div>
 
         {tab === 'content' && toolbar && (

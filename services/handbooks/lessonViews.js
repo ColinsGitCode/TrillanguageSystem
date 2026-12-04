@@ -2,6 +2,18 @@
 
 const { home, saved, escape, page, header, chevron } = require('./lessonShell');
 
+// Scene and grammar lessons are numbered separately, so publishing a scene lesson never renumbers a grammar lesson.
+const lessonGroups = [{ key: 'scene', label: '场景与表达', short: '场景' }, { key: 'grammar', label: '语法', short: '语法' }];
+const groupOf = slug => (slug.startsWith('grammar-') ? 'grammar' : 'scene');
+const pad = n => String(n).padStart(2, '0');
+function groupLessons(lessons) {
+  return lessonGroups.map(g => ({ ...g, lessons: lessons.filter(l => groupOf(l.slug) === g.key) })).filter(g => g.lessons.length);
+}
+function lessonPlace(lessons, slug) {
+  const group = groupLessons(lessons).find(g => g.key === groupOf(slug));
+  const index = group ? group.lessons.findIndex(l => l.slug === slug) : -1;
+  return index < 0 ? null : { group: group.key, groupLabel: group.label, number: index + 1, label: group.short + ' · 第 ' + pad(index + 1) + ' 课' };
+}
 function anchor(slug, id) { return (slug === 'core-30' ? 'nursery-core-' : 'item-') + id; }
 function markButton(slug, id, token = '') {
   return '<div class="mark-action"><button type="button" disabled data-mark-url="' + saved + '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id) +
@@ -29,19 +41,27 @@ function unitView(slug, base, u, marked) {
     '<summary aria-describedby="prompt-' + u.id + '"><span class="when-closed">揭示答案</span><span class="when-open">收起答案</span></summary>' +
     answer + '</article>';
 }
+function courseCard(l, i) {
+  return '<a class="course-card surface" aria-labelledby="course-' + l.slug + '" href="' + home + '/' + l.slug + '">' +
+    '<span class="course-meta"><span class="course-sequence">第 ' + pad(i + 1) + ' 课</span><span class="course-count">' + l.units.length +
+    ' 项</span></span><h4 class="course-title" id="course-' + l.slug + '">' + escape(l.title) + '</h4><p class="course-desc">' + escape(l.intro) +
+    '</p><span class="course-foot">进入课程' + chevron + '</span></a>';
+}
 function catalog(lessons) {
+  const groups = groupLessons(lessons);
   return page('课程目录', 'catalog', header('学习 / 个人工作区', '保育园日语', '选一课，先看中文回想日语，再展开原句试听。') +
-    '<section aria-labelledby="courses"><h2 id="courses">课程目录 <small>（' + lessons.length + ' 门）</small></h2><div class="course-grid">' +
-    lessons.map((l, i) => '<a class="course-card surface" aria-labelledby="course-' + l.slug + '" href="' + home + '/' + l.slug + '">' +
-      '<span class="course-meta"><span class="course-sequence">第 ' + String(i + 1).padStart(2, '0') + ' 课</span><span class="course-count">' + l.units.length +
-      ' 项</span></span><h3 class="course-title" id="course-' + l.slug + '">' + escape(l.title) + '</h3><p class="course-desc">' + escape(l.intro) +
-      '</p><span class="course-foot">进入课程' + chevron + '</span></a>').join('') + '</div>' +
+    '<section aria-labelledby="courses"><h2 id="courses">课程目录 <small>（' + lessons.length + ' 门）</small></h2>' +
+    (groups.length > 1 ? '<nav class="topic-links" aria-label="按类别跳转">' +
+      groups.map(g => '<a href="#lessons-' + g.key + '">' + g.label + '（' + g.lessons.length + '）</a>').join('') + '</nav>' : '') +
+    groups.map(g => '<section class="course-group" id="lessons-' + g.key + '" aria-labelledby="group-' + g.key + '"><h3 class="course-group-title" id="group-' +
+      g.key + '">' + g.label + ' <small>（' + g.lessons.length + ' 门）</small></h3><div class="course-grid">' + g.lessons.map(courseCard).join('') +
+      '</div></section>').join('') +
     (!lessons.length ? '<p class="surface handbook-empty">暂无已发布课程。<a href="/handbook/nursery">打开原版 30 句</a></p>' : '') + '</section>');
 }
-function lesson({ data: l, digest }, marked = null) {
+function lesson({ data: l, digest }, marked = null, place = null) {
   const groups = [...new Set(l.units.map(u => u.topic))];
   const base = home + '/' + l.slug + '/audio/' + digest;
-  return page(l.title, 'lesson', header('保育园日语 / 课程', l.title, escape(l.intro)) +
+  return page(l.title, 'lesson', header('保育园日语 / ' + (place ? place.groupLabel + ' · 第 ' + pad(place.number) + ' 课' : '课程'), l.title, escape(l.intro)) +
     '<p class="meta" data-lesson>' + l.units.length + ' 项 · 正常 / 慢速朗读 · 不加入今日学习' +
     (marked ? '' : ' · 标记暂不可用，可继续读和听') + '</p><nav class="topic-links" aria-label="按主题跳转">' +
     groups.map((t, i) => '<a href="#t' + i + '">' + escape(t) + '</a>').join('') + '</nav>' +
@@ -62,4 +82,4 @@ function savedList(rows, lessons) {
           '<p>此学习项暂不可用。保留标记后，重新发布可找回。</p>') + markButton(r.slug, r.id, r.token) + '</article>';
     }).join(''));
 }
-module.exports = { catalog, lesson, savedList };
+module.exports = { catalog, lesson, savedList, groupLessons, lessonPlace };

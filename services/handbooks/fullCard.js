@@ -4,8 +4,12 @@ const { createHash } = require('node:crypto');
 
 const text = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])
   .replace(/[\r\n]+/g, ' ').replace(/([\\`*_[\]()~|#])/g, '\\$1');
-function project({ data, digest }, unit) {
+// `place` is the lesson's group and number in the catalog, or null when the catalog cannot be read.
+function project({ data, digest }, unit, place = null) {
   const c = unit.fullCard;
+  const cards = data.units.filter(u => u.fullCard);
+  const index = cards.indexOf(unit);
+  const near = u => (u ? { id: u.id, title: u.fullCard.title } : null);
   const audio = {};
   const examples = c.examples.map(({ id, zh }, index) => {
     const u = data.units.find(v => v.id === id);
@@ -17,9 +21,10 @@ function project({ data, digest }, unit) {
     return '- **例句' + (index + 1) + '**: ' + text(u.ja) + ' <span class="lesson-card-audio">' + buttons.join(' ') + '</span>' +
       '\n  - <span class="lesson-card-kana">' + text(u.reading) + '</span>\n  - ' + text(zh);
   });
-  return { title: c.title, lessonTitle: data.title, digest, audio, markdown: [
-    '# ' + text(c.title), '## 1. 语法概述（中文）',
-    '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **注意事项**: ' + text(c.usage),
+  return { title: c.title, lessonTitle: data.title, slug: data.slug, lessonLabel: place?.label || null,
+    position: index + 1, total: cards.length, prev: near(cards[index - 1]), next: near(cards[index + 1]), digest, audio, markdown: [
+    '# ' + text(c.title), '## 1. 要点（中文）',
+    '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **怎么用**: ' + text(c.usage),
     '## 2. 日本語:', ...examples, '## 3. 常见误用（中文）', ...c.mistakes.map(s => '- ' + text(s)),
   ].join('\n') };
 }
@@ -41,13 +46,20 @@ function mountFullCard() {
     frame.src = link.href;
     overlay.append(frame);
     document.body.append(overlay);
+    // The reader may page to other cards of this lesson; closing returns to the last one read.
+    let lastId = null;
     function receive(e) {
-      if (e.origin === window.location.origin && e.source === frame.contentWindow && e.data === 'handbook:close-card') overlay.close();
+      if (e.origin !== window.location.origin || e.source !== frame.contentWindow || e.data?.type !== 'handbook:close-card') return;
+      lastId = typeof e.data.id === 'string' ? e.data.id : null;
+      overlay.close();
     }
     overlay.addEventListener('close', () => {
       window.removeEventListener('message', receive);
       overlay.remove();
-      link.focus({ preventScroll: true });
+      const entry = lastId && document.getElementById('card-' + lastId);
+      const target = entry?.querySelector('a[data-lesson-card]') || link;
+      if (target !== link) target.scrollIntoView({ block: 'center' });
+      target.focus({ preventScroll: true });
     }, { once: true });
     window.addEventListener('message', receive);
     overlay.showModal();

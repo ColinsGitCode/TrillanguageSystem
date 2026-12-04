@@ -148,7 +148,9 @@ export function CardSummaryStrip({ summary, generationId, showReadings = true }:
  * its structure. No voice button: the title often mixes in Chinese, and the
  * example sentences below already have audio.
  */
-export function GrammarSummaryStrip({ summary }: { summary: GrammarSummary }) {
+export function GrammarSummaryStrip({ summary, segmented = false }: { summary: GrammarSummary; segmented?: boolean }) {
+  // Lesson structures read "A ＋ B ＋ C"; each part stays whole so a narrow screen never breaks one apart.
+  const parts = segmented ? summary.structure.split(/\s*＋\s*/u).filter(Boolean) : [];
   return (
     <section className="card-summary is-grammar" aria-label="语法要点" data-testid="card-summary">
       <div className="card-summary-cell">
@@ -157,7 +159,15 @@ export function GrammarSummaryStrip({ summary }: { summary: GrammarSummary }) {
       </div>
       <div className="card-summary-cell">
         <header><span>核心结构</span></header>
-        <p>{summary.structure}</p>
+        {parts.length > 1
+          ? <p className="card-structure-parts">{parts.map((part, index) => (
+            // The "＋" travels with the part after it, so no line ends on a dangling plus.
+            <span key={index} className="card-structure-step">
+              {index > 0 && <span className="card-structure-plus">＋</span>}
+              <span className="card-structure-part">{part}</span>
+            </span>
+          ))}</p>
+          : <p>{summary.structure}</p>}
       </div>
     </section>
   );

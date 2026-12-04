@@ -14,6 +14,8 @@
 
 在 Git 外创建一份 UTF-8 `lesson.json` 和同目录的 `audio/`。格式见 `services/handbooks/lessonLibrary.js`，虚构样例见 `tests/unit/nurseryLessons.test.js`。必填：format（nursery-lesson/v1）、slug、title、intro、order 和 units。每项填写 id、kind（词汇/句型/表达/练习）、topic、cue、ja、reading、note、audio；originalZh 可选。文件名为「稳定单元 ID-normal.wav」与「稳定单元 ID-slow.wav」，audio.normal/slow 分别记录 sha256、bytes。用校对后的日语原句合成两档单声道 PCM16 音频；发布前检查读音、语体、句子对应及真实播放。不要在仓库、客户端 bundle 或静态目录存放私有内容。
 
+目录分「场景与表达」「语法」两组，slug 以 `grammar-` 开头的课归入语法组，其余归入场景组；每组按 order、再按 slug 排序，并各自从第 01 课编号，所以新增场景课不会改变语法课的编号。课程页顶部和完整学习卡的标签使用同一编号。
+
 可选：只在需要例句卡的学习项添加 `studyCard: { front, pattern, contrast }`，三项均为不超过 500 字符的纯文本。正面用中文提出回想任务，答案复用原句、读音、双速音频、用法和原标记。没有此字段的学习项仍按原样展示。课程内的 `#card-<id>` 可直达回想面；清单原有的答案锚点不变。这是课程内的练习，不生成 Cards Factory 卡片，也不加入学习排程。
 
 ## 发布一课
@@ -42,4 +44,6 @@ node scripts/handbooks/lessonPack.js withdraw "$ROOT" "$SLUG" "$CURRENT_DIGEST"
 
 学习项可选使用 `fullCard`（与 `studyCard` 互斥）。提供 title、point、structure、scene、usage、mistakes，以及 examples（首例必须是当前项，以同课学习项 id 和中文译文 zh 引用）。例句、读音与音频取自该课程的现行版本。发布前用 lessonPack check 检查，保留旧版本供回退。
 
-从课内「打开完整学习卡」使用卡库同一弹窗；无弹层支持时链接可独立打开。私有校对卡只读，提供来源、选区复制、词典与朗读，不创建 generation 或学习队列，也不提供依赖卡库记录的高亮、笔记或删除。
+title 写成「日语：中文」，手机上日语和中文分两行显示。structure 用「＋」分隔各部分，弹窗摘要把每一部分作为不会断开的一块显示。usage 在卡上显示为「怎么用」。
+
+从课内「打开完整学习卡」使用卡库同一弹窗；无弹层支持时链接可独立打开。卡头显示课程编号和「第 N / M 句」，卡底可按本课顺序切换上一句、下一句，并注明来源；关闭后回到最后看的那一句。私有校对卡只读，提供选区复制、词典与朗读，不创建 generation 或学习队列，也不提供依赖卡库记录的高亮、笔记或删除。

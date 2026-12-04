@@ -117,11 +117,18 @@ export type HealthResponse = {
   };
 };
 
+export type LessonCardNeighbor = { id: string; title: string };
+
 export type CardSelection = {
   folder: string;
   baseName: string;
   title: string;
   cardType: CardType;
   generationId?: number;
-  lessonSource?: { title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string };
+  lessonSource?: {
+    title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string;
+    // Where the card sits in its lesson, so the reader can page through it.
+    slug?: string; lessonLabel?: string | null; position?: number; total?: number;
+    prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
+  };
 };
