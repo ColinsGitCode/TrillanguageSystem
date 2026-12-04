@@ -128,3 +128,35 @@ test('keeps engagement facts append-only', async () => {
   ).get(recorded.body.event.eventKey);
   assert.equal(Number(retained.generation_id), seeded.generationId);
 });
+
+test('keeps only the known small metadata fields of an engagement event', async () => {
+  const seeded = seedScheduledCard();
+  const metadata = {
+    readOnly: true,
+    resultCount: 3,
+    scope: 'history',
+    folder: null,
+    duplicateCount: -1,
+    sourceMode: 'x'.repeat(81),
+    selectedText: 'a sentence the reader was looking at',
+    nested: { anything: 'goes' },
+    huge: 'y'.repeat(100_000),
+  };
+  const recorded = await api('POST', '/api/card-engagement/events', {
+    body: {
+      eventKey: `metadata:${crypto.randomUUID()}`,
+      generationId: seeded.generationId,
+      phrase: 'engagement fixture',
+      cardType: 'trilingual',
+      eventKind: 'library_search_submitted',
+      sourceSurface: 'cards_factory',
+      metadata,
+    },
+  });
+  assert.equal(recorded.status, 200);
+  assert.deepEqual(recorded.body.event.metadata, { readOnly: true, resultCount: 3, scope: 'history' });
+  const stored = dbService.db.prepare(
+    'SELECT metadata_json FROM card_engagement_events WHERE event_key = ?'
+  ).get(recorded.body.event.eventKey);
+  assert.deepEqual(JSON.parse(stored.metadata_json), { readOnly: true, resultCount: 3, scope: 'history' });
+});

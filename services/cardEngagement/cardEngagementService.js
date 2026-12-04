@@ -16,6 +16,37 @@ const EVENT_KINDS = new Set([
 const CARD_TYPES = new Set(['trilingual', 'grammar_ja', 'scenario_phrase', 'textbook_track']);
 const SOURCE_SURFACES = new Set(['cards_factory', 'card_modal', 'learning_history', 'api']);
 const EVENT_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/u;
+// The small facts callers attach to an event. Anything else (free text, nested objects, large
+// values) is dropped, so an event row stays small and never holds what the reader was reading.
+const METADATA_FIELDS = Object.freeze({
+  readOnly: 'flag',
+  preflight: 'flag',
+  activeJob: 'flag',
+  resultCount: 'count',
+  duplicateCount: 'count',
+  existingVersionCount: 'count',
+  queuedStudyItems: 'count',
+  eligibleStudyItems: 'count',
+  totalStudyItems: 'count',
+  scope: 'label',
+  folder: 'label',
+  sourceMode: 'label',
+  duplicatePolicy: 'label',
+});
+const METADATA_LABEL_MAX_CHARS = 80;
+
+function allowedMetadata(input) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return {};
+  const metadata = {};
+  for (const [key, kind] of Object.entries(METADATA_FIELDS)) {
+    const value = input[key];
+    if (kind === 'flag' && typeof value === 'boolean') metadata[key] = value;
+    if (kind === 'count' && Number.isSafeInteger(value) && value >= 0) metadata[key] = value;
+    if (kind === 'label' && typeof value === 'string' && value.length > 0
+      && [...value].length <= METADATA_LABEL_MAX_CHARS) metadata[key] = value;
+  }
+  return metadata;
+}
 
 function stable(value) {
   if (Array.isArray(value)) return value.map(stable);
@@ -80,7 +111,7 @@ class CardEngagementService {
       cardType,
       eventKind,
       sourceSurface,
-      metadata: input.metadata && typeof input.metadata === 'object' ? input.metadata : {},
+      metadata: allowedMetadata(input.metadata),
     };
     const hash = requestHash(payload);
     const existing = this.storage.getCardEngagementEventByKey(eventKey);
