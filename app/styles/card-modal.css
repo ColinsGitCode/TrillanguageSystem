@@ -1163,9 +1163,20 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .lesson-card-pager .is-edge { color: var(--color-text-tertiary); font-size: 13px; }
 .lesson-card-position { color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .lesson-card-source { margin: 0; color: var(--color-text-tertiary); font-size: 12px; }
+.lesson-speaker { flex: none; padding: 2px 8px; color: var(--color-text-secondary); background: var(--color-bg-subtle); border-radius: var(--radius-full); font: 600 12px/1.4 var(--font-sans); white-space: nowrap; }
+.lesson-speaker[data-speaker="parent"] { color: var(--color-primary); background: var(--color-primary-subtle); }
+.lesson-card-tools { margin: 0 0 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.lesson-card-tools button { min-height: 36px; padding: 0 12px; display: inline-flex; align-items: center; gap: 6px; color: var(--color-text-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-full); cursor: pointer; font: 500 13px/1 var(--font-sans); }
+.lesson-card-tools button[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-subtle); border-color: color-mix(in srgb, var(--color-primary) 40%, var(--color-border)); }
+.lesson-card-tools button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.lesson-card-tools svg { width: 16px; height: 16px; }
+.lesson-card-tools-hint { color: var(--color-text-tertiary); font-size: 12px; }
+/* Covered translations keep their length, so the card does not jump when one is uncovered. */
+[data-hide-lesson-zh] .lesson-card-zh:not(.is-revealed) { color: transparent; background: var(--color-bg-muted); border-radius: var(--radius-sm); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 @media (max-width: 760px), (pointer: coarse) {
   .lesson-card-host .lesson-card-audio { display: flex; margin: 8px 0 4px; }
   .lesson-card-host .lesson-card-audio .audio-btn { height: 44px; min-width: 76px; font-size: 15px; }
+  .lesson-card-tools button { min-height: 44px; padding: 0 14px; font-size: 14px; }
 }
 @media (max-width: 760px) {
   .react-card-modal[data-lesson-card] .react-card-head { flex-wrap: nowrap; align-items: flex-start; }

@@ -56,6 +56,13 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   const policyHeader = catalog.headers.get('content-security-policy');
   assert.ok(policyHeader.includes("'sha256-" + createHash('sha256').update(theme).digest('base64') + "'"));
   assert.doesNotMatch(policyHeader, /unsafe-inline|connect-src/);
+  // Every inline script on the catalog (theme, seen progress) is allowed by its hash and nothing else.
+  const inline = [...catalogHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
+  assert.equal(inline.length, 2);
+  for (const s of inline) assert.ok(policyHeader.includes("'sha256-" + createHash('sha256').update(s).digest('base64') + "'"));
+  assert.match(catalogHtml, /data-course="core-30" data-total="1"/);
+  assert.match(catalogHtml, /data-course-progress hidden/);
+  assert.doesNotMatch(catalogHtml, /fetch\(|XMLHttpRequest/);
   assert.match(catalogHtml, /href="\/handbook\/nursery\/lessons" class="active" aria-current="page"/);
   assert.match(catalogHtml, /class="course-card surface"[^>]+href="\/handbook\/nursery\/lessons\/core-30"/);
   assert.match(catalog.headers.get('cache-control'), /no-store/);
@@ -223,7 +230,7 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   const id = data.units[0].id;
   data.units[0].fullCard = { title: 'Demo', point: '<test>', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }] };
   for (const speed of ['normal', 'slow']) await fs.copyFile(path.join(pack, 'audio', id + '-' + speed + '.wav'), path.join(pack, 'audio', 'word-032-' + speed + '.wav'));
-  data.units.push({ ...data.units[0], id: 'word-032', ja: '例二', reading: 'れいに',
+  data.units.push({ ...data.units[0], id: 'word-032', ja: '例二', reading: 'れいに', speaker: 'parent',
     fullCard: { title: 'Next：下一句', point: 'P', structure: 'X ＋ Y', scene: 'S', usage: 'U', mistakes: ['M'], examples: [{ id: 'word-032', zh: 'Second' }] } });
   await fs.writeFile(file, JSON.stringify(data));
   const { digest } = await inspect(pack);
@@ -242,6 +249,11 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   const lessonHtml = await html.text();
   assert.match(lessonHtml, /data-lesson-card/);
   assert.match(lessonHtml, /保育园日语 \/ 场景与表达 · 第 01 课/);
+  assert.match(lessonHtml, /<p class="meta" data-lesson="sample">/);
+  assert.match(lessonHtml, /class="speaker-legend"><span class="speaker-tag" data-speaker="teacher">老师说<\/span>听懂就行/);
+  assert.match(lessonHtml, /<small>表达 word-032<\/small><span class="speaker-tag" data-speaker="parent">你说<\/span>/);
+  assert.match(lessonHtml, /<small>表达 word-031<\/small>&lt;script&gt;/);
+  assert.match(lessonHtml, /<a class="lesson-card-open" data-lesson-card href="\/lesson-card\/sample\/word-031" aria-label="打开完整学习卡：表达 word-031">学习卡<svg/);
   const response = await fetch(endpoint);
   assert.match(response.headers.get('cache-control'), /no-store/);
   const card = await response.json();
@@ -252,9 +264,12 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   assert.equal(card.lessonLabel, '场景 · 第 01 课');
   assert.deepEqual([card.position, card.total, card.prev, card.next], [1, 2, null, { id: 'word-032', title: 'Next：下一句' }]);
   assert.match(card.markdown, /- \*\*怎么用\*\*: C/);
+  assert.match(card.markdown, /\n {2}- <span class="lesson-card-zh">Translation<\/span>/);
+  assert.equal(card.speaker, null);
   assert.doesNotMatch(card.markdown, /注意事项/);
   const second = await (await fetch(course + '/cards/word-032')).json();
   assert.deepEqual([second.position, second.total, second.prev, second.next], [2, 2, { id, title: 'Demo' }, null]);
+  assert.equal(second.speaker, 'parent');
   assert.equal((await fetch(course + '/cards/missing')).status, 404);
   assert.equal((await fetch(entry)).status, 200);
   for (const state of ['sandbox', 'disabled']) {
@@ -283,4 +298,26 @@ test('catalog lists scene and grammar lessons as two separately numbered groups'
   assert.ok(scene > 0 && scene < grammar);
   assert.match(html.slice(grammar), /^[^]*?第 01 课[^]*?Grammar A[^]*?第 02 课[^]*?Grammar B/);
   assert.doesNotMatch(views.catalog([lesson('core-30', 'Core')]), /按类别跳转/);
+  const counted = views.catalog(lessons, new Map([['sick-call', 3]]));
+  assert.match(counted, /data-course="sick-call" data-total="1"><span class="course-meta"><span class="course-sequence">第 02 课<\/span><span class="course-saved">还想练 3<\/span>/);
+  assert.equal((counted.match(/course-saved/g) || []).length, 1);
+});
+
+test('speaker is optional and limited to teacher or parent', () => {
+  const { validateLesson } = require('../../services/handbooks/lessonLibrary');
+  const audio = { normal: { sha256: 'a'.repeat(64), bytes: 1 }, slow: { sha256: 'b'.repeat(64), bytes: 1 } };
+  const pack = speaker => ({ format: 'nursery-lesson/v1', slug: 's', title: 'T', intro: 'I', order: 1,
+    units: [{ id: 'u1', kind: '表达', topic: 'x', cue: 'c', ja: 'j', reading: 'r', note: 'n', audio, ...(speaker === undefined ? {} : { speaker }) }] });
+  for (const ok of [undefined, 'teacher', 'parent']) assert.doesNotThrow(() => validateLesson(pack(ok)));
+  for (const bad of ['kid', '', null, 1]) assert.throws(() => validateLesson(pack(bad)), /Invalid lesson package/);
+});
+
+test('page player keeps progress on this device only and plays a lesson through one audio element', () => {
+  const { mountNurseryPlayer } = require('../../services/handbooks/nurseryPlayer');
+  const source = mountNurseryPlayer.toString();
+  assert.match(source, /three-lans-nursery-seen-v1/);
+  assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|sendBeacon/);
+  // One Audio element per run: later sentences reuse it instead of creating new ones outside the tap.
+  const sequence = source.slice(source.indexOf("bar.className = 'lesson-sequence'"));
+  assert.equal((sequence.slice(0, sequence.indexOf("for (const card of")).match(/new Audio\(\)/g) || []).length, 1);
 });

@@ -19,9 +19,9 @@ function project({ data, digest }, unit, place = null) {
       return '<button type="button" class="audio-btn" data-src="' + key + '" aria-label="例句' + (index + 1) + (i ? '慢速' : '正常') + '朗读">' + (i ? '慢速' : '正常') + '</button>';
     });
     return '- **例句' + (index + 1) + '**: ' + text(u.ja) + ' <span class="lesson-card-audio">' + buttons.join(' ') + '</span>' +
-      '\n  - <span class="lesson-card-kana">' + text(u.reading) + '</span>\n  - ' + text(zh);
+      '\n  - <span class="lesson-card-kana">' + text(u.reading) + '</span>\n  - <span class="lesson-card-zh">' + text(zh) + '</span>';
   });
-  return { title: c.title, lessonTitle: data.title, slug: data.slug, lessonLabel: place?.label || null,
+  return { title: c.title, lessonTitle: data.title, slug: data.slug, lessonLabel: place?.label || null, speaker: unit.speaker || null,
     position: index + 1, total: cards.length, prev: near(cards[index - 1]), next: near(cards[index + 1]), digest, audio, markdown: [
     '# ' + text(c.title), '## 1. 要点（中文）',
     '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **怎么用**: ' + text(c.usage),

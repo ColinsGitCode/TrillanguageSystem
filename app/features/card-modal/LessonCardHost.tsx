@@ -7,6 +7,7 @@ import { requestJson } from '../../lib/api/client';
 
 
 type LessonSource = NonNullable<CardSelection['lessonSource']>;
+const SEEN_KEY = 'three-lans-nursery-seen-v1';
 const cardQuery = (lesson: string, slug: string, id: string) => ({
   queryKey: ['private-lesson-card', slug, id],
   queryFn: ({ signal }: { signal: AbortSignal }) => requestJson<LessonSource>(lesson + '/cards/' + encodeURIComponent(id), { signal }),
@@ -24,6 +25,19 @@ export default function LessonCardRoute() {
   useEffect(() => {
     for (const near of [prevId, nextId]) if (near) void queryClient.prefetchQuery(cardQuery(lesson, slug, near));
   }, [queryClient, lesson, slug, prevId, nextId]);
+  // Record this card as seen on this device, for the lesson page and catalog progress. Nothing is sent.
+  const loaded = Boolean(query.data);
+  useEffect(() => {
+    if (!loaded) return;
+    try {
+      const all = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}');
+      if (!all || typeof all !== 'object' || Array.isArray(all)) return;
+      const list: unknown[] = Array.isArray(all[slug]) ? all[slug] : [];
+      if (list.includes(id)) return;
+      all[slug] = [...list, id].slice(-500);
+      localStorage.setItem(SEEN_KEY, JSON.stringify(all));
+    } catch { /* Progress is optional. */ }
+  }, [loaded, slug, id]);
   const selection = useMemo<CardSelection | null>(() => query.data ? {
     folder: slug, baseName: id, cardType: 'grammar_ja', title: query.data.title, lessonSource: query.data,
   } : null, [query.data, slug, id]);

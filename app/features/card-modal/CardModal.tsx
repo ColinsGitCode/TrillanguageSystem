@@ -19,6 +19,7 @@ import {
   Copy,
   Eraser,
   Highlighter,
+  EyeOff,
   Languages,
   X,
 } from 'lucide-react';
@@ -153,11 +154,11 @@ function LessonCardFooter({ lesson }: { lesson: LessonSource }) {
       {paged && (
         <nav className="lesson-card-pager" aria-label="本课学习卡">
           {lesson.prev
-            ? <Link replace to={href(lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
+            ? <Link replace discover="none" to={href(lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
             : <span className="is-edge">已是第一句</span>}
           <span className="lesson-card-position">第 {lesson.position} / {lesson.total} 句</span>
           {lesson.next
-            ? <Link replace to={href(lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
+            ? <Link replace discover="none" to={href(lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
             : <span className="is-edge">已是最后一句</span>}
         </nav>
       )}
@@ -195,36 +196,45 @@ type SelectionToolbarState = {
 
 const READINGS_STORAGE_KEY = 'three-lans:card-show-readings';
 const LEGACY_READINGS_STORAGE_KEY = 'three-lans:card-show-readings:legacy';
+// Course cards keep their own view choices: kana start on (a course is for learning to read
+// the sentence), and the example translations can be covered for a self-test.
+const LESSON_READINGS_STORAGE_KEY = 'three-lans:lesson-card-show-readings';
+const LESSON_HIDE_ZH_STORAGE_KEY = 'three-lans:lesson-card-hide-zh';
 // Cards generated before 2026-08 carry inline <ruby> in their Markdown and were
 // always read with furigana above the kanji, so for them the layer starts on.
 // Newer cards have no inline readings and start off. Each kind keeps its own
 // choice, so turning one off does not change how the other opens.
 const LEGACY_RUBY_PATTERN = /<ruby[\s>]/iu;
 
-type ReadingsPreference = { current: boolean; legacy: boolean };
-const DEFAULT_READINGS: ReadingsPreference = { current: false, legacy: true };
+type ReadingsPreference = { current: boolean; legacy: boolean; lesson: boolean };
+const DEFAULT_READINGS: ReadingsPreference = { current: false, legacy: true, lesson: true };
+const READINGS_KEYS: Record<keyof ReadingsPreference, string> = {
+  current: READINGS_STORAGE_KEY, legacy: LEGACY_READINGS_STORAGE_KEY, lesson: LESSON_READINGS_STORAGE_KEY,
+};
 
 // A per-reader view preference, so it survives card changes and reloads. Any
 // storage failure (private window, blocked site data) simply means the default
 // applies; it must never keep the card from rendering.
+function readStoredFlag(key: string, fallback: boolean) {
+  try {
+    const value = window.localStorage.getItem(key);
+    return value === null ? fallback : value === '1';
+  } catch {
+    return fallback;
+  }
+}
+
 function readStoredShowReadings(): ReadingsPreference {
-  const read = (key: string, fallback: boolean) => {
-    try {
-      const value = window.localStorage.getItem(key);
-      return value === null ? fallback : value === '1';
-    } catch {
-      return fallback;
-    }
-  };
   return {
-    current: read(READINGS_STORAGE_KEY, DEFAULT_READINGS.current),
-    legacy: read(LEGACY_READINGS_STORAGE_KEY, DEFAULT_READINGS.legacy),
+    current: readStoredFlag(READINGS_STORAGE_KEY, DEFAULT_READINGS.current),
+    legacy: readStoredFlag(LEGACY_READINGS_STORAGE_KEY, DEFAULT_READINGS.legacy),
+    lesson: readStoredFlag(LESSON_READINGS_STORAGE_KEY, DEFAULT_READINGS.lesson),
   };
 }
 
-function storeShowReadings(legacy: boolean, next: boolean) {
+function storeFlag(key: string, next: boolean) {
   try {
-    window.localStorage.setItem(legacy ? LEGACY_READINGS_STORAGE_KEY : READINGS_STORAGE_KEY, next ? '1' : '0');
+    window.localStorage.setItem(key, next ? '1' : '0');
   } catch {
     // A reader who cannot persist the preference still gets it this session.
   }
@@ -324,7 +334,14 @@ export function CardModal({
   });
   const generationId = cardQuery.data?.record?.id || selection.generationId || null;
   const legacyRubyCard = LEGACY_RUBY_PATTERN.test(cardQuery.data?.markdown || '');
-  const showReadings = legacyRubyCard ? readingsPreference.legacy : readingsPreference.current;
+  const readingsKind: keyof ReadingsPreference = selection.lessonSource ? 'lesson' : legacyRubyCard ? 'legacy' : 'current';
+  const showReadings = readingsPreference[readingsKind];
+  const toggleReadings = () => {
+    const next = !showReadings;
+    setReadingsPreference((current) => ({ ...current, [readingsKind]: next }));
+    storeFlag(READINGS_KEYS[readingsKind], next);
+  };
+  const [hideLessonZh, setHideLessonZh] = useState(() => typeof window !== 'undefined' && readStoredFlag(LESSON_HIDE_ZH_STORAGE_KEY, false));
   const cardReaderShadowConfig = useQuery({
     queryKey: ['card-reader-shadow', 'config'],
     queryFn: factoryApi.cardReaderShadowConfig,
@@ -366,6 +383,22 @@ export function CardModal({
     selection.cardType === 'scenario_phrase' ? extractScenarioOutline(cardQuery.data?.markdown || '') : []
   ), [cardQuery.data?.markdown, selection.cardType]);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  // With translations covered, a tap on one uncovers just that line.
+  useEffect(() => {
+    if (!scrollRoot || !lesson || !hideLessonZh) return undefined;
+    const reveal = (event: MouseEvent) => {
+      const line = event.target instanceof Element ? event.target.closest('.lesson-card-zh') : null;
+      if (line) line.classList.toggle('is-revealed');
+    };
+    scrollRoot.addEventListener('click', reveal);
+    return () => scrollRoot.removeEventListener('click', reveal);
+  }, [scrollRoot, lesson, hideLessonZh]);
+  const toggleHideLessonZh = () => {
+    const next = !hideLessonZh;
+    setHideLessonZh(next);
+    storeFlag(LESSON_HIDE_ZH_STORAGE_KEY, next);
+    if (next) scrollRoot?.querySelectorAll('.lesson-card-zh.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
+  };
   const getContentRoot = useCallback(() => contentRef.current, []);
 
   useEffect(() => {
@@ -1205,7 +1238,7 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
+      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && hideLessonZh || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
             <h1 id="react-card-title" title={displayTitle}>{lesson && lessonTitleSub
@@ -1215,6 +1248,7 @@ export function CardModal({
               ? <>
                 <span className="card-type-chip type-lesson">{lesson.lessonLabel || '课程卡'}</span>
                 {lesson.position && lesson.total ? <span className="card-modal-readonly">第 {lesson.position} / {lesson.total} 句</span> : null}
+                {lesson.speaker && <span className="lesson-speaker" data-speaker={lesson.speaker}>{lesson.speaker === 'teacher' ? '老师说' : '你说'}</span>}
               </>
               : <>
                 <span className={`card-type-chip type-${selection.cardType}`}>{CARD_TYPE_LABEL[selection.cardType] || '学习卡'}</span>
@@ -1245,18 +1279,14 @@ export function CardModal({
             {!readOnly && selection.cardType === 'trilingual' && generationId && (
               <PracticeEntry generationId={generationId} />
             )}
-            {tab === 'content' && (
+            {tab === 'content' && !lesson && (
               <button
                 className="reading-toggle-button"
                 type="button"
                 aria-pressed={showReadings}
                 data-testid="card-reading-toggle"
                 onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  const next = !showReadings;
-                  setReadingsPreference((current) => ({ ...current, [legacyRubyCard ? 'legacy' : 'current']: next }));
-                  storeShowReadings(legacyRubyCard, next);
-                }}
+                onClick={toggleReadings}
               >
                 <Languages aria-hidden="true" /> {showReadings ? '隐藏注音' : '显示注音'}
               </button>
@@ -1314,6 +1344,13 @@ export function CardModal({
                 onPointerOver={(event) => { if (event.pointerType === 'mouse') prefetchExampleAudio(event.target); }}
                 onFocusCapture={(event) => prefetchExampleAudio(event.target)}
               >
+                {lesson && (
+                  <div className="lesson-card-tools" role="group" aria-label="显示方式">
+                    <button type="button" aria-pressed={showReadings} onClick={toggleReadings}><Languages aria-hidden="true" />显示注音</button>
+                    <button type="button" aria-pressed={hideLessonZh} onClick={toggleHideLessonZh}><EyeOff aria-hidden="true" />遮住中文</button>
+                    {hideLessonZh && <span className="lesson-card-tools-hint">例句的中文已遮住，点一下就能看。</span>}
+                  </div>
+                )}
                 {summary && (
                   <Suspense fallback={null}>
                     <DeferredCardSummaryStrip summary={summary} showReadings={showReadings} generationId={generationId ? Number(generationId) : null} />

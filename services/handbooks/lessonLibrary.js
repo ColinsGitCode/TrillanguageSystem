@@ -8,6 +8,7 @@ const library = 'personal-handbooks/nursery/library-v1';
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const digestPattern = /^[a-f0-9]{64}$/;
 const speeds = ['normal', 'slow'];
+const speakers = ['teacher', 'parent'];
 const maxPack = 512 * 1024;
 const maxClip = 4 * 1024 * 1024;
 function ensure(ok) { if (!ok) throw new Error('Invalid lesson package'); }
@@ -24,6 +25,8 @@ function validateLesson(data) {
     ensure(['表达', '词汇', '句型', '练习'].includes(u.kind) && textOK(u.topic, 100));
     for (const k of ['cue', 'ja', 'reading', 'note']) ensure(textOK(u[k], 1500));
     ensure(u.originalZh === undefined || textOK(u.originalZh, 1500));
+    // Optional: who says the sentence in the scene. Older packs leave it out.
+    ensure(u.speaker === undefined || speakers.includes(u.speaker));
     if (u.studyCard !== undefined) {
       ensure(u.studyCard && ['front', 'pattern', 'contrast'].every(k => textOK(u.studyCard[k], 500)));
     }
@@ -84,4 +87,4 @@ async function listLessons(root) {
   return out.sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
 }
 
-module.exports = { library, maxPack, maxClip, speeds, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };
+module.exports = { library, maxPack, maxClip, speeds, speakers, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };

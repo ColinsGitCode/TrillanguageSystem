@@ -8,6 +8,7 @@ const views = require('../services/handbooks/lessonViews');
 const shell = require('../services/handbooks/lessonShell');
 const fullCard = require('../services/handbooks/fullCard');
 const { markHash, withMarks } = require('../services/handbooks/markControls');
+const { progressHash, withProgress } = require('../services/handbooks/catalogProgress');
 
 const base = '/handbook/nursery';
 const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -67,8 +68,11 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons', async (_req, res) => {
-    res.set('Content-Security-Policy', shellPolicy([]));
-    try { return res.type('html').send(views.catalog(await listLessons(source()))); }
+    res.set('Content-Security-Policy', shellPolicy([progressHash]));
+    let saved = null;
+    try { if (marks) saved = marks.list().reduce((m, r) => m.set(r.slug, (m.get(r.slug) || 0) + 1), new Map()); }
+    catch { /* The counts are a hint: an unreadable mark store must not hide the catalog. */ }
+    try { return res.type('html').send(withProgress(views.catalog(await listLessons(source()), saved))); }
     catch { return res.sendStatus(503); }
   });
   router.get(base + '/saved', async (_req, res) => {

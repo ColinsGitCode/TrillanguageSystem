@@ -6,16 +6,131 @@ function mountNurseryPlayer() {
   let current;
   function stop() {
     if (!current) return;
-    const { audio, button, status } = current;
+    const { audio, button, status, step } = current;
     current = null;
     audio.pause();
     audio.removeAttribute('src');
     audio.load();
     button.setAttribute('aria-pressed', 'false');
     status.textContent = '';
+    step?.removeAttribute('data-sequence-current');
   }
   const info = document.querySelector('.meta');
   if (info && !info.hasAttribute('data-lesson')) info.textContent = '30 个核心表达 · 正常 / 慢速日语朗读 · 不记录进度';
+  const slug = info?.dataset.lesson || '';
+  const items = Array.from(document.querySelectorAll('details[data-clip]'));
+  const idOf = item => item.dataset.clip.slice(item.dataset.clip.lastIndexOf('/') + 1);
+  const entryOf = item => item.closest('.lesson-card-entry') || item;
+
+  // Which sentences this browser has opened, played or read as a full card. Kept on this
+  // device only (no request is sent); a missing or blocked storage just shows no progress.
+  const seenKey = 'three-lans-nursery-seen-v1';
+  const ids = items.map(idOf);
+  let seen = new Set();
+  function readSeen() {
+    try {
+      const all = JSON.parse(window.localStorage.getItem(seenKey) || '{}');
+      return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
+    } catch { return {}; }
+  }
+  function showSeen() {
+    for (const item of items) entryOf(item).toggleAttribute('data-seen', seen.has(idOf(item)));
+    const summary = info?.querySelector('[data-seen-summary]');
+    if (!summary) return;
+    summary.hidden = !seen.size;
+    summary.textContent = ' · 本机已看 ' + seen.size + ' / ' + items.length + ' 句';
+  }
+  function loadSeen() {
+    const stored = readSeen()[slug];
+    seen = new Set(Array.isArray(stored) ? stored.filter(id => ids.includes(id)) : []);
+    showSeen();
+  }
+  function markSeen(item) {
+    const id = idOf(item);
+    if (!slug || seen.has(id)) return;
+    seen.add(id);
+    try {
+      const all = readSeen();
+      all[slug] = [...new Set([...(Array.isArray(all[slug]) ? all[slug] : []), id])].filter(v => ids.includes(v));
+      window.localStorage.setItem(seenKey, JSON.stringify(all));
+    } catch { /* Progress is a convenience; reading and listening still work. */ }
+    showSeen();
+  }
+  if (slug && items.length) {
+    loadSeen();
+    for (const item of items) {
+      item.addEventListener('toggle', () => { if (item.open) markSeen(item); });
+      entryOf(item).querySelector('a[data-lesson-card]')?.addEventListener('click', () => markSeen(item));
+    }
+    // A full card read in the dialog records itself; pick that up when it changes storage.
+    window.addEventListener('storage', e => { if (e.key === seenKey) loadSeen(); });
+  }
+
+  // Play every sentence of the lesson in page order with one audio element, so a phone that
+  // allowed the first tap keeps playing the rest. A tap on any single clip stops it.
+  if (slug && items.length > 1) {
+    const bar = document.createElement('div');
+    bar.className = 'lesson-sequence';
+    bar.setAttribute('role', 'group');
+    bar.setAttribute('aria-label', '整课连播');
+    const title = document.createElement('span');
+    title.className = 'lesson-sequence-title';
+    title.textContent = '整课连播 ' + items.length + ' 句';
+    const status = document.createElement('span');
+    status.setAttribute('role', 'status');
+    bar.append(title);
+    for (const [key, label] of [['normal', '正常'], ['slow', '慢速']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = '▶ ' + label;
+      button.setAttribute('aria-label', '整课连播：' + label);
+      button.setAttribute('aria-pressed', 'false');
+      button.addEventListener('click', () => {
+        const playingThis = current?.button === button;
+        stop();
+        if (playingThis) return;
+        const audio = new Audio();
+        const run = { audio, button, status, step: null };
+        current = run;
+        let index = -1;
+        let timer = 0;
+        function failed() {
+          if (current !== run) return;
+          stop();
+          status.textContent = '暂时不能播放，请再点一次。';
+        }
+        function playAt(i) {
+          if (current !== run) return;
+          if (i >= items.length) { stop(); status.textContent = '已播完全部 ' + items.length + ' 句'; return; }
+          index = i;
+          const item = items[i];
+          run.step?.removeAttribute('data-sequence-current');
+          run.step = entryOf(item);
+          run.step.setAttribute('data-sequence-current', '');
+          const box = run.step.getBoundingClientRect();
+          if (box.top < 0 || box.bottom > window.innerHeight) run.step.scrollIntoView({ block: 'center' });
+          const speaker = item.querySelector('.speaker-tag')?.textContent;
+          status.textContent = '第 ' + (i + 1) + ' / ' + items.length + ' 句' + (speaker ? ' · ' + speaker : '');
+          audio.src = item.dataset.clip + '-' + key + '.wav';
+          markSeen(item);
+          audio.play().catch(failed);
+        }
+        audio.addEventListener('error', failed);
+        audio.addEventListener('ended', () => {
+          if (current !== run) return;
+          clearTimeout(timer);
+          timer = setTimeout(() => playAt(index + 1), 700);
+        });
+        button.setAttribute('aria-pressed', 'true');
+        // The first play starts inside the tap handler.
+        playAt(0);
+      });
+      bar.append(button);
+    }
+    bar.append(status);
+    (document.querySelector('.speaker-legend') || info).after(bar);
+  }
+
   for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"]')) {
     const reading = card.querySelector('.read');
     if (!reading) continue;
@@ -47,6 +162,7 @@ function mountNurseryPlayer() {
         audio.addEventListener('ended', () => { if (current?.audio === audio) stop(); });
         const prefix = card.dataset.clip || (window.location.pathname.replace(/\/$/, '') + '/audio/v1/' + card.id.slice(-3));
         audio.src = prefix + '-' + key + '.wav';
+        if (card.dataset.clip) markSeen(card);
         status.textContent = '正在加载';
         button.setAttribute('aria-pressed', 'true');
         // Start within the tap handler, not after fetching or decoding a blob.

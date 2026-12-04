@@ -128,7 +128,7 @@ export type CardSelection = {
   lessonSource?: {
     title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string;
     // Where the card sits in its lesson, so the reader can page through it.
-    slug?: string; lessonLabel?: string | null; position?: number; total?: number;
+    slug?: string; lessonLabel?: string | null; position?: number; total?: number; speaker?: 'teacher' | 'parent' | null;
     prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
   };
 };
