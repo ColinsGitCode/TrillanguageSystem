@@ -27,7 +27,7 @@ function navLink(href, label, image, current, extra = '') {
 function page(title, area, content) {
   return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>' +
     escape(title) + ' · 保育园日语 · Three LANS</title><script>' + theme + '</script><link rel="stylesheet" href="' + asset + '"></head>' +
-    '<body class="handbook"><a class="skip" href="#content">跳到正文</a><div class="react-app-shell"><aside class="react-sidebar">' +
+    '<body class="handbook" data-area="' + area + '"><a class="skip" href="#content">跳到正文</a><div class="react-app-shell"><aside class="react-sidebar">' +
     '<a class="brand-block" href="/" aria-label="返回 Three LANS"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>Three LANS</strong><small>Learning Workbench</small></div></a>' +
     '<nav aria-label="保育园日语"><p>保育园日语</p>' + navLink(home, '课程目录', icons[0], area === 'catalog' ? 'page' : area === 'lesson' ? 'location' : '', ' data-return') +
     navLink(saved, '还想练清单', icons[1], area === 'saved' ? 'page' : '') + '</nav><nav class="workspace-links" aria-label="返回工作区"><p>工作区</p>' +

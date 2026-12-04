@@ -15,10 +15,18 @@
 .handbook .skip { position: absolute; transform: translateY(-150%); z-index: 40; background: var(--color-bg-surface); padding: 12px; }
 .handbook .skip:focus { transform: none; }
 .course-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: var(--space-4); }
-.handbook .course-card { display: flex; flex-direction: column; height: 100%; padding: var(--space-5); color: inherit; text-decoration: none; }
+/* A course: number and facts, title, intro, this device's progress, the way in. On a phone one compact row (below). */
+.handbook .course-card { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr;
+  grid-template-areas: "seq facts" "title title" "desc desc" "progress progress" "foot foot"; height: 100%; padding: var(--space-5); color: inherit; text-decoration: none; }
+.course-sequence { grid-area: seq; align-self: center; }
+.course-facts { grid-area: facts; justify-self: end; display: flex; align-items: center; gap: 8px; }
+.course-title { grid-area: title; }
+.course-desc { grid-area: desc; }
+.course-progress { grid-area: progress; }
+.course-foot { grid-area: foot; align-self: end; }
 .course-card:hover, .course-card:focus-visible { border-color: var(--color-primary); }
-.course-meta, .course-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.course-meta, .handbook small, .handbook .read { color: var(--color-text-secondary); }
+.course-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.course-sequence, .course-facts, .handbook small, .handbook .read { color: var(--color-text-secondary); }
 .course-sequence { font: 600 12px/1.4 var(--font-mono); }
 .course-count { font-size: 12px; border-radius: var(--radius-full); padding: 2px 8px; background: var(--color-bg-subtle); }
 .course-title { font-size: 18px; margin: var(--space-4) 0 0; }
@@ -26,7 +34,7 @@
 /* Scene and grammar lessons are listed and numbered as two groups. */
 .course-group { margin: var(--space-6) 0 0; }
 .course-group-title { font-size: 16px; margin: 0 0 var(--space-3); }
-.course-foot { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-action); font-weight: 600; }
+.course-foot { padding-top: var(--space-3); border-top: 1px solid var(--color-border); color: var(--color-action); font-weight: 600; }
 .topic-links, .mark-action, .nursery-audio { display: flex; gap: var(--space-2); align-items: center; flex-wrap: wrap; margin: 12px 0; }
 .topic-links a, .handbook button { display: inline-flex; align-items: center; min-height: 44px; padding: 6px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); color: var(--color-text-primary); background: var(--color-bg-surface); font: inherit; cursor: pointer; text-decoration: none; }
 .topic-links a:hover, .handbook button:hover { border-color: var(--color-primary); }
@@ -37,7 +45,7 @@
 .handbook details:last-child { border-bottom: 0; }
 .handbook summary { min-height: 48px; padding: 12px 16px; cursor: pointer; }
 .handbook summary:focus-visible { outline: 2px solid var(--color-focus); }
-.handbook summary small { margin-right: 8px; }
+.kind-tag { display: inline-block; margin-right: 6px; padding: 0 7px; color: var(--color-text-secondary); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); font-size: 12px; font-weight: 650; line-height: 1.5; vertical-align: 1px; white-space: nowrap; }
 .handbook .answer { margin: 0 16px; border-top: 1px solid var(--color-border); padding: 12px 0; }
 .handbook .ja { margin: 0; font: 600 22px/1.55 var(--font-ja); }
 .handbook .read { margin: 4px 0; }
@@ -63,6 +71,23 @@
   .handbook .react-sidebar nav.workspace-links { display: none; }
   .handbook .react-sidebar a.brand-block { min-height: 44px; }
   .handbook .react-workspace { padding: 16px; }
+  .handbook .react-sidebar { flex-direction: row; align-items: center; gap: 8px; padding: 6px 12px; }
+  .handbook .react-sidebar .brand-block > div { display: none; }
+  .handbook .react-sidebar a.brand-block { padding: 0 8px; }
+  .handbook .product-page-header { padding-bottom: var(--space-3); }
+  .handbook[data-area="lesson"] .product-page-header-description:not(.is-expanded) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .handbook[data-area="lesson"] .topic-links { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding: 2px 16px; scrollbar-width: none; }
+  .handbook[data-area="lesson"] .topic-links::-webkit-scrollbar { display: none; }
+  .topic-links a { flex: none; }
+  .course-grid { gap: var(--space-2); }
+  .handbook .course-card { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: none; grid-template-areas: "seq facts foot" "title title foot" "progress progress foot";
+    column-gap: 10px; padding: 12px 8px 12px 14px; }
+  .course-facts { justify-self: start; }
+  .course-title { margin: 4px 0 0; font-size: 16px; }
+  .course-desc, .course-foot-label { display: none; }
+  .course-progress { margin: 6px 0 0; }
+  .course-foot { align-self: center; padding: 0; border: 0; }
+  .course-foot svg { width: 20px; height: 20px; }
 }
 
 /* One compact "学习卡" button at the right of each sentence row instead of a full-width link below it. */
@@ -81,7 +106,7 @@
 .speaker-legend { margin: 4px 0 0; color: var(--color-text-secondary); font-size: 13px; }
 .speaker-legend .speaker-tag { margin-right: 4px; }
 /* Seen on this device: a check after the item number. */
-:is(details[data-seen], [data-seen] > details) > summary > small::after { content: " ✓"; content: " ✓" / "已看"; color: var(--color-success); font-weight: 700; }
+:is(details[data-seen], [data-seen] > details) > summary > .unit-seen::after { content: " ✓"; content: " ✓" / "已看"; color: var(--color-success); font-weight: 700; }
 [data-seen-summary]:not([hidden]) { display: inline-block; }
 /* Whole-lesson playback. While it plays, the bar stays in view and the current sentence is marked. */
 .lesson-sequence { margin: 12px 0; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
@@ -90,9 +115,32 @@
 .lesson-sequence [role="status"] { color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .handbook .lesson-sequence button[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-subtle); border-color: var(--color-primary); }
 [data-sequence-current] { background: var(--color-primary-subtle); box-shadow: inset 3px 0 0 var(--color-primary); }
+/* The lesson head: count and seen, and what the speaker tags mean, on one line when it fits. */
+.lesson-facts { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; margin: 0; font-size: 14px; }
+.lesson-facts .meta, .lesson-facts .speaker-legend { margin: 0; }
+.intro-toggle { margin: 4px 0 0; }
+.handbook button.intro-toggle { min-height: 36px; padding: 0 2px; border: 0; background: none; color: var(--color-action); font-size: 14px; }
+/* Where the catalog's "接着学" lands. */
+.lesson-card-entry { scroll-margin-top: 96px; }
+.lesson-card-entry:target > details > summary { background: var(--color-primary-subtle); }
+/* The end of a lesson: back to the top, another lesson, or the next one. */
+.lesson-end { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 24px 0 8px; }
+.handbook .lesson-end a { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; padding: 6px 14px; color: var(--color-text-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); text-decoration: none; }
+.handbook .lesson-end a:hover { border-color: var(--color-primary); }
+.handbook .lesson-end a.lesson-next { color: var(--color-primary); border-color: color-mix(in srgb, var(--color-primary) 45%, var(--color-border)); font-weight: 600; }
+.lesson-end svg { width: 16px; height: 16px; flex: none; }
+/* "接着学" at the top of the catalog, from this device's last read sentence. */
+.handbook a.course-resume { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "label title go" "label place go"; align-items: center; column-gap: 14px;
+  margin: 0 0 var(--space-5); padding: 12px 12px 12px 16px; color: var(--color-text-primary); text-decoration: none; border-inline-start: 4px solid var(--color-primary); }
+.handbook a.course-resume[hidden] { display: none; }
+.handbook a.course-resume:hover { border-color: var(--color-primary); }
+.course-resume-label { grid-area: label; padding: 4px 10px; color: var(--color-primary); background: var(--color-primary-subtle); border-radius: var(--radius-full); font-size: 13px; font-weight: 700; white-space: nowrap; }
+.course-resume-title { grid-area: title; font-weight: 650; }
+.course-resume-place { grid-area: place; color: var(--color-text-secondary); font-size: 13px; }
+.course-resume > svg { grid-area: go; width: 20px; height: 20px; color: var(--color-primary); }
 /* Catalog progress: 还想练 count from the server, seen bar from this device. */
-.course-saved { margin-left: auto; padding: 2px 8px; color: var(--color-primary); background: var(--color-primary-subtle); border-radius: var(--radius-full); font-size: 12px; font-weight: 600; }
-.course-progress { margin: calc(-1 * var(--space-2)) 0 var(--space-4); display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
+.course-saved { padding: 2px 8px; color: var(--color-primary); background: var(--color-primary-subtle); border-radius: var(--radius-full); font-size: 12px; font-weight: 600; }
+.course-progress { margin: 0 0 var(--space-4); display: flex; align-items: center; gap: 8px; color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
 .course-progress[hidden] { display: none; }
 .course-progress progress { width: 120px; height: 6px; -webkit-appearance: none; appearance: none; border: 0; border-radius: var(--radius-full); background: var(--color-bg-muted); overflow: hidden; }
 .course-progress progress::-webkit-progress-bar { background: var(--color-bg-muted); border-radius: var(--radius-full); }

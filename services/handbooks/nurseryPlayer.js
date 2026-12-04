@@ -38,7 +38,7 @@ function mountNurseryPlayer() {
     const summary = info?.querySelector('[data-seen-summary]');
     if (!summary) return;
     summary.hidden = !seen.size;
-    summary.textContent = ' · 本机已看 ' + seen.size + ' / ' + items.length + ' 句';
+    summary.textContent = seen.size >= items.length ? ' · 全部看过' : ' · 已看 ' + seen.size + ' 句';
   }
   function loadSeen() {
     const stored = readSeen()[slug];
@@ -47,7 +47,13 @@ function mountNurseryPlayer() {
   }
   function markSeen(item) {
     const id = idOf(item);
-    if (!slug || seen.has(id)) return;
+    if (!slug) return;
+    // The catalog offers "接着学" from the last sentence opened, played or read as a card.
+    try {
+      window.localStorage.setItem('three-lans-nursery-last-v1',
+        JSON.stringify({ slug, id, n: items.indexOf(item) + 1, total: items.length, at: Date.now() }));
+    } catch { /* Optional, like the progress below. */ }
+    if (seen.has(id)) return;
     seen.add(id);
     try {
       const all = readSeen();
@@ -56,6 +62,22 @@ function mountNurseryPlayer() {
     } catch { /* Progress is a convenience; reading and listening still work. */ }
     showSeen();
   }
+  // On a phone a long lesson intro is shown in two lines until asked for in full.
+  const intro = document.querySelector('.product-page-header-description');
+  if (slug && intro && intro.scrollHeight > intro.clientHeight + 2) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'intro-toggle';
+    more.textContent = '展开简介';
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => {
+      const open = intro.classList.toggle('is-expanded');
+      more.textContent = open ? '收起简介' : '展开简介';
+      more.setAttribute('aria-expanded', String(open));
+    });
+    intro.after(more);
+  }
+
   if (slug && items.length) {
     loadSeen();
     for (const item of items) {
@@ -128,7 +150,7 @@ function mountNurseryPlayer() {
       bar.append(button);
     }
     bar.append(status);
-    (document.querySelector('.speaker-legend') || info).after(bar);
+    (document.querySelector('.lesson-facts') || info).after(bar);
   }
 
   for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"]')) {

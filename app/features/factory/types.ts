@@ -130,5 +130,7 @@ export type CardSelection = {
     // Where the card sits in its lesson, so the reader can page through it.
     slug?: string; lessonLabel?: string | null; position?: number; total?: number; speaker?: 'teacher' | 'parent' | null;
     prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
+    // The card's own sentence, shown first; normal/slow are keys into `audio`.
+    lead?: { ja: string; reading: string; zh: string; normal: string; slow: string } | null;
   };
 };

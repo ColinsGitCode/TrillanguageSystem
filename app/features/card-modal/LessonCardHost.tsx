@@ -8,6 +8,7 @@ import { requestJson } from '../../lib/api/client';
 
 type LessonSource = NonNullable<CardSelection['lessonSource']>;
 const SEEN_KEY = 'three-lans-nursery-seen-v1';
+const LAST_KEY = 'three-lans-nursery-last-v1';
 const cardQuery = (lesson: string, slug: string, id: string) => ({
   queryKey: ['private-lesson-card', slug, id],
   queryFn: ({ signal }: { signal: AbortSignal }) => requestJson<LessonSource>(lesson + '/cards/' + encodeURIComponent(id), { signal }),
@@ -25,10 +26,16 @@ export default function LessonCardRoute() {
   useEffect(() => {
     for (const near of [prevId, nextId]) if (near) void queryClient.prefetchQuery(cardQuery(lesson, slug, near));
   }, [queryClient, lesson, slug, prevId, nextId]);
-  // Record this card as seen on this device, for the lesson page and catalog progress. Nothing is sent.
+  // Record this card as seen and as the last one read on this device, for the lesson page and the
+  // catalog's progress and "接着学". Nothing is sent.
   const loaded = Boolean(query.data);
+  const position = query.data?.position;
+  const total = query.data?.total;
   useEffect(() => {
     if (!loaded) return;
+    try {
+      localStorage.setItem(LAST_KEY, JSON.stringify({ slug, id, n: position, total, at: Date.now() }));
+    } catch { /* Optional. */ }
     try {
       const all = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}');
       if (!all || typeof all !== 'object' || Array.isArray(all)) return;
@@ -37,7 +44,7 @@ export default function LessonCardRoute() {
       all[slug] = [...list, id].slice(-500);
       localStorage.setItem(SEEN_KEY, JSON.stringify(all));
     } catch { /* Progress is optional. */ }
-  }, [loaded, slug, id]);
+  }, [loaded, slug, id, position, total]);
   const selection = useMemo<CardSelection | null>(() => query.data ? {
     folder: slug, baseName: id, cardType: 'grammar_ja', title: query.data.title, lessonSource: query.data,
   } : null, [query.data, slug, id]);

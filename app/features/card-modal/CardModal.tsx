@@ -1,4 +1,4 @@
-import { Link, useBlocker } from 'react-router';
+import { Link, useBlocker, useNavigate } from 'react-router';
 import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
@@ -21,6 +21,7 @@ import {
   Highlighter,
   EyeOff,
   Languages,
+  Play,
   X,
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -145,25 +146,60 @@ function splitLessonTitle(title: string): [string, string] {
   return at > 0 ? [title.slice(0, at), title.slice(at + 1)] : [title, ''];
 }
 
-/** Paging through one lesson's cards, and where the card comes from. Outside the anchored card text. */
-function LessonCardFooter({ lesson }: { lesson: LessonSource }) {
-  const href = (id: string) => '/lesson-card/' + encodeURIComponent(lesson.slug || '') + '/' + encodeURIComponent(id);
-  const paged = Boolean(lesson.slug && lesson.position && lesson.total);
+const lessonCardHref = (slug: string, id: string) => '/lesson-card/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id);
+
+/**
+ * Paging through one lesson's cards: a bar below the scrolling card, so it is always in reach,
+ * and the arrow keys when focus is not in a control that uses them.
+ */
+function LessonCardPager({ lesson }: { lesson: LessonSource }) {
+  const navigate = useNavigate();
+  const slug = lesson.slug || '';
+  const prevId = lesson.prev?.id;
+  const nextId = lesson.next?.id;
+  useEffect(() => {
+    if (!slug) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const to = event.key === 'ArrowLeft' ? prevId : event.key === 'ArrowRight' ? nextId : undefined;
+      if (!to) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="menu"], [role="slider"], [role="toolbar"], .card-selection-toolbar, .note-exit-confirm')) return;
+      if (window.getSelection()?.isCollapsed === false) return;
+      event.preventDefault();
+      navigate(lessonCardHref(slug, to), { replace: true });
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [navigate, slug, prevId, nextId]);
+  if (!slug || !lesson.position || !lesson.total) return null;
   return (
-    <footer className="lesson-card-footer">
-      {paged && (
-        <nav className="lesson-card-pager" aria-label="本课学习卡">
-          {lesson.prev
-            ? <Link replace discover="none" to={href(lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
-            : <span className="is-edge">已是第一句</span>}
-          <span className="lesson-card-position">第 {lesson.position} / {lesson.total} 句</span>
-          {lesson.next
-            ? <Link replace discover="none" to={href(lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
-            : <span className="is-edge">已是最后一句</span>}
-        </nav>
-      )}
-      <p className="lesson-card-source">保育园日语 · {lesson.lessonTitle} · 课程原句与音频，不加入今日学习。</p>
-    </footer>
+    <div className="lesson-card-pagerbar">
+      <nav className="lesson-card-pager" aria-label="本课学习卡">
+        {lesson.prev
+          ? <Link replace discover="none" to={lessonCardHref(slug, lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
+          : <span className="is-edge">已是第一句</span>}
+        <span className="lesson-card-position">第 {lesson.position} / {lesson.total} 句</span>
+        {lesson.next
+          ? <Link replace discover="none" to={lessonCardHref(slug, lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
+          : <span className="is-edge">已是最后一句</span>}
+      </nav>
+    </div>
+  );
+}
+
+/** The card's own sentence, first: Japanese, kana, normal and slow playback, then the Chinese. */
+function LessonCardLead({ lead, onClick }: { lead: NonNullable<LessonSource['lead']>; onClick: (event: React.MouseEvent<HTMLDivElement>) => void }) {
+  return (
+    <div className="lesson-card-lead" role="group" aria-label="这一句" onClick={onClick}>
+      <p className="lesson-lead-ja" lang="ja">{lead.ja}</p>
+      <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>
+      <div className="lesson-lead-audio">
+        <button type="button" className="audio-btn" data-src={lead.normal} aria-label="这一句：正常朗读"><Play aria-hidden="true" />正常</button>
+        <button type="button" className="audio-btn" data-src={lead.slow} aria-label="这一句：慢速朗读"><Play aria-hidden="true" />慢速</button>
+      </div>
+      <p className="lesson-card-zh lesson-lead-zh">{lead.zh}</p>
+    </div>
   );
 }
 const HIGHLIGHT_COLORS: Array<{
@@ -265,7 +301,11 @@ export function CardModal({
   const backdropRef = useRef<HTMLDivElement>(null);
   const tabsId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
+  // A course card opens on its title rather than the close button, so touch and mouse readers
+  // do not see a focus ring on the close button; keyboard and screen readers still start inside.
+  const focusTitleOnOpen = Boolean(selection.lessonSource);
   const cardAudio = useExclusiveAudio();
   // Example audio fetched while the pointer rests on its button, kept as Blob
   // URLs for this card. A click then plays from memory instead of starting a
@@ -481,7 +521,7 @@ export function CardModal({
       || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     const previousOverflow = document.body.style.overflow;
     if (!overlayScope.native) document.body.style.overflow = 'hidden';
-    closeRef.current?.focus();
+    (focusTitleOnOpen ? titleRef.current : closeRef.current)?.focus();
     const restoreBackground = !overlayScope.native && backdropRef.current ? isolateDialogBackground(backdropRef.current) : () => {};
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -524,7 +564,7 @@ export function CardModal({
       if (!focusable.length) return;
       const first = focusable[0];
       const last = focusable[focusable.length - 1];
-      if (event.shiftKey && document.activeElement === first) {
+      if (event.shiftKey && (document.activeElement === first || (focusTitleOnOpen && document.activeElement === titleRef.current))) {
         event.preventDefault();
         last.focus();
       } else if (!event.shiftKey && document.activeElement === last) {
@@ -540,7 +580,7 @@ export function CardModal({
       cardAudio.stop();
       previous?.focus({ preventScroll: true });
     };
-  }, [cardAudio.stop, restoreFocusTo, overlayScope.native]);
+  }, [cardAudio.stop, restoreFocusTo, overlayScope.native, focusTitleOnOpen]);
 
   useEffect(() => {
     const guard = overlayScope.closeGuard;
@@ -1080,7 +1120,9 @@ export function CardModal({
       const source = button.dataset.src;
       if (!source) return;
       cardAudio.stop();
-      contentRef.current?.querySelectorAll('.audio-btn.is-playing').forEach((node) => node.classList.remove('is-playing'));
+      // A course card also has the sentence's own buttons above the card text.
+      (selection.lessonSource ? button.closest('.react-card-scroll') : contentRef.current)
+        ?.querySelectorAll('.audio-btn.is-playing').forEach((node) => node.classList.remove('is-playing'));
       button.classList.add('is-playing');
       const url = exampleAudioUrl(source);
       if (!url) { button.classList.remove('is-playing'); return; }
@@ -1241,13 +1283,12 @@ export function CardModal({
       <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && hideLessonZh || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
-            <h1 id="react-card-title" title={displayTitle}>{lesson && lessonTitleSub
+            <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={displayTitle}>{lesson && lessonTitleSub
               ? <><span className="lesson-title-main">{lessonTitleMain}</span><span className="lesson-title-sep">：</span><span className="lesson-title-sub">{lessonTitleSub}</span></>
               : displayTitle}</h1>
             {lesson
               ? <>
                 <span className="card-type-chip type-lesson">{lesson.lessonLabel || '课程卡'}</span>
-                {lesson.position && lesson.total ? <span className="card-modal-readonly">第 {lesson.position} / {lesson.total} 句</span> : null}
                 {lesson.speaker && <span className="lesson-speaker" data-speaker={lesson.speaker}>{lesson.speaker === 'teacher' ? '老师说' : '你说'}</span>}
               </>
               : <>
@@ -1346,11 +1387,16 @@ export function CardModal({
               >
                 {lesson && (
                   <div className="lesson-card-tools" role="group" aria-label="显示方式">
-                    <button type="button" aria-pressed={showReadings} onClick={toggleReadings}><Languages aria-hidden="true" />显示注音</button>
-                    <button type="button" aria-pressed={hideLessonZh} onClick={toggleHideLessonZh}><EyeOff aria-hidden="true" />遮住中文</button>
-                    {hideLessonZh && <span className="lesson-card-tools-hint">例句的中文已遮住，点一下就能看。</span>}
+                    <button type="button" role="switch" aria-checked={showReadings} onClick={toggleReadings}>
+                      <Languages aria-hidden="true" />显示注音<span className="lesson-tool-state" aria-hidden="true">{showReadings ? '开' : '关'}</span>
+                    </button>
+                    <button type="button" role="switch" aria-checked={hideLessonZh} onClick={toggleHideLessonZh}>
+                      <EyeOff aria-hidden="true" />遮住中文<span className="lesson-tool-state" aria-hidden="true">{hideLessonZh ? '开' : '关'}</span>
+                    </button>
+                    {hideLessonZh && <span className="lesson-card-tools-hint">中文已遮住，点一下就能看。</span>}
                   </div>
                 )}
+                {lesson?.lead && <LessonCardLead lead={lesson.lead} onClick={handleContentClick} />}
                 {summary && (
                   <Suspense fallback={null}>
                     <DeferredCardSummaryStrip summary={summary} showReadings={showReadings} generationId={generationId ? Number(generationId) : null} />
@@ -1362,7 +1408,7 @@ export function CardModal({
                   </Suspense>
                 )}
                 {cardContent}
-                {lesson && <LessonCardFooter lesson={lesson} />}
+                {lesson && <p className="lesson-card-source">出自：{lesson.lessonTitle}</p>}
               </div>
             </div>
           )}
@@ -1376,6 +1422,7 @@ export function CardModal({
           )}
           </div>}
         </div>
+        {lesson && <LessonCardPager lesson={lesson} />}
 
         {tab === 'content' && toolbar && (
           <div

@@ -77,12 +77,16 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   assert.match(core, /&lt;script&gt;unsafe/);
   assert.doesNotMatch(core, /<script>unsafe/);
   const second = await (await get('/lessons/growth-play')).text();
+  assert.doesNotMatch(second, /lesson-next/);
+  // Publishing or withdrawing a lesson changes only the catalog-derived "下一课" link of the lesson before it.
+  const withoutEnd = html => html.replace(/<nav class="lesson-end"[^]*?<\/nav>/, '');
   const checkOthers = async () => {
     assert.equal(await (await get('')).text(), core);
-    assert.equal(await (await get('/lessons/growth-play')).text(), second);
+    assert.equal(withoutEnd(await (await get('/lessons/growth-play')).text()), withoutEnd(second));
   };
   const rev = await add('extra', 'Third', 3);
   assert.match(await (await get('/lessons')).text(), /Third/);
+  assert.match(await (await get('/lessons/growth-play')).text(), /<a class="lesson-next" href="\/handbook\/nursery\/lessons\/extra">下一课：Third<svg/);
   const media = '/lessons/extra/audio/' + rev + '/word-031-slow.wav';
   assert.equal((await get(media)).status, 200);
   assert.equal((await fetch(home + media, { headers: { Range: 'bytes=0-1' } })).status, 206);
@@ -101,6 +105,7 @@ test('one running reader: add third lesson, promote, reject a bad revision, roll
   assert.equal((await get('/lessons/extra')).status, 404);
   assert.equal((await get(media)).status, 404);
   await checkOthers();
+  assert.doesNotMatch(await (await get('/lessons/growth-play')).text(), /lesson-next/);
   policy.mode = 'sandbox';
   assert.equal((await fetch(new URL(asset, home))).status, 404);
   for (const p of ['', '/lessons', '/lessons/core-30', '/lessons/core-30/audio/' + first + '/word-031-normal.wav']) assert.equal((await get(p)).status, 404);
@@ -228,7 +233,7 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   const file = path.join(pack, 'lesson.json');
   const data = JSON.parse(await fs.readFile(file));
   const id = data.units[0].id;
-  data.units[0].fullCard = { title: 'Demo', point: '<test>', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }] };
+  data.units[0].fullCard = { title: 'Demo', point: '<test>', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }, { id: 'word-032', zh: 'Also' }] };
   for (const speed of ['normal', 'slow']) await fs.copyFile(path.join(pack, 'audio', id + '-' + speed + '.wav'), path.join(pack, 'audio', 'word-032-' + speed + '.wav'));
   data.units.push({ ...data.units[0], id: 'word-032', ja: '例二', reading: 'れいに', speaker: 'parent',
     fullCard: { title: 'Next：下一句', point: 'P', structure: 'X ＋ Y', scene: 'S', usage: 'U', mistakes: ['M'], examples: [{ id: 'word-032', zh: 'Second' }] } });
@@ -251,9 +256,14 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   assert.match(lessonHtml, /保育园日语 \/ 场景与表达 · 第 01 课/);
   assert.match(lessonHtml, /<p class="meta" data-lesson="sample">/);
   assert.match(lessonHtml, /class="speaker-legend"><span class="speaker-tag" data-speaker="teacher">老师说<\/span>听懂就行/);
-  assert.match(lessonHtml, /<small>表达 word-032<\/small><span class="speaker-tag" data-speaker="parent">你说<\/span>/);
-  assert.match(lessonHtml, /<small>表达 word-031<\/small>&lt;script&gt;/);
-  assert.match(lessonHtml, /<a class="lesson-card-open" data-lesson-card href="\/lesson-card\/sample\/word-031" aria-label="打开完整学习卡：表达 word-031">学习卡<svg/);
+  // Rows show who speaks and the cue, never the internal item id; the card button is named by the cue.
+  assert.match(lessonHtml, /<summary><span class="speaker-tag" data-speaker="parent">你说<\/span>&lt;script&gt;/);
+  assert.match(lessonHtml, /<summary>&lt;script&gt;unsafe\(\)&lt;\/script&gt;<span class="unit-seen"><\/span><\/summary>/);
+  assert.doesNotMatch(lessonHtml, /表达 word-03|>word-03[12]</);
+  assert.match(lessonHtml, /<a class="lesson-card-open" data-lesson-card href="\/lesson-card\/sample\/word-031" aria-label="打开学习卡：&lt;script&gt;unsafe\(\)&lt;\/script&gt;">学习卡<svg/);
+  assert.match(lessonHtml, /<p class="meta" data-lesson="sample">2 句<span data-seen-summary hidden><\/span>/);
+  assert.doesNotMatch(lessonHtml, /不加入今日学习/);
+  assert.match(lessonHtml, /<nav class="lesson-end" aria-label="本课结束"><a href="#top">回到本课开头<\/a><a href="\/handbook\/nursery\/lessons">选另一课<\/a><\/nav>/);
   const response = await fetch(endpoint);
   assert.match(response.headers.get('cache-control'), /no-store/);
   const card = await response.json();
@@ -264,12 +274,19 @@ test('full learning card is opt-in, gated, revision-bound and only references un
   assert.equal(card.lessonLabel, '场景 · 第 01 课');
   assert.deepEqual([card.position, card.total, card.prev, card.next], [1, 2, null, { id: 'word-032', title: 'Next：下一句' }]);
   assert.match(card.markdown, /- \*\*怎么用\*\*: C/);
-  assert.match(card.markdown, /\n {2}- <span class="lesson-card-zh">Translation<\/span>/);
+  // The card's own sentence leads the card; the Markdown lists only the further examples.
+  assert.deepEqual(card.lead, { ja: '例', reading: 'れい', zh: 'Translation', normal: id + '-normal', slow: id + '-slow' });
+  assert.doesNotMatch(card.markdown, /Translation/);
+  assert.match(card.markdown, /## 2\. 更多例句\n- \*\*例句1\*\*: 例二 <span class="lesson-card-audio"><button type="button" class="audio-btn" data-src="word-032-normal"/);
+  assert.match(card.markdown, /\n {2}- <span class="lesson-card-zh">Also<\/span>/);
+  assert.equal(card.audio['word-032-normal'], '/handbook/nursery/lessons/sample/audio/' + digest + '/word-032-normal.wav');
   assert.equal(card.speaker, null);
   assert.doesNotMatch(card.markdown, /注意事项/);
   const second = await (await fetch(course + '/cards/word-032')).json();
   assert.deepEqual([second.position, second.total, second.prev, second.next], [2, 2, { id, title: 'Demo' }, null]);
   assert.equal(second.speaker, 'parent');
+  assert.equal(second.lead.zh, 'Second');
+  assert.doesNotMatch(second.markdown, /更多例句/);
   assert.equal((await fetch(course + '/cards/missing')).status, 404);
   assert.equal((await fetch(entry)).status, 200);
   for (const state of ['sandbox', 'disabled']) {
@@ -299,7 +316,12 @@ test('catalog lists scene and grammar lessons as two separately numbered groups'
   assert.match(html.slice(grammar), /^[^]*?第 01 课[^]*?Grammar A[^]*?第 02 课[^]*?Grammar B/);
   assert.doesNotMatch(views.catalog([lesson('core-30', 'Core')]), /按类别跳转/);
   const counted = views.catalog(lessons, new Map([['sick-call', 3]]));
-  assert.match(counted, /data-course="sick-call" data-total="1"><span class="course-meta"><span class="course-sequence">第 02 课<\/span><span class="course-saved">还想练 3<\/span>/);
+  assert.match(counted, /data-course="sick-call" data-total="1"><span class="course-sequence">第 02 课<\/span><span class="course-facts"><span class="course-saved">还想练 3<\/span><span class="course-count">1 句<\/span>/);
+  assert.match(html, /<a class="course-resume surface" data-resume hidden href="\/handbook\/nursery\/lessons">/);
+  assert.match(html, /id="lessons-grammar" data-group-short="语法"/);
+  assert.deepEqual(views.lessonPlace(lessons, 'core-30').next, { slug: 'sick-call', title: 'Sick' });
+  assert.equal(views.lessonPlace(lessons, 'sick-call').next, null);
+  assert.equal(views.lessonPlace(lessons, 'grammar-b').next, null);
   assert.equal((counted.match(/course-saved/g) || []).length, 1);
 });
 
@@ -316,7 +338,12 @@ test('page player keeps progress on this device only and plays a lesson through 
   const { mountNurseryPlayer } = require('../../services/handbooks/nurseryPlayer');
   const source = mountNurseryPlayer.toString();
   assert.match(source, /three-lans-nursery-seen-v1/);
+  assert.match(source, /three-lans-nursery-last-v1/);
   assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|sendBeacon/);
+  // The catalog's "接着学" reads the same device-only record and also sends nothing.
+  const catalogScript = require('../../services/handbooks/catalogProgress').withProgress('<main></main>');
+  assert.match(catalogScript, /three-lans-nursery-last-v1/);
+  assert.doesNotMatch(catalogScript, /fetch\(|XMLHttpRequest|sendBeacon/);
   // One Audio element per run: later sentences reuse it instead of creating new ones outside the tap.
   const sequence = source.slice(source.indexOf("bar.className = 'lesson-sequence'"));
   assert.equal((sequence.slice(0, sequence.indexOf("for (const card of")).match(/new Audio\(\)/g) || []).length, 1);
