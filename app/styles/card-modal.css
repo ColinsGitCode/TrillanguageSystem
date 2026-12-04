@@ -41,7 +41,6 @@
 .card-content-layout { display: grid; grid-template-columns: minmax(0, 800px); justify-content: center; align-items: start; gap: 32px; max-width: 1440px; margin: 0 auto; padding: 24px 28px 48px; }
 .card-content-layout.has-outline { grid-template-columns: 300px minmax(0, 760px); }
 .card-reading-column { min-width: 0; display: flex; flex-direction: column; gap: 26px; }
-.card-context-menu-trigger { min-width: 0; }
 .react-card-markdown { min-width: 0; }
 
 /* The three ways to say the phrase, which were spread over the first line of
@@ -442,19 +441,6 @@
   outline: none;
 }
 .csa-gloss-choice[data-highlighted] { background: var(--color-bg-subtle); }
-.csa-gloss-choice-copy {
-  display: grid;
-  min-width: 0;
-  gap: 3px;
-}
-.csa-gloss-choice-copy > span {
-  color: var(--color-text-primary);
-  font: 700 13px/1.2 var(--font-sans);
-}
-.csa-gloss-choice-copy small {
-  color: var(--color-text-tertiary);
-  font: 600 var(--font-size-badge)/1.2 var(--font-sans);
-}
 .csa-gloss-choice > svg {
   width: 14px;
   height: 14px;
@@ -512,8 +498,7 @@
   outline-offset: 1px;
 }
 .card-selection-toolbar button,
-.csa-gen-menu button,
-.csa-menu-subtrigger {
+.csa-gen-menu button {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -536,18 +521,14 @@
   background: var(--color-bg-surface);
 }
 .card-selection-toolbar .csa-highlight { color: var(--color-danger); }
-.card-selection-toolbar .csa-knowledge { color: var(--color-data-purple); }
 .card-selection-toolbar .csa-generate { color: var(--color-primary); }
 .card-selection-toolbar button:hover:not(:disabled),
 .csa-gen-menu button:hover:not(:disabled),
-.csa-gen-menu button[data-highlighted]:not(:disabled),
-.csa-menu-subtrigger[data-highlighted],
-.csa-menu-subtrigger:hover { background: var(--color-bg-subtle); }
+.csa-gen-menu button[data-highlighted]:not(:disabled) { background: var(--color-bg-subtle); }
 .card-selection-toolbar button:disabled,
 .csa-gen-menu button:disabled { cursor: default; opacity: .6; }
 .card-selection-toolbar button svg,
-.csa-gen-menu button svg,
-.csa-menu-subtrigger svg { width: 15px; height: 15px; }
+.csa-gen-menu button svg { width: 15px; height: 15px; }
 .card-selection-toolbar .csa-generate-wrap { position: relative; display: inline-flex; }
 .card-selection-toolbar .csa-caret { width: 13px; height: 13px; margin-left: -2px; opacity: .7; }
 .card-selection-toolbar .csa-icon-action { width: 30px; justify-content: center; padding-inline: 6px; color: var(--color-text-secondary); }
@@ -659,16 +640,12 @@
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
 }
-.csa-gen-menu button,
-.csa-menu-subtrigger {
+.csa-gen-menu button {
   justify-content: flex-start;
   width: 100%;
   padding: 8px 12px;
   color: var(--color-text-primary);
 }
-.csa-menu-subtrigger { border: 0; }
-.csa-menu-subtrigger svg:last-child { margin-left: auto; }
-.csa-menu-separator { height: 1px; margin: 4px 0; background: var(--color-border); }
 .csa-color-menu { min-width: 156px; }
 .csa-color-swatch {
   width: 13px;

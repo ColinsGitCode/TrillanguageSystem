@@ -2,7 +2,7 @@
 
 - 日期：2026-08-10
 - 范围：`services/languageMetadata/domain/foreignOriginExtraction.js`、
-  `scripts/poc/jlmP0DryRun.js`、`tests/fixtures/jlm-p0-foreign-origin-fixtures.json`
+  `scripts/poc/jlmP0DryRun.js`（已于 2026-12-05 删除，需要时可从 Git 历史找回）、`tests/fixtures/jlm-p0-foreign-origin-fixtures.json`
 - 上位文档：[JLM-D0 设计](../Features/LLM_Generated_Japanese_Linguistic_Metadata_Design.md)
 - 状态：**P0 完成。结论支持继续，但对“LLM 能把覆盖率提到接近 100%”给出否定证据。**
 

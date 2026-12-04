@@ -5,7 +5,7 @@
 
 ## 1. 验证对象
 
-隔离目录：`experiments/card-reader-v3-poc/`
+隔离目录：`experiments/card-reader-v3-poc/`（已于 2026-12-05 删除，需要时可从 Git 历史找回）
 
 验证链路：
 

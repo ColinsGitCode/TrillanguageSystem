@@ -50,7 +50,7 @@ folder_name + base_filename + source_hash
 
 ### 2.1 双向锚定合同
 
-隔离 POC 位于 `experiments/card-annotation-poc/`，使用与生产一致的可见文本投影。11 个合同测试已通过：
+隔离 POC 位于 `experiments/card-annotation-poc/`（已于 2026-12-05 删除，需要时可从 Git 历史找回），使用与生产一致的可见文本投影。11 个合同测试已通过：
 
 1. 重复 quote 使用 prefix/suffix 唯一定位；
 2. ruby 只把汉字和送假名计入 selector，`rt/rp` 不计入；

@@ -52,6 +52,8 @@
 
 复跑命令：
 
+其中 `playwright.mwg.config.js` 已于 2026-12-05 删除，需要时可从 Git 历史找回。
+
 ```sh
 npm ci
 npm run typecheck:react

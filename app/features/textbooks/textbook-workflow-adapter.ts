@@ -33,21 +33,6 @@ export function workflowStages(workflow: TextbookWorkflow): WorkflowStageItem[] 
   });
 }
 
-export function workflowTasks(workflow: TextbookWorkflow): WorkflowTask[] {
-  return workflow.review.tasks.map((task) => ({
-    id: task.id,
-    ordinal: task.ordinal,
-    title: task.title,
-    summary: task.summary,
-    state: task.state,
-    reasons: task.reasons,
-    metadata: {
-      expressionId: task.expressionId,
-      expressionRevisionId: task.expressionRevisionId,
-    },
-  }));
-}
-
 function stepsFor(operation: TextbookOperation): WorkflowOperationStep[] {
   const names = operation.kind === 'release'
     ? ['publish', 'materialize', 'tts', 'sync']

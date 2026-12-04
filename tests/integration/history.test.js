@@ -104,7 +104,7 @@ test.describe('GET /api/history (+ statistics / search / recent / :id)', () => {
     await createGeneration('stats two');
     const res = await api('GET', '/api/statistics');
     assert.equal(res.status, 200);
-    // statisticsService returns nested objects — just assert the shape exists.
+    // The statistics payload is nested; just assert the shape exists.
     assert.ok(res.body && typeof res.body === 'object');
   });
 });

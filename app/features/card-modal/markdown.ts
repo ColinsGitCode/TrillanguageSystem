@@ -44,22 +44,6 @@ export function renderCardMarkdown(
   return template.innerHTML;
 }
 
-export function sanitizePersistedCardHtml(html: string, cardType: CardType) {
-  const safe = purify(html || '');
-  if (/data-card-renderer-version=["']2["']/.test(safe)) return safe;
-  return `<div class="react-card-renderer card-type-${cardType}" data-card-renderer-version="2" data-card-type="${cardType}">${safe}</div>`;
-}
-
-export function computeTextHash(input: string) {
-  const text = String(input || '');
-  let hash = 2166136261;
-  for (let index = 0; index < text.length; index += 1) {
-    hash ^= text.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0');
-}
-
 export function extractMarkdownTitle(markdown: string, fallback: string) {
   return extractCardTitle(markdown, fallback);
 }

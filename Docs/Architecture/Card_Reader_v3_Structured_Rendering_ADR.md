@@ -85,7 +85,7 @@ Tiptap/ProseMirror 只在未来出现“直接编辑卡片正文、事务、撤�
 
 ## 6. POC 边界
 
-隔离 POC 位于 `experiments/card-reader-v3-poc/`：
+隔离 POC 位于 `experiments/card-reader-v3-poc/`（已于 2026-12-05 删除，需要时可从 Git 历史找回）：
 
 - 使用合成但与三语卡真实结构一致的 Markdown；
 - 根 `package.json` 和生产 bundle 不新增依赖；

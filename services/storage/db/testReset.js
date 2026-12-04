@@ -91,10 +91,6 @@ const TABLES_IN_DELETE_ORDER = [
   'generation_job_events',
   'generation_jobs',
 
-  // background tables (counters that accumulate across tests)
-  'model_statistics',
-  'system_health',
-
   // parent
   'generations',
 ];

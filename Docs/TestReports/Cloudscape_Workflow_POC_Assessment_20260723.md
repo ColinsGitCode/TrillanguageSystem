@@ -58,5 +58,5 @@ Cloudscape 的信息架构、密度、反馈、焦点与复杂任务模式值得
 - 根 `package.json` 未变化；
 - POC 不访问业务 API、SQLite 或真实教材；
 - POC 未加载 `@cloudscape-design/global-styles`；
-- 构建指标由 `scripts/tests/cloudscapeWorkflowPoc.mjs` 写入 Git 忽略的 `dist/poc-metrics.json`；
+- 构建指标由 `scripts/tests/cloudscapeWorkflowPoc.mjs`（已于 2026-12-05 删除，需要时可从 Git 历史找回） 写入 Git 忽略的 `dist/poc-metrics.json`；
 - 生产实现只保留自研共享原语，不依赖 Cloudscape 私有 DOM 或 class。

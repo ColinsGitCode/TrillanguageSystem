@@ -1055,7 +1055,7 @@ KG-P0 已完成并通过门禁，交付范围严格限制为只读 POC：
 - `services/kg/domain/japaneseFormAnalysis.js` 实现 basic form 重分析、lemma reading、`canonical / inflection-of / polite-of` 判定与保守 unresolved；
 - `services/kg/domain/knowledgeEvidence.js` 以结构化来源生成只读 `evidence-of` candidate；
 - `tests/fixtures/kg-p0-japanese-token-fixtures.json` 固定 analyzer/rule 版本、原始 token JSON、预期关系、unresolved 原因和 point key；
-- `scripts/poc/kgP0DryRun.js` / `npm run kg:p0` 输出 `mode=read-only-no-database` 的 POC manifest。
+- `scripts/poc/kgP0DryRun.js` / `npm run kg:p0`（已于 2026-12-05 删除，需要时可从 Git 历史找回） 输出 `mode=read-only-no-database` 的 POC manifest。
 
 实测结果：
 

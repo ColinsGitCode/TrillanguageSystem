@@ -74,7 +74,7 @@ A 层所需的上下文菜单、分组/子菜单、浮层定位、键盘导航�
 
 选型特征(**以 POC 实测为准,不引静态数字**):Radix 生态最大(shadcn 基于其上);**Base UI(Radix/Floating UI/MUI 原班人马)截至 2026-07-26 npm latest 仍为 `1.0.0-rc.0`,尚非稳定版**;React Aria(Adobe)a11y 最严格;Ark UI 跨框架 + 状态机。TipTap/Lexical 的体积此前引用的静态 KB 数缺少 min/gzip/单包口径,**已删除**,统一由 POC 报告 JS/CSS gzip 增量。
 
-### 2.3.1 POC 实测(2026-07-27,`experiments/menu-primitives/`)
+### 2.3.1 POC 实测(2026-07-27,`experiments/menu-primitives/`（已于 2026-12-05 删除，需要时可从 Git 历史找回）)
 
 同一份选区工具条实现三遍(手写基准 / Radix / React Aria),**共用从 `card-modal.css` 原样抽出的工具条样式**,各自独立打包比对。
 
@@ -129,7 +129,7 @@ LingQ「点词 → 词状态 + 查词」几乎是本项目 KG 知识点的现成
 | Textbook Courses | `textbookHighlightService.js`(`get/upsert/deleteCardHighlightByFile`)、`TextbookCoursesPage.tsx`、`TextbookPublishedBrowser.tsx`、`textbook-api.ts`、`textbook-highlight.ts`、`routes/textbooks.js` | 整轨标红存**同一张表** | 必须同步迁移,否则教材标红断裂 |
 | Review Session | `learningService.js:1870`(教材答案面**解析 HTML** 还原 EN/JA/ZH)、`:1947`(普通卡返回 highlightReference) | 复习内容恢复 | **最硬依赖**:迁移不能破坏答案面 |
 | 删除卡片 | `services/application/deleteCard.js` | 删卡联动标红 | FK 级联 + 路径键双重清理需保序 |
-| 改期脚本 | `scripts/migrations/reassignFolderDate.js:166`(`UPDATE ... folder_name`) | 迁移文件夹 | 证明路径可变;新身份用 `generation_id` 后此更新不再影响锚定 |
+| 改期脚本 | `scripts/migrations/reassignFolderDate.js:166`（已于 2026-12-05 删除，需要时可从 Git 历史找回）(`UPDATE ... folder_name`) | 迁移文件夹 | 证明路径可变;新身份用 `generation_id` 后此更新不再影响锚定 |
 | 统计/审计 | `auditLearningData.js`、`buildLearningEligibilityReport.js` | 跨卡标红计数 | 查询口径需随新表更新 |
 | 存储基础 | `databaseService.js`、`db/highlights.js`、`db/testReset.js`、`routes/_shared.js` | 表访问/复位 | 兼容适配器落点 |
 

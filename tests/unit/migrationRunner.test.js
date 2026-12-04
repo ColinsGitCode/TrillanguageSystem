@@ -83,11 +83,11 @@ function textbookManifestForMigration() {
 test.after(() => databaseModule.close());
 
 test.describe('versioned migration runner', () => {
-  test.it('registers 001-018 on a new database and creates every product table', () => {
+  test.it('registers 001-019 on a new database and creates every product table', () => {
     const service = new DatabaseService(':memory:');
     try {
       assert.deepEqual(service.migrationResult, {
-        applied: ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013', '014', '015', '016', '017', '018'],
+        applied: ['001', '002', '003', '004', '005', '006', '007', '008', '009', '010', '011', '012', '013', '014', '015', '016', '017', '018', '019'],
         skipped: [],
         baselineRegistered: false,
       });
@@ -113,6 +113,7 @@ test.describe('versioned migration runner', () => {
         { version: '016', is_baseline: 0 },
         { version: '017', is_baseline: 0 },
         { version: '018', is_baseline: 0 },
+        { version: '019', is_baseline: 0 },
       ]);
       const tables = new Set(service.db.prepare(
         "SELECT name FROM sqlite_master WHERE type = 'table'"
@@ -133,6 +134,8 @@ test.describe('versioned migration runner', () => {
       LANGUAGE_METADATA_TABLES.forEach((table) => assert.ok(tables.has(table), table));
       assert.ok(tables.has('sentence_practice_attempts'));
       assert.ok(tables.has('nursery_practice_marks'));
+      assert.ok(!tables.has('model_statistics'));
+      assert.ok(!tables.has('system_health'));
       assert.deepEqual(
         service.db.prepare("PRAGMA foreign_key_list('card_engagement_events')").all(),
         []
@@ -152,6 +155,13 @@ test.describe('versioned migration runner', () => {
 
     const legacy = new Database(dbPath);
     legacy.exec(schema.slice(0, markerIndex));
+    // Older databases still carry the two statistics tables that 019 drops.
+    legacy.exec(`
+      CREATE TABLE model_statistics (id INTEGER PRIMARY KEY, stat_date DATE);
+      CREATE INDEX idx_stats_date ON model_statistics(stat_date DESC);
+      CREATE TABLE system_health (id INTEGER PRIMARY KEY, checked_at DATETIME);
+      CREATE INDEX idx_health_checked ON system_health(checked_at DESC);
+    `);
     legacy.close();
 
     const migrated = new DatabaseService(dbPath);
@@ -180,6 +190,7 @@ test.describe('versioned migration runner', () => {
         { version: '016', is_baseline: 0 },
         { version: '017', is_baseline: 0 },
         { version: '018', is_baseline: 0 },
+        { version: '019', is_baseline: 0 },
       ]);
       assert.deepEqual(schemaObjects(migrated.db), schemaObjects(fresh.db));
     } finally {

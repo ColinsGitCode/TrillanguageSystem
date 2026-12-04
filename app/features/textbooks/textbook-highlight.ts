@@ -57,23 +57,6 @@ export function expressionHighlightFragments(html: string, expressionId: number)
   };
 }
 
-export function updateExpressionHighlightDocument(
-  html: string,
-  expressionId: number,
-  content: HTMLElement
-) {
-  const parsed = new DOMParser().parseFromString(sanitizeTextbookHighlightDocument(html), 'text/html');
-  const section = parsed.querySelector(`[data-textbook-expression-id="${expressionId}"]`);
-  if (!section) return html;
-  for (const language of ['en', 'ja', 'zh']) {
-    const source = content.querySelector<HTMLElement>(`[data-textbook-language="${language}"]`);
-    const target = section.querySelector<HTMLElement>(`[data-textbook-language="${language}"]`);
-    if (source && target) target.innerHTML = source.innerHTML;
-  }
-  const root = parsed.body.firstElementChild;
-  return sanitizeTextbookHighlightDocument(root?.outerHTML || html);
-}
-
 export function highlightedExpressionIds(html: string) {
   if (typeof window === 'undefined' || !html) return new Set<number>();
   const parsed = new DOMParser().parseFromString(sanitizeTextbookHighlightDocument(html), 'text/html');

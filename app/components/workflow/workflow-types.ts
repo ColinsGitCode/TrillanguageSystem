@@ -21,13 +21,6 @@ export type WorkflowTask = {
   metadata?: Record<string, string | number | boolean | null>;
 };
 
-export type WorkflowCommand = {
-  id: string;
-  label: string;
-  enabled: boolean;
-  disabledReason?: string;
-};
-
 export type WorkflowError = {
   code: string;
   message: string;
