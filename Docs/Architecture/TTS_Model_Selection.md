@@ -2,7 +2,7 @@
 
 > 状态：**当前决策 + 历史实验归档** · 2026-07（2026-07-24 同步场景卡 20 表达契约）
 > 约束：Mac · CPU 本地部署 · 零成本 / 隐私 · **教学发音准确性优先** · 自用（非对外服务）
-> 关联：[Trilingual Card Generation System](Trilingual_Card_Generation_System.md)
+> 关联：当前运行架构以根目录 `CLAUDE.md` 为准
 > 影响文件：`services/generation/ttsService.js` · `lib/generationHelpers.js` · `services/observability/healthCheckService.js` · `services/storage/databaseHelpers.js` · `docker-compose.yml` · `.env.example` · TTS 相关测试
 
 本文是三语学习系统 TTS 选型的真源。当前正式边界是：**中文只作为文本解释 / 翻译展示，不生成、不保存、不播放中文语音**。TTS 主线只覆盖英文和日文。
@@ -262,3 +262,9 @@ Style-Bert-VITS2 已完成本地 POC 并被封存。封存原因：
 - [arXiv 2505.17320 · Style-Bert-VITS2 日语评测](https://arxiv.org/html/2505.17320v1)
 - [VOICEVOX 利用規約](https://voicevox.hiroshiba.jp/term/)
 - [GNU AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html)
+
+## 附：自 CLAUDE.md 移入的实现细节（2026-12-04）
+
+以下段落原样摘自 2026-12-04 精简前的 `CLAUDE.md`，保留英文原文。规则摘要仍在 `CLAUDE.md`，这里保存完整细节和依据；两者冲突时以 `CLAUDE.md` 和代码为准。
+
+- English TTS: Kokoro, MP3. The `tts-en` container runs PyTorch with `OMP_NUM_THREADS`/`MKL_NUM_THREADS` = `TTS_EN_THREADS` (default 3). On X86-MAC the library default of 8 threads oversubscribed the 4-core CPU: a single word took 1.8-4.4 s and two simultaneous requests 10.2 s, against 0.9-1.5 s and 2.75 s at 4 threads. A second side-by-side on new texts favoured 3 over 4 (sentences 1.2-1.7 s vs 1.9-4.0 s), because 3 leaves a core for the viewer, VOICEVOX and a concurrent request (2026-11-28).

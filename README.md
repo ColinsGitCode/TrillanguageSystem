@@ -1,113 +1,73 @@
-# 三语卡片生成系统
+# 三语卡片生成系统（Three LANS Cards Factory）
 
-Cards Factory 是一个本地学习卡片生产工作台：通过 DeepSeek 生成中/英/日三语卡、日语语法卡和场景表达卡，并为英文与日文内容合成语音。
+一个自用的语言学习工作台：用 DeepSeek 生成中/英/日三语卡、日语语法卡和场景表达卡，为英文和日文合成语音，并在此基础上做复习、教材跟读、句子练习和保育园日语课程。
 
 ## 当前功能
 
-- 三类 Markdown-first 卡片生成；
-- 图片 OCR 输入；
-- 服务端共享生成队列、失败重试与审计详情；
-- 文件夹、历史卡片、删除与标红；
-- CONTENT / INTEL 学习卡弹窗；
-- 生成 token、耗时、质量数据与基础服务健康检查；
-- Kokoro 英文 TTS 与 VOICEVOX 日文 TTS。
-- 学习辅助 2.0：学习计划、今日队列、FSRS 复习、四档评分与学习记录；
-- 教材课程：Git 外 Manifest、人工校对、官方整轨、英日单句 TTS、标红、派生卡与学习计划接入。
-- 知识图谱 2.0：确定性知识点/词形识别、显式查询事实、unresolved 人工裁决、只读聚合、受控 API、基础队列内的同步 Graph Planning Signal，以及经确认把已调度单元加入本次学习（默认关闭，待分阶段启用）。
+- 三类 Markdown-first 卡片生成，支持图片 OCR 输入；服务端共享生成队列、失败重试与审计详情。
+- 卡片库：文件夹、历史、搜索、删除、标红与阅读笔记、手动标签。
+- 学习卡弹窗（CONTENT / INTEL）：英日划词朗读、分层中文释义、本地词典与人工词条、读音浮层。
+- 学习辅助 2.0（`/learn`）：学习计划、今日队列、FSRS 复习、四档评分、学习记录与结果指标。
+- 教材课程（`/textbooks`）：Git 外 Manifest、人工校对、官方整轨音频、英日单句 TTS、标红、派生卡、接入学习计划。
+- 知识图谱 2.0（`/knowledge`）与本地词典管理（`/dictionary`）。
+- 练一句（`/practice`）：用已有三语卡的例句出题，保存作答并给一条反馈，不打分。
+- 保育园日语课程（`/handbook/nursery`）：场景课和语法课、整课播放、学习卡阅读、「还想练」标记。
+- 生成指标、服务健康检查、全局活动中心。
+- 核心数据每天加密备份到 Google Drive，可离线恢复。
 
-Mission Control、Knowledge Hub、Knowledge OPS、旧知识分析与旧 SRS/复习/学习计划已于 2026-07-13 退役并从运行时、API 和数据库 schema 删除。学习辅助 2.0 已重新设计并上线；知识图谱 2.0 已按新领域模型完成 KG-P0-P3，未复活旧 Knowledge 子系统。
+英文语音用 Kokoro（MP3），日文用 VOICEVOX（WAV），中文只作解释文本、不生成语音。Mission Control、Knowledge Hub、旧 SRS 等已于 2026-07-13 退役，不会恢复。
 
-## 快速开始
+## 运行在哪里
 
-本地：
+线上运行和日常开发都在 X86-MAC 上，访问地址 https://x86-mac.tailc3818f.ts.net/ （Tailscale）。其他机器上的副本只是 Git 拷贝，没有 `.env`、依赖和容器。目录约定、部署和回滚见 `CLAUDE.md` 的 Host and workspace 与 Traceable Viewer Deployment 两节。
 
-    npm install
+本地试跑：
+
+    npm ci
     npm run build:react
-    npm start
+    npm start          # http://127.0.0.1:3010/
 
-访问 http://127.0.0.1:3010/。
+在 X86-MAC 上重新部署 viewer（部署前先备份 SQLite、保留回滚镜像）：
 
-Docker Compose：
+    THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer
 
-    docker compose up -d --build
-    docker compose logs -f
+运行中的容器只用 `/Users/colin/ThreeLANS/bin/compose` 操作，Compose 项目名 `three_lans_system`（viewer、ocr、tts-en、tts-ja）。
 
-Compose project name 为 three_lans_system，默认启动 viewer、ocr、tts-en、tts-ja。
+## 检查命令
 
-## 验证命令
-
+    npm run typecheck:react
+    npm run lint
     npm test
     npm run test:integration
-    npm run lint
-    npm run smoke
+    npm run test:architecture
     npm run test:e2e
-    npm run test:textbooks:acceptance
+    npm run test:acceptance      # 以上全部加视觉回归
 
 ## 架构速览
 
     Input/OCR
-      -> generation queue
-      -> atomic SQLite claim
+      -> generation queue (SQLite, atomic claim)
       -> executeCardGeneration use case
-      -> promptEngine
-      -> DeepSeek
+      -> promptEngine -> DeepSeek
       -> Markdown/HTML validation
       -> TTS + filesystem
       -> SQLite history/observability
 
-Cards Factory 由 React Router v7 + TypeScript 在根路径渲染；同一 `server.mjs` 进程组合 React SSR、Express API、CommonJS services 与 better-sqlite3。旧 `public/index.html` 和浏览器 ESM 前端已删除，`public/` 仅保留 favicon 静态资产。
+前端是 React Router v8 + TypeScript，和 Express API、CommonJS services、better-sqlite3 在同一个 `server.mjs` 进程里。
 
-### 目录
-
-    server.mjs         React Router + Express production composition root
-    server.js          API-only integration-test bootstrap
-    app/               React Cards Factory、Card Modal、typed API client、styles
-    routes/            generate/jobs/files/history/health/ocr
-    services/
-      generation/      prompt、后处理、ruby、HTML、TTS、队列
-      llm/             DeepSeek 与本地 OpenAI-compatible adapter
-      observability/   生成指标与健康检查
-      storage/         SQLite 与 records filesystem
-      ocr/             Tesseract adapter
-      fixtures/        E2E 确定性输出
-    public/            favicon 等无逻辑静态资产
-    prompts/           三类卡片的活跃 prompt 模板
-    database/          当前 SQLite schema
-    tests/             unit / integration / Playwright
-    Docs/              架构、功能、运维与历史记录
-
-## 数据
-
-- SQLite 使用 better-sqlite3 + WAL。
-- 生成 worker 直接调用应用 use case，不再通过 HTTP 调用自身；队列使用 busy timeout、有界重试、原子 claim、重启恢复与优雅停机。
-- 卡片文件写入 RECORDS_PATH，并按日期或目标文件夹组织。
-- RECORDS_PATH 不作为静态目录暴露。
-- HTML 经校验和 DOMPurify 净化；禁止 script、iframe、object、embed。
-- 启动时会删除已经退役的 Knowledge/SRS/training 历史表。
-
-## Provider
-
-- DeepSeek：默认 deepseek-v4-flash。
-- 英文 TTS：Kokoro，MP3。
-- 日文 TTS：VOICEVOX，WAV。
-- 中文作为母语解释文本，不生成语音。
-- OCR：Tesseract sidecar；可选 OpenAI-compatible 本地模型仅用于 OCR/开发回退。
-
-## 环境变量
-
-完整清单见 .env.example。常用项：
-
-- DEEPSEEK_API_KEY、DEEPSEEK_BASE_URL、DEEPSEEK_MODEL、DEEPSEEK_TIMEOUT_MS；
-- DB_PATH、RECORDS_PATH、RECORDS_TIMEZONE；
-- TTS_EN_ENDPOINT、TTS_JA_ENDPOINT；
-- OCR_PROVIDER、OCR_TESSERACT_ENDPOINT、OCR_LANGS；
-- LOG_LEVEL、LOG_PRETTY、LOG_SILENT。
-- SQLITE_BUSY_TIMEOUT_MS、SQLITE_BUSY_RETRY_MAX、SQLITE_BUSY_RETRY_BASE_MS、GENERATION_WORKER_SHUTDOWN_TIMEOUT_MS。
+    server.mjs     生产入口：React Router SSR + Express
+    server.js      只给接口集成测试用
+    app/           前端路由、功能模块、API 客户端、样式
+    routes/        Express 接口
+    services/      业务逻辑（每个领域一个目录）
+    database/      schema.sql 与版本化迁移
+    prompts/       三类卡片的提示词模板
+    scripts/       构建、部署、备份、导入和维护脚本
+    tests/         unit / integration / Playwright
+    Docs/          设计、运维和测试报告（索引见 Docs/README.md）
 
 ## 文档
 
-- CLAUDE.md：当前代码架构权威索引；
-- Docs/Architecture/Fullstack_Migration_React_Router.md：正式迁移基线；
-- Docs/Architecture/Fullstack_Migration_Acceptance_Report.md：D0-P6 架构完成验收；
-- Docs/Architecture/TTS_Model_Selection.md：TTS 决策；
-- Docs/README.md：当前文档与历史文档边界。
+- `CLAUDE.md`：当前架构和规则的权威说明。
+- `Docs/README.md`：全部文档的索引。
+- `.env.example`：全部运行配置及默认值。

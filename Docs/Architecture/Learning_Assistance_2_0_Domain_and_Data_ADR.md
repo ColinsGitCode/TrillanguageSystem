@@ -741,3 +741,9 @@ LA-P4 在现有 `provider_score`、`explanation_json` 和 Daily Queue `snapshot_
 - Review Event、Schedule State、Daily Queue、四档评分、FSRS、幂等和学习日语义保持不变。
 
 以上设计增补已接受。只有在 `database/schema.sql`、versioned migration、fresh/migrated schema 测试和实现代码于 TC-P1 同步落地后，才转为当前运行时实施事实。
+
+## 附：自 CLAUDE.md 移入的实现细节（2026-12-04）
+
+以下段落原样摘自 2026-12-04 精简前的 `CLAUDE.md`，保留英文原文。规则摘要仍在 `CLAUDE.md`，这里保存完整细节和依据；两者冲突时以 `CLAUDE.md` 和代码为准。
+
+Learning Assistance 2.0 LA-P0-P4 is complete: admissions and historical Study Items are materialized; online generation materializes eligible Study Items in the same transaction; `/api/learning` implements plan, preview, scope options, queue, session, reveal, skip, end, idempotent review, item view-model and read-only history/metrics contracts. `/learn/history` derives progress, backlog, rating, response-time and recent-event views from Review Events, queue snapshots and sessions without a new analytics table. Merely loading any learning page or `GET /api/learning/history` must remain read-only. Historical skip counts are intentionally unavailable because skip is currently a temporary session workflow state, not a durable fact. `services/learning/planning` owns the synchronous, side-effect-free PlanningSignalProvider contract, Heuristic v1 and the optional Graph reader adapter. Providers run only after the base queue set is selected; missing, empty, failed, asynchronous or over-budget providers must preserve the base set and deterministic fallback order.

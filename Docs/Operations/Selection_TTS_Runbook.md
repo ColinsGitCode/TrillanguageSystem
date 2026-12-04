@@ -4,12 +4,14 @@
 >
 > 运行项目：`three_lans_system`
 
+> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
+
 ## 1. 正常启停
 
 本地 Compose 默认开启：
 
 ```bash
-docker compose up -d --build
+THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer
 curl -fsS http://127.0.0.1:3010/api/health
 curl -fsS http://127.0.0.1:3010/api/tts/selection
 ```
@@ -20,7 +22,7 @@ curl -fsS http://127.0.0.1:3010/api/tts/selection
 关闭功能：
 
 ```bash
-SELECTION_TTS_ENABLED=false docker compose up -d --build viewer
+bin/compose up -d --no-build --no-deps viewer   # 先在 /Users/colin/ThreeLANS/app/.env 设 SELECTION_TTS_ENABLED=false
 ```
 
 关闭后 `GET /api/tts/selection` 会报告 `enabled: false`，POST 返回 404，CardModal
@@ -52,9 +54,9 @@ SELECTION_TTS_ENABLED=false docker compose up -d --build viewer
 ### 3.2 英文或日文失败
 
 ```bash
-docker compose ps
+bin/compose ps
 curl -fsS http://127.0.0.1:3010/api/health
-docker compose logs --tail=200 viewer tts-en tts-ja
+bin/compose logs --tail=200 viewer tts-en tts-ja
 ```
 
 英文依赖 Kokoro，日文依赖 VOICEVOX。SBV2 仍是封存 profile，不是默认链路。
@@ -99,10 +101,10 @@ TTS 容量。
 
 ```bash
 docker volume ls | grep selection_tts_cache
-docker compose stop viewer
-docker compose rm -f viewer
+bin/compose stop viewer
+bin/compose rm -f viewer
 docker volume rm three_lans_system_selection_tts_cache
-docker compose up -d viewer
+bin/compose up -d --no-build --no-deps viewer
 ```
 
 删除缓存 volume 后，下一次朗读会重新生成。该操作不得删除数据库、records、

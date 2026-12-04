@@ -4,6 +4,9 @@
 > 适用范围：本地单用户、Docker Compose 项目 `three_lans_system`、桌面端 `/knowledge`
 > 内容边界：回填 Manifest、SQLite 备份与 apply 报告保存在本地业务卷，禁止进入 Git
 
+> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
+> 2026-12-05 X86-MAC 运行状态：`KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_INCREMENTAL_SYNC_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；代码和 `.env.example` 默认值仍全为 `0`。下文 2026-07 的验收记录发生在旧工作站上。
+
 ## 1. 运行边界
 
 知识图谱只组织、解释和受限细排学习单元：它不拥有 FSRS，不直接写 Review Event 或 Schedule State。运行时开关分级如下：
@@ -37,14 +40,14 @@
 先停止 viewer，创建整卷归档，再恢复服务。模型缓存不属于业务备份。
 
 ```bash
-docker compose stop viewer
+bin/compose stop viewer
 
 docker run --rm \
   -v three_lans_system_trilingual_records:/source:ro \
   -v "$BACKUP_DIR:/backup" alpine:3.20 \
   tar -czf /backup/trilingual-records-before-kg-r0.tar.gz -C /source .
 
-docker compose start viewer
+bin/compose start viewer
 tar -tzf "$BACKUP_DIR/trilingual-records-before-kg-r0.tar.gz"
 ```
 
@@ -53,7 +56,7 @@ tar -tzf "$BACKUP_DIR/trilingual-records-before-kg-r0.tar.gz"
 下面命令只读 SQLite，将 Manifest 保存在业务卷的本地运行目录。运行两次时，只要源数据未变，`manifestHash` 必须一致；`createdAtUtc` 不参与 hash。
 
 ```bash
-docker compose exec -T viewer node scripts/maintenance/kgP1BackfillDryRun.js \
+bin/compose exec -T viewer node scripts/maintenance/kgP1BackfillDryRun.js \
   --db=/data/trilingual_records/trilingual_records.db \
   --output=/data/trilingual_records/kg-r0/kg-backfill-manifest.json
 ```
@@ -65,7 +68,7 @@ docker compose exec -T viewer node scripts/maintenance/kgP1BackfillDryRun.js \
 将已经审核的 hash 替换到命令中。backup 与 report 都使用一次性新路径；脚本拒绝覆盖已有文件。
 
 ```bash
-docker compose exec -T viewer node scripts/maintenance/applyKnowledgeBackfill.js --apply \
+bin/compose exec -T viewer node scripts/maintenance/applyKnowledgeBackfill.js --apply \
   --db=/data/trilingual_records/trilingual_records.db \
   --expected-manifest-hash="$MANIFEST_HASH" \
   --backup=/data/trilingual_records/kg-r0/backups/sqlite-before-kg-r0.db \
@@ -75,7 +78,7 @@ docker compose exec -T viewer node scripts/maintenance/applyKnowledgeBackfill.js
 成功报告必须满足：`kg_lookup_events` 的 inserted 数为 `0`；`kg_points`、`kg_evidence` 和 `kg_point_stats` 的数量与 Manifest 的 resolved 候选一致；unresolved 的 materialized 和 skipped 数量可解释。执行后检查：
 
 ```bash
-docker compose exec -T viewer node -e "const D=require('better-sqlite3');const d=new D('/data/trilingual_records/trilingual_records.db',{readonly:true});console.log(d.pragma('integrity_check',{simple:true}));console.log(d.prepare('SELECT COUNT(*) AS n FROM kg_points').get());"
+bin/compose exec -T viewer node -e "const D=require('better-sqlite3');const d=new D('/data/trilingual_records/trilingual_records.db',{readonly:true});console.log(d.pragma('integrity_check',{simple:true}));console.log(d.prepare('SELECT COUNT(*) AS n FROM kg_points').get());"
 ```
 
 ## 4. 分级启用与观察
@@ -93,7 +96,7 @@ docker compose exec -T viewer node -e "const D=require('better-sqlite3');const d
 若 apply 后发现 source 或规则错误：先关闭 `KG_ENABLED` 与 `KG_PLANNING_ENABLED`，停止 viewer 并备份当前卷。使用 SQLite backup 恢复时，必须在 viewer 停止期间清除主库对应的 WAL/SHM，再替换主库；不得只复制 `.db` 后直接启动，否则旧 WAL 可能被重放到备份上。
 
 ```bash
-docker compose stop viewer
+bin/compose stop viewer
 
 docker run --rm \
   -v three_lans_system_trilingual_records:/data \
@@ -148,7 +151,7 @@ KG-R1 不通过创建生产学习计划来制造测试数据。若当前库尚�
 保持 `KG_ENABLED=1`、`KG_PLANNING_ENABLED=0`、`KG_LLM_ENRICHMENT_ENABLED=0`。重建包含 Canary 工具的 viewer 后执行：
 
 ```bash
-docker compose exec -T viewer node scripts/maintenance/kgR1PlanningCanary.js \
+bin/compose exec -T viewer node scripts/maintenance/kgR1PlanningCanary.js \
   --db=/data/trilingual_records/trilingual_records.db \
   --output=/data/trilingual_records/kg-r1/kg-r1-canary-before-enable.json \
   --daily-action-goal=20 \
@@ -201,7 +204,7 @@ KG-R2 新增第四个独立开关：
 migration 005 首次进入真实卷之前，停止 viewer 并归档整个业务卷：
 
 ```bash
-docker compose stop viewer
+bin/compose stop viewer
 
 docker run --rm \
   -v three_lans_system_trilingual_records:/source:ro \
@@ -209,7 +212,7 @@ docker run --rm \
   tar -czf /backup/trilingual-records-before-kg-r2.tar.gz -C /source .
 
 tar -tzf "$BACKUP_DIR/trilingual-records-before-kg-r2.tar.gz"
-docker compose start viewer
+bin/compose start viewer
 ```
 
 ### 8.2 只读 reconciliation plan
@@ -217,7 +220,7 @@ docker compose start viewer
 保持 `KG_INCREMENTAL_SYNC_ENABLED=0`。migration 005 应用后运行：
 
 ```bash
-docker compose exec -T viewer node scripts/maintenance/kgR2IncrementalSync.js \
+bin/compose exec -T viewer node scripts/maintenance/kgR2IncrementalSync.js \
   --db=/data/trilingual_records/trilingual_records.db \
   --output=/data/trilingual_records/kg-r2/kg-r2-plan.json
 ```
@@ -227,7 +230,7 @@ docker compose exec -T viewer node scripts/maintenance/kgR2IncrementalSync.js \
 ### 8.3 hash-gated apply
 
 ```bash
-docker compose exec -T viewer node scripts/maintenance/kgR2IncrementalSync.js --apply \
+bin/compose exec -T viewer node scripts/maintenance/kgR2IncrementalSync.js --apply \
   --db=/data/trilingual_records/trilingual_records.db \
   --expected-plan-hash="$PLAN_HASH" \
   --backup=/data/trilingual_records/kg-r2/backups/sqlite-before-kg-r2.db \
@@ -246,7 +249,7 @@ apply 通过后才把本地 `KG_INCREMENTAL_SYNC_ENABLED=1`，重建 viewer。�
 
 首次迁移前完成业务卷归档：
 
-- 路径：`/Users/xueguodong/Library/Application Support/ThreeLANS/Backups/kg-r2-20260717/trilingual-records-before-kg-r2.tar.gz`
+- 路径：`/Users/xueguodong/Library/Application Support/ThreeLANS/Backups/kg-r2-20260717/trilingual-records-before-kg-r2.tar.gz`（旧工作站路径，2026-10-30 迁移后已不在运行主机上）
 - SHA-256：`2fec2dd72117106173e159f2850ae81fc8064f655826715c055a0565259df145`
 
 migration 005 应用后，首份 reconciliation plan 发现 R0 后共有 86 个来源缺少当前 Evidence：三语英文 45、三语日文 4、日语语法 1、场景双语 36。plan hash 为 `b1ae4289e8217b236607b237a21b6829c686420477c30f14793545b723f77478`。首次 apply 成功处理 86 个任务、失败 0；报告 hash 为 `1b197f54ac742dcea556bce14e37042f626b4e748e0027613a7ffedca953af5e`。

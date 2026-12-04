@@ -24,7 +24,7 @@
 
 以下文档仅为历史记录，不得作为学习辅助 2.0 的实现来源：
 
-- `Engagement_and_Retention_System.md`；
+- 旧版激励与留存系统设计（`Engagement_and_Retention_System.md`，2026-12-04 已从仓库删除，见 Git 历史）；
 - 所有旧 SRS、review、Knowledge、TRAIN、Mission 相关设计与测试报告；
 - Git 历史中的旧表、旧 API、旧页面和旧任务实现。
 

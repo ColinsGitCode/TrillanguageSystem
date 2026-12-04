@@ -5,7 +5,7 @@
 > 产品定位：**学习优先的三语学习工作台**，系统运维能力降为二级入口
 > 视觉方向：**专业、克制、清晰的现代 SaaS**，保留 Three LANS 的语言与卡型识别
 > 布局决策：**左侧边栏 App Shell** · 响应式抽屉 · 明暗主题
-> 关联：[Modern Card UI](Modern_Card_UI_Design.md) · [Knowledge Hub UI Redesign](Knowledge_Hub_UI_Redesign.md) · [Engagement and Retention](Engagement_and_Retention_System.md)
+> 关联：原关联的 Modern Card UI、Knowledge Hub UI Redesign、Engagement and Retention 三份专题文档已于 2026-12-04 删除（见 Git 历史）
 > 影响文件：`public/*.html`（4 页）· `public/styles.css` · `public/modern-card.css` · `public/css/dashboard.css` · `public/observability.css` · `public/js/modules/app.js` · `public/js/modules/dashboard.js` · 新增共享设计系统文件
 
 核心判断：当前 UI 的主要问题不是单个页面不够好看，而是缺少统一的产品信息架构、设计 token、组件原语和 App Shell。实施必须先统一视觉语义和 DOM 契约，再改变页面结构；暗色模式不能早于颜色迁移完成。
@@ -23,13 +23,9 @@
 - 主题切换、响应式和无障碍约束；
 - 跨页面共享组件与测试门禁。
 
-既有专题文档继续负责页面内部业务设计：
+原先负责页面内部业务设计的 Knowledge Hub UI、Modern Card UI、Engagement and Retention 三份专题文档对应的产品已退役或已重做，2026-12-04 从仓库删除。学习卡弹窗的当前契约以 `CLAUDE.md`（Markdown-first card contract、Frontend）和 `app/features/card-modal/` 实现为准；卡片内部可以使用领域字体和语言色，但必须消费本文定义的全局/领域 token。
 
-- `Knowledge_Hub_UI_Redesign.md` 负责 Knowledge Hub 内部浏览、复习、计划、筛选和 Inspector；其 P4 左栏精简继续有效，但不得再创建第二套全站导航或 token。
-- `Modern_Card_UI_Design.md` 负责学习卡内容结构和弹窗阅读体验；卡片内部可以使用领域字体和语言色，但必须消费本文定义的全局/领域 token。
-- `Engagement_and_Retention_System.md` 负责今日学习、连续学习和复习数据语义；本文只决定其在 App Shell 工作台中的展示层级。
-
-冲突裁决：全局导航、主题、token、响应式和组件规范以本文为准；页面内部业务结构以对应专题文档为准。
+冲突裁决：全局导航、主题、token、响应式和组件规范以本文为准；页面内部业务结构以 `CLAUDE.md` 和对应现行专题文档为准。
 
 ---
 
@@ -444,7 +440,7 @@ Knowledge OPS：
 - 标红缓存和远端 hydrate 不得绕过卡型 adapter；复用现有 `version` 字段将标红 DOM 契约升为 v2，并为 v1 提供标红锚点重放，不新增 schema 列。
 - 窄屏下改为单列，弹窗支持焦点约束、Escape、关闭后焦点/滚动位置恢复与背景滚动锁定。
 
-上述弹窗内部契约以 `Modern_Card_UI_Design.md` 为权威来源；本文只保留与全站 Shell、token、响应式和测试门禁相关的摘要。
+上述弹窗内部契约是 2026-07 的历史摘要，其中逐字 ruby 注音等已被读音叠加层取代；当前权威来源是 `CLAUDE.md` 与 `app/features/card-modal/` 实现。本文只保留与全站 Shell、token、响应式和测试门禁相关的摘要。
 
 ---
 

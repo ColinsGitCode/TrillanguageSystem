@@ -699,3 +699,15 @@ MISS/HIT/BYPASS/清理、桌面交互、播放互斥、容器重建和零业务�
 - lint、typecheck、architecture/build、smoke 7/7、npm audit high 全部通过；
 - `three_lans_system` 已用最终源码重建，真实 health 与英日 API smoke 通过；
 - 真实 SQLite 与 records 在全部运行测试前后保持内容 hash 一致。
+
+## 附：自 CLAUDE.md 移入的实现细节（2026-12-04）
+
+以下段落原样摘自 2026-12-04 精简前的 `CLAUDE.md`，保留英文原文。规则摘要仍在 `CLAUDE.md`，这里保存完整细节和依据；两者冲突时以 `CLAUDE.md` 和代码为准。
+
+- Selection TTS is a desktop-only, on-demand English/Japanese tool. It calls the same Kokoro/VOICEVOX providers through `synthesizeSpeech()` and the shared priority coordinator; interactive work enters before waiting batch work, while a 5-second anti-starvation window preserves batch progress.
+
+- `GET /api/tts/selection` exposes only controlled client configuration. `POST /api/tts/selection` returns immediate binary audio with provider/cache metadata; it must not create `audio_files`, generations, annotations, KG facts, Study Items, Review Events, or FSRS state.
+
+- `POST /api/tts/selection/prewarm` accepts 1-4 phrases and synthesizes uncached ones into the selection cache in the background: one at a time, at batch priority, outside the interactive concurrency limit (so it never makes a click report busy), keeping only the newest six queued. A reader who joins a warm-up and leaves does not cancel it. A phrase already queued, being checked or synthesizing is reported `pending`, including when two requests for it arrive at once, and a queued phrase that a click has cached meanwhile is skipped, so each phrase is synthesized at most once. It writes only the cache. It is owner-workspace only: the access gate refuses it in any sandbox with `WORKSPACE_OWNER_ONLY` before the quota middleware counts it (the `tts` quota classification stays as a backstop), because a sandbox must not spend quota on a card the reader merely opened. CardModal warms the summary strip's Japanese then English phrase 600 ms after opening, and only when `/api/runtime` reports the owner workspace, because a first synthesis on X86-MAC takes about 1-3 s and a cache hit about 0.1 s.
+
+- Selection TTS cache is an opaque-hash, TTL-bounded named volume at `three_lans_system_selection_tts_cache`. It is outside SQLite, `RECORDS_PATH`, textbook media, and `express.static`; cache write failure must degrade to `X-TTS-Cache: BYPASS` while still returning successful provider audio.

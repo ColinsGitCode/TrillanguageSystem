@@ -6,6 +6,9 @@
 >
 > 范围：桌面端、Express + React Router、SQLite、Docker Compose
 
+> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
+> 2026-12-05：X86-MAC 只运行所有者工作区（`WORKSPACE_MODE=owner`），由 Tailscale 只对本人设备开放；`docker-compose.public.yml` 的公开沙盒没有部署。下文 `docker compose -f docker-compose.public.yml` 的命令只适用于另行部署公开沙盒的主机。
+
 ## 1. 先说结论
 
 Three LANS 当前支持两种**进程级**运行模式：
@@ -206,8 +209,8 @@ PUBLIC_FEEDBACK_URL=https://support.example.com/three-lans
 ### 5.1 本地所有者模式
 
 ```bash
-docker compose config --quiet
-docker compose up -d --build viewer
+bin/compose config --quiet
+THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer
 curl -fsS http://127.0.0.1:3010/api/runtime
 curl -fsS http://127.0.0.1:3010/api/health
 ```

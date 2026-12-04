@@ -1,44 +1,27 @@
 # Repository Guidelines
 
-## Project Structure & Module Organization
+Read [CLAUDE.md](CLAUDE.md) first: it is the authoritative description of the architecture, host layout, deployment and every domain rule. [Docs/README.md](Docs/README.md) indexes the supporting documents. This file only adds coding conventions.
 
-Three LANS generates trilingual learning cards. `server.mjs` combines React Router SSR and Express; `server.js` bootstraps API integration tests only.
+## Where to work
 
-- `app/`: TypeScript routes, features, clients, and styles; `public/`: static assets.
-- `routes/`: Express adapters; `services/`: domain logic; `lib/`: runtime utilities.
-- `database/`: schema/migrations; `prompts/`: templates; `tests/`: automated tests; `scripts/`: tooling.
-- Read [CLAUDE.md](CLAUDE.md) for architecture and domain invariants; [Docs/README.md](Docs/README.md) indexes supporting documents.
+The project runs and is developed on X86-MAC (`/Users/colin/ThreeLANS/source-repository`). A checkout anywhere else is only a Git copy without `.env`, dependencies or containers. Operate the running stack only with `/Users/colin/ThreeLANS/bin/compose`; redeploy the viewer with `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer` after backing up SQLite and tagging a rollback image. Never run `down -v` or a global Docker prune.
 
-## Build, Test, and Development Commands
+## Commands
 
-Use Node.js 22, `npm ci`, and settings from `.env.example`.
+Use `npm ci`; the image runs Node.js 22.
 
-- `npm run dev:react`: development server.
-- `npm run build:react && npm start`: production build/server at `http://127.0.0.1:3010/`.
-- `docker compose up -d --build`: viewer/OCR/TTS deployment, project `three_lans_system`.
-- `npm run deploy:viewer`: rebuild/restart only viewer with baked commit, UTC time, dirty-state and Git-visible source fingerprint; use this for traceable viewer updates.
-- `npm run typecheck:react` / `npm run lint`: TypeScript/ESLint checks.
-- `npm test` / `npm run test:integration` / `npm run test:e2e`: individual suites.
-- `npm run test:acceptance`: typecheck, lint, unit/integration, architecture/asset budgets, smoke, and Playwright gates. Verify Docker runtime separately.
+- `npm run dev:react` / `npm run build:react && npm start`: development / production server at `http://127.0.0.1:3010/`.
+- `npm run typecheck:react`, `npm run lint`, `npm test`, `npm run test:integration`, `npm run test:architecture`, `npm run test:e2e`.
+- `npm run test:acceptance`: all of the above plus smoke and Playwright visual gates. Verify the Docker runtime separately.
 
-## Coding Style & Naming Conventions
+## Coding style
 
-Use two-space indentation, single quotes, and semicolons. Keep backend `.js` CommonJS; `.mjs` and frontend TypeScript use ES modules. Use PascalCase components and camelCase functions/services. Log through `lib/logger.js`; classify provider errors by structured `code`/`status`, not message text.
+Two-space indentation, single quotes, semicolons. Backend `.js` stays CommonJS; `.mjs` and frontend TypeScript use ES modules. PascalCase components, camelCase functions and services. Log through `lib/logger.js`. Classify errors by structured `code`/`status`, never by message text.
 
-## Architecture & Persistence Rules
+## Testing
 
-Keep Express adapters thin; reuse backend services through server-only adapters or HTTP. Workers call `executeCardGeneration` directly. Preserve API envelopes, test IDs, route-owned CSS, and deferred CardModal chunks. Do not restore retired frontend, Knowledge, or SRS subsystems; follow current Learning Assistance 2.0/KG designs.
+`node:test` for `tests/unit` and `tests/integration`, Playwright for `tests/e2e`. Add behavioural regressions with isolated SQLite or managed E2E fixtures. Inspect every image before updating a visual baseline. Fixtures do not establish live DeepSeek or TTS quality.
 
-Every schema change must update `database/schema.sql` and add an idempotent versioned transition under `database/migrations/` in the same commit. Keep designated read paths write-free. Runtime highlights use `card_annotations`; `card_highlights` is frozen audit data.
+## Commits
 
-## Testing Guidelines
-
-Use `node:test` (`tests/unit/*.test.js`, `tests/integration/*.test.js`) and Playwright (`tests/e2e/*.spec.js`). Add behavioral regressions using isolated SQLite/managed E2E fixtures. Acceptance targets desktop; inspect images before updating visual baselines. Fixtures do not establish live DeepSeek/TTS quality. No numeric coverage threshold is configured.
-
-## Commit & Pull Request Guidelines
-
-Use scoped messages, e.g. `fix(pronunciation): ...`. PRs should explain behavior, link relevant issues, report validation/limitations, and include UI screenshots.
-
-## Configuration & Data Safety
-
-Keep credentials and runtime/textbook data outside Git. Back up before migrations; review manifests and runbooks. Preserve owner/sandbox isolation and feature gates. DOMPurify failures must fail closed. Constrain file access to `RECORDS_PATH`; never expose it through `express.static`. Production images must not bind-mount source or `node_modules`.
+Scoped messages, e.g. `fix(pronunciation): ...`. Work directly on `main`. Never commit `.env`, keys, or private textbook/handbook content.
