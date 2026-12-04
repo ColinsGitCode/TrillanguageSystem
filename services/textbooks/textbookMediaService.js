@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { textbookError } = require('./textbookErrors');
+const { TextbookError, textbookError } = require('./textbookErrors');
 
 let contractPromise;
 
@@ -47,7 +47,7 @@ async function resolveOfficialAudio({ dbService, sourceRoot, assetId }) {
     filePath = contract.resolveAssetPath(sourceRoot, asset.relative_path);
   } catch (error) {
     dbService.markTextbookAssetAvailability(asset.id, 'missing');
-    const code = String(error.message || '').startsWith('TEXTBOOK_') ? error.message : 'TEXTBOOK_AUDIO_NOT_FOUND';
+    const code = contract.contractErrorCode(error) || 'TEXTBOOK_AUDIO_NOT_FOUND';
     throw textbookError(code, 404);
   }
   const actualHash = contract.sha256File(filePath);
@@ -124,7 +124,7 @@ function resolveGeneratedAudio({ dbService, workRoot, audioFileId }) {
       throw textbookError('TEXTBOOK_MEDIA_PATH_REJECTED', 403);
     }
   } catch (error) {
-    if (error instanceof Error && String(error.message).startsWith('TEXTBOOK_')) throw error;
+    if (error instanceof TextbookError) throw error;
     throw textbookError('TEXTBOOK_AUDIO_NOT_FOUND', 404);
   }
   const stat = fs.statSync(fileRealPath);

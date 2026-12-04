@@ -172,6 +172,27 @@ test('creates, edits and archives a manually confirmed local gloss with optimist
   }
 });
 
+test('reports a duplicate active gloss as a conflict from the SQLite error code', async () => {
+  const database = new DatabaseService(':memory:');
+  try {
+    const service = new LocalGlossaryService({ database, llmEnabled: false });
+    const first = await service.createEntry({ language: 'en', canonicalForm: 'invoice', zhGloss: '发票' });
+    await assert.rejects(
+      service.createEntry({ language: 'en', canonicalForm: 'invoice', zhGloss: '账单' }),
+      (error) => error.code === 'LOCAL_GLOSSARY_ENTRY_CONFLICT' && error.status === 409
+    );
+    service.archiveEntry(first.id, { expectedVersion: first.version });
+    await service.createEntry({ language: 'en', canonicalForm: 'invoice', zhGloss: '账单' });
+    const archived = database.getLocalGlossaryEntry(first.id);
+    assert.throws(
+      () => service.restoreEntry(first.id, { expectedVersion: archived.version }),
+      (error) => error.code === 'LOCAL_GLOSSARY_ENTRY_CONFLICT' && error.status === 409
+    );
+  } finally {
+    database.close();
+  }
+});
+
 test('keeps DeepSeek output pending until a user accepts an editable Chinese candidate', async () => {
   const database = new DatabaseService(':memory:');
   let calls = 0;

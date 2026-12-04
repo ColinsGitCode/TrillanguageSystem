@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { envFlag } = require('../../lib/envFlag');
 const { generateJson } = require('../llm/deepseekService');
 const { parseTrilingualMarkdown } = require('../generation/markdownParser');
 const { normalizeSurface, normalizeTerm } = require('./localGlossaryNormalizer');
@@ -452,7 +453,7 @@ class LocalGlossaryService {
     this.database = database;
     this.llm = llm;
     this.now = now;
-    this.llmEnabled = llmEnabled ?? process.env.LOCAL_GLOSSARY_LLM_ENABLED === '1';
+    this.llmEnabled = llmEnabled ?? envFlag('LOCAL_GLOSSARY_LLM_ENABLED');
   }
 
   async lookup(payload = {}) {
@@ -635,7 +636,7 @@ class LocalGlossaryService {
         createdAtUtc: this.now(),
       });
     } catch (error) {
-      if (String(error.message).includes('UNIQUE constraint failed')) throw httpError(409, 'LOCAL_GLOSSARY_ENTRY_CONFLICT', 'An active glossary entry already exists');
+      if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE') throw httpError(409, 'LOCAL_GLOSSARY_ENTRY_CONFLICT', 'An active glossary entry already exists');
       throw error;
     }
   }
@@ -683,7 +684,7 @@ class LocalGlossaryService {
       if (!restored) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
       return restored;
     } catch (error) {
-      if (String(error.message).includes('UNIQUE constraint failed')) {
+      if (error?.code === 'SQLITE_CONSTRAINT_UNIQUE') {
         throw httpError(409, 'LOCAL_GLOSSARY_ENTRY_CONFLICT', 'An active glossary entry already exists');
       }
       throw error;

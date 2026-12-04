@@ -8,6 +8,7 @@ import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
 import {
   applyComputedHashes,
+  contractErrorCode,
   runDeterministicChecks,
   summarizeManifest,
 } from '../../../services/textbooks/manifestContract.mjs';
@@ -58,7 +59,7 @@ function atomicWriteJson(filePath, value) {
 
 function assertSchema(validate, manifest) {
   if (!validate(manifest)) {
-    const error = new Error('TEXTBOOK_MANIFEST_INVALID');
+    const error = Object.assign(new Error('TEXTBOOK_MANIFEST_INVALID'), { code: 'TEXTBOOK_MANIFEST_INVALID' });
     error.details = schemaErrors(validate);
     throw error;
   }
@@ -79,7 +80,7 @@ try {
       verifyComputedHashes: false,
     });
     if (preHashErrors.length) {
-      const error = new Error('TEXTBOOK_MANIFEST_INVALID');
+      const error = Object.assign(new Error('TEXTBOOK_MANIFEST_INVALID'), { code: 'TEXTBOOK_MANIFEST_INVALID' });
       error.details = preHashErrors;
       throw error;
     }
@@ -90,7 +91,7 @@ try {
 
   const errors = runDeterministicChecks(manifest, { sourceRoot: options.sourceRoot });
   if (errors.length) {
-    const error = new Error('TEXTBOOK_MANIFEST_INVALID');
+    const error = Object.assign(new Error('TEXTBOOK_MANIFEST_INVALID'), { code: 'TEXTBOOK_MANIFEST_INVALID' });
     error.details = errors;
     throw error;
   }
@@ -99,11 +100,8 @@ try {
   if (options.summary) atomicWriteJson(options.summary, summary);
   process.stdout.write(`${JSON.stringify({ success: true, summary }, null, 2)}\n`);
 } catch (error) {
-  const code = String(error.message || '').startsWith('TEXTBOOK_')
-    ? error.message
-    : error.code === 'ENOENT'
-      ? 'TEXTBOOK_FILE_NOT_FOUND'
-      : 'TEXTBOOK_MANIFEST_VALIDATION_FAILED';
+  const code = contractErrorCode(error)
+    || (error.code === 'ENOENT' ? 'TEXTBOOK_FILE_NOT_FOUND' : 'TEXTBOOK_MANIFEST_VALIDATION_FAILED');
   process.stderr.write(`${JSON.stringify({
     success: false,
     error: code,

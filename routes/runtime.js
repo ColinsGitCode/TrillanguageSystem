@@ -1,6 +1,7 @@
 'use strict';
 
 const express = require('express');
+const { parseFlag } = require('../lib/envFlag');
 const packageJson = require('../package.json');
 const { publicWorkspaceDescriptor } = require('../lib/workspaceAccess');
 const { nurseryEnabled } = require('../services/handbooks/nursery');
@@ -17,11 +18,6 @@ function sanitizePublicUrl(value) {
   }
 }
 
-function parseBoolean(value, fallback = false) {
-  if (value === undefined || value === null || value === '') return fallback;
-  return /^(1|true|yes|on)$/iu.test(String(value));
-}
-
 function sanitizeSampleRate(value, fallback = 0.1) {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return fallback;
@@ -29,7 +25,7 @@ function sanitizeSampleRate(value, fallback = 0.1) {
 }
 
 function uiPerformanceDescriptor(policy, env = process.env) {
-  const enabled = parseBoolean(
+  const enabled = parseFlag(
     env.UI_PERFORMANCE_ENABLED,
     policy.exposure === 'public'
   );

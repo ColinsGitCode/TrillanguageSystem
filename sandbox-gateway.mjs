@@ -5,6 +5,7 @@ import sessionManagerModule from './services/sandbox/sandboxInstanceManager.js';
 import tokenModule from './lib/sandboxSessionToken.js';
 import uiPerformanceModule from './services/observability/uiPerformanceService.js';
 import gatewayErrorModule from './services/sandbox/gatewayErrorPage.js';
+import envFlagModule from './lib/envFlag.js';
 
 const { SandboxCapacityError, SandboxInstanceManager } = sessionManagerModule;
 const {
@@ -24,9 +25,8 @@ const {
 
 const port = Number(process.env.PORT || process.env.PUBLIC_SANDBOX_GATEWAY_PORT || 3010);
 const cookieSecret = String(process.env.PUBLIC_SANDBOX_COOKIE_SECRET || '');
-const secureCookie = !/^(0|false|no|off)$/iu.test(
-  String(process.env.PUBLIC_SANDBOX_COOKIE_SECURE ?? 'true')
-);
+const { parseFlag } = envFlagModule;
+const secureCookie = parseFlag(process.env.PUBLIC_SANDBOX_COOKIE_SECURE, true);
 
 if (cookieSecret.length < 32) {
   throw new Error('PUBLIC_SANDBOX_COOKIE_SECRET must contain at least 32 characters');

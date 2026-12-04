@@ -6,6 +6,7 @@ const {
   LANGUAGE_METADATA_EXTRACTION_ENABLED,
 } = require('../../lib/serverConfig');
 const log = require('../../lib/logger').child({ module: 'svc/language-metadata-worker' });
+const { envFlag } = require('../../lib/envFlag');
 
 class LanguageMetadataJobService {
   constructor(options = {}) {
@@ -13,7 +14,7 @@ class LanguageMetadataJobService {
     this.enabled = options.enabled ?? (
       LANGUAGE_METADATA_ENABLED
       && LANGUAGE_METADATA_EXTRACTION_ENABLED
-      && process.env.E2E_TEST_MODE !== '1'
+      && !envFlag('E2E_TEST_MODE')
     );
     this.processor = typeof options.processor === 'function' ? options.processor : null;
     this.pollIntervalMs = Math.max(1000, Number(options.pollIntervalMs || 30_000));

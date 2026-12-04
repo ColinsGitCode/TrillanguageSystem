@@ -2,6 +2,7 @@
 
 const defaultDbService = require('../storage/databaseService');
 const { KG_INCREMENTAL_SYNC_ENABLED, KG_ENABLED } = require('../../lib/serverConfig');
+const { envFlag } = require('../../lib/envFlag');
 const { buildKnowledgeSyncPlan } = require('./application/buildKnowledgeSyncPlan');
 const { processKnowledgeSyncJob } = require('./application/processKnowledgeSyncJob');
 const log = require('../../lib/logger').child({ module: 'svc/kg-source-sync' });
@@ -9,7 +10,7 @@ const log = require('../../lib/logger').child({ module: 'svc/kg-source-sync' });
 class KgSourceSyncService {
   constructor(options = {}) {
     this.dbService = options.dbService || defaultDbService;
-    this.enabled = options.enabled ?? (KG_ENABLED && KG_INCREMENTAL_SYNC_ENABLED && process.env.E2E_TEST_MODE !== '1');
+    this.enabled = options.enabled ?? (KG_ENABLED && KG_INCREMENTAL_SYNC_ENABLED && !envFlag('E2E_TEST_MODE'));
     this.processor = options.processor || ((job) => processKnowledgeSyncJob({ db: this.dbService.db, job }));
     this.pollIntervalMs = Math.max(1000, Number(options.pollIntervalMs || 30_000));
     this.running = false;

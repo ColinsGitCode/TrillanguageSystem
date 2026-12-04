@@ -3,12 +3,13 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
+const { parseFlag } = require('../../lib/envFlag');
 
 const entry = 'personal-handbooks/nursery/core-30-v1/study.html';
 const reviewedHash = 'd7cc69391e72e2e336b406a1251a6bce0eb7a740ac399f614338dba7e3ad42b4';
 
 function nurseryEnabled(policy, env = process.env) {
-  return policy?.mode === 'owner' && env.NURSERY_HANDBOOK_ENABLED === 'true';
+  return policy?.mode === 'owner' && parseFlag(env.NURSERY_HANDBOOK_ENABLED);
 }
 
 async function readBounded(root, relative, limit) {

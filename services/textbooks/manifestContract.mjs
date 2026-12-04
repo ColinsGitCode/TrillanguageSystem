@@ -51,35 +51,48 @@ export function mimeForPath(filePath) {
   }
 }
 
+// Contract failures carry their code on Error.code; the message repeats it
+// for people reading logs. Callers decide by the code, never by the text.
+function contractError(code) {
+  const error = new Error(code);
+  error.code = code;
+  return error;
+}
+
+export function contractErrorCode(error) {
+  const code = String(error?.code || '');
+  return code.startsWith('TEXTBOOK_') ? code : '';
+}
+
 function isInside(root, target) {
   return target === root || target.startsWith(`${root}${path.sep}`);
 }
 
 export function resolveAssetPath(sourceRoot, relativePath) {
-  if (!sourceRoot) throw new Error('TEXTBOOK_SOURCE_ROOT_REQUIRED');
+  if (!sourceRoot) throw contractError('TEXTBOOK_SOURCE_ROOT_REQUIRED');
   if (!relativePath || path.isAbsolute(relativePath) || relativePath.includes('\0') || relativePath.includes('\\')) {
-    throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+    throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
   }
   const parts = relativePath.split('/');
   if (parts.some((part) => !part || part === '.' || part === '..')) {
-    throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+    throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
   }
   const rootStat = fs.lstatSync(sourceRoot);
-  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+  if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
   const rootReal = fs.realpathSync(sourceRoot);
   const candidate = path.resolve(rootReal, ...parts);
-  if (!isInside(rootReal, candidate)) throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+  if (!isInside(rootReal, candidate)) throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
 
   let cursor = rootReal;
   for (const part of parts) {
     cursor = path.join(cursor, part);
     const stat = fs.lstatSync(cursor);
-    if (stat.isSymbolicLink()) throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+    if (stat.isSymbolicLink()) throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
   }
   const targetReal = fs.realpathSync(candidate);
-  if (!isInside(rootReal, targetReal)) throw new Error('TEXTBOOK_MEDIA_PATH_REJECTED');
+  if (!isInside(rootReal, targetReal)) throw contractError('TEXTBOOK_MEDIA_PATH_REJECTED');
   const targetStat = fs.statSync(targetReal);
-  if (!targetStat.isFile()) throw new Error('TEXTBOOK_MEDIA_NOT_FOUND');
+  if (!targetStat.isFile()) throw contractError('TEXTBOOK_MEDIA_NOT_FOUND');
   return targetReal;
 }
 
@@ -87,7 +100,7 @@ export function inspectAsset(sourceRoot, relativePath) {
   const filePath = resolveAssetPath(sourceRoot, relativePath);
   const stat = fs.statSync(filePath);
   const mimeType = mimeForPath(filePath);
-  if (!mimeType) throw new Error('TEXTBOOK_MEDIA_TYPE_REJECTED');
+  if (!mimeType) throw contractError('TEXTBOOK_MEDIA_TYPE_REJECTED');
   return {
     relativePath,
     sha256: sha256File(filePath),
@@ -214,11 +227,8 @@ export function runDeterministicChecks(manifest, options = {}) {
           addError(errors, 'ASSET_MIME_MISMATCH', { assetKey: asset.assetKey });
         }
       } catch (error) {
-        const code = String(error.message || '').startsWith('TEXTBOOK_')
-          ? error.message
-          : error.code === 'ENOENT'
-            ? 'TEXTBOOK_MEDIA_NOT_FOUND'
-            : 'TEXTBOOK_MEDIA_VALIDATION_FAILED';
+        const code = contractErrorCode(error)
+          || (error.code === 'ENOENT' ? 'TEXTBOOK_MEDIA_NOT_FOUND' : 'TEXTBOOK_MEDIA_VALIDATION_FAILED');
         addError(errors, code, { assetKey: asset.assetKey });
       }
     }

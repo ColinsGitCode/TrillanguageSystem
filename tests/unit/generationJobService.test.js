@@ -206,6 +206,22 @@ test.describe('GenerationJobService', () => {
     });
   });
 
+  test.it('decides provider retries from codes and HTTP status, never from message text', () => {
+    const service = new GenerationJobService({ dbService: {} });
+    assert.deepEqual(
+      service.classifyTransientError(Object.assign(new Error('busy'), { code: 'MODEL_CAPACITY_EXHAUSTED', status: 429 })),
+      { retryable: true, code: 'MODEL_CAPACITY_EXHAUSTED', status: 429 }
+    );
+    assert.deepEqual(
+      service.classifyTransientError(Object.assign(new Error('slow down'), { status: 429 })),
+      { retryable: true, code: 'RATE_LIMITED', status: 429 }
+    );
+    assert.deepEqual(
+      service.classifyTransientError(new Error('No capacity available for model; rate limited')),
+      { retryable: false, code: '', status: null }
+    );
+  });
+
   test.it('re-rolls card validation failures instead of failing on one bad generation', () => {
     const service = new GenerationJobService({ dbService: {} });
     const error = Object.assign(

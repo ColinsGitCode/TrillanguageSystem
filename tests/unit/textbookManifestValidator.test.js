@@ -178,6 +178,18 @@ test.describe('textbook Track Manifest validator', () => {
     assert.match(result.stderr, /TEXTBOOK_MEDIA_PATH_REJECTED/u);
   });
 
+  test.it('carries contract failures on Error.code and ignores look-alike messages', async (t) => {
+    const fixture = createFixture(t);
+    const lib = await import(libraryPath);
+    assert.throws(
+      () => lib.resolveAssetPath(fixture.sourceRoot, '../outside.png'),
+      (error) => error.code === 'TEXTBOOK_MEDIA_PATH_REJECTED'
+        && lib.contractErrorCode(error) === 'TEXTBOOK_MEDIA_PATH_REJECTED'
+    );
+    assert.equal(lib.contractErrorCode(new Error('TEXTBOOK_MEDIA_PATH_REJECTED')), '');
+    assert.equal(lib.contractErrorCode(Object.assign(new Error('missing'), { code: 'ENOENT' })), '');
+  });
+
   test.it('does not expose absolute paths when an asset is missing', async (t) => {
     const fixture = await buildManifest(t);
     fs.rmSync(fixture.assetPath);

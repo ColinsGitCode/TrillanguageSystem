@@ -161,28 +161,6 @@ class GenerationJobService {
     this.retryTimer.unref?.();
   }
 
-  isTransientCapacityError(err) {
-    const status = Number(err?.status || err?.payload?.status || 0) || 0;
-    const payloadText = this.getErrorPayloadText(err);
-    const haystack = `${String(err?.message || '')}\n${payloadText}`;
-    const patterns = [
-      /MODEL_CAPACITY_EXHAUSTED/i,
-      /No capacity available for model/i,
-      /\brate[-\s_]?limit(?:ed)?\b/i
-    ];
-    return status === 429 || patterns.some((pattern) => pattern.test(haystack));
-  }
-
-  getErrorPayloadText(err) {
-    if (!err?.payload) return '';
-    if (typeof err.payload === 'string') return err.payload;
-    try {
-      return JSON.stringify(err.payload);
-    } catch {
-      return '';
-    }
-  }
-
   classifyTransientError(err) {
     const rawCode = String(err?.code || '').toUpperCase();
     if (rawCode === 'SQLITE_BUSY' || rawCode === 'SQLITE_LOCKED') {
@@ -202,15 +180,10 @@ class GenerationJobService {
       return { retryable: true, code: providerCode, status };
     }
 
-    const haystack = `${String(err?.message || '')}\n${this.getErrorPayloadText(err)}`;
-    if (this.isTransientCapacityError(err)) {
-      return {
-        retryable: true,
-        code: /MODEL_CAPACITY_EXHAUSTED|No capacity available for model/i.test(haystack)
-          ? 'MODEL_CAPACITY_EXHAUSTED'
-          : 'RATE_LIMITED',
-        status
-      };
+    // Provider errors carry a structured code (handled above). A bare HTTP 429
+    // without one is still a rate limit; the message text is never consulted.
+    if (status === 429) {
+      return { retryable: true, code: 'RATE_LIMITED', status };
     }
     return { retryable: false, code: '', status };
   }

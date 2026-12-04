@@ -65,9 +65,7 @@ async function validateManifestDraft({ sourceRoot, manifestRelativePath, expecte
   try {
     manifestPath = contract.resolveAssetPath(sourceRoot, safeManifestPath);
   } catch (error) {
-    const code = String(error.message || '').startsWith('TEXTBOOK_')
-      ? error.message
-      : 'TEXTBOOK_MANIFEST_PATH_REJECTED';
+    const code = contract.contractErrorCode(error) || 'TEXTBOOK_MANIFEST_PATH_REJECTED';
     throw textbookError(code, code === 'TEXTBOOK_MEDIA_NOT_FOUND' ? 404 : 400);
   }
   const manifest = safeReadJson(manifestPath);

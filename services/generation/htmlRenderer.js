@@ -1,4 +1,5 @@
 const { marked } = require('marked');
+const { envFlag } = require('../../lib/envFlag');
 const { toRuby } = require('./japaneseFurigana');
 const { getPreferredAudioExtension, rewriteLegacyAudioTagExtensions } = require('./audioFormat');
 const LOANWORD_READING_REGEX =
@@ -259,7 +260,7 @@ async function prepareMarkdownForCard(markdown, options = {}) {
   const {
     baseName = 'phrase',
     audioTasks = [],
-    legacyRuby = process.env.PRONUNCIATION_LEGACY_RUBY_READER_ENABLED !== 'false',
+    legacyRuby = envFlag('PRONUNCIATION_LEGACY_RUBY_READER_ENABLED', true),
   } = options;
   const normalized = rewriteLegacyAudioTagExtensions(
     legacyRuby ? await normalizeJapaneseRuby(markdown) : String(markdown || '')
