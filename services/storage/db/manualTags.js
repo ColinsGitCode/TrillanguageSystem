@@ -44,7 +44,7 @@ function getDefinition(db, id) {
   `).get(id));
 }
 
-function createDefinition(db, tag) {
+function insertDefinition(db, tag) {
   const timestamp = nowUtc();
   const result = db.prepare(`
     INSERT INTO manual_tag_definitions(
@@ -53,6 +53,23 @@ function createDefinition(db, tag) {
     ) VALUES (?, ?, ?, ?, 'active', 0, 1, ?, ?)
   `).run(tag.name, tag.normalizedName, tag.category, tag.color, timestamp, timestamp);
   return getDefinition(db, Number(result.lastInsertRowid));
+}
+
+// An archived tag keeps its name, so creating that name again brings the tag back, together with
+// the assignments archiving kept, instead of failing on a name the tag list no longer shows.
+function restoreArchivedDefinition(db, tag) {
+  const row = db.prepare(`
+    UPDATE manual_tag_definitions
+    SET name = ?, category = ?, color = ?, status = 'active',
+        version = version + 1, updated_at_utc = ?
+    WHERE normalized_name = ? AND status = 'archived'
+    RETURNING id
+  `).get(tag.name, tag.category, tag.color, nowUtc(), tag.normalizedName);
+  return row ? getDefinition(db, row.id) : null;
+}
+
+function createDefinition(db, tag) {
+  return db.transaction(() => restoreArchivedDefinition(db, tag) || insertDefinition(db, tag))();
 }
 
 function updateDefinition(db, id, expectedVersion, tag) {
@@ -88,8 +105,11 @@ function listAssigned(db, targetKind, targetId) {
 function replaceAssignments(db, targetKind, targetId, tagIds) {
   const timestamp = nowUtc();
   const replace = db.transaction(() => {
+    // Only active tags are editable here; rows of archived tags stay, as archiving promises.
     db.prepare(`
-      DELETE FROM manual_tag_assignments WHERE target_kind = ? AND target_id = ?
+      DELETE FROM manual_tag_assignments
+      WHERE target_kind = ? AND target_id = ?
+        AND tag_id IN (SELECT id FROM manual_tag_definitions WHERE status = 'active')
     `).run(targetKind, targetId);
     const insert = db.prepare(`
       INSERT INTO manual_tag_assignments(tag_id, target_kind, target_id, created_at_utc)

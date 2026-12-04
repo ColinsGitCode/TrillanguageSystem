@@ -281,7 +281,7 @@ test.describe('databaseService — generations CRUD', () => {
       `).run(id, db.getGenerationById(id).content_hash, db.getGenerationById(id).content_hash, now, now);
 
       const result = db.deleteGenerationWithLearningState(id);
-      assert.deepEqual(result, { deleted: 1, archivedStudyItems: 1, deletedAnnotations: 1 });
+      assert.deepEqual(result, { deleted: 1, archivedStudyItems: 1, deletedAnnotations: 1, deletedTagAssignments: 0 });
       assert.equal(db.getGenerationById(id), null);
       const item = db.db.prepare('SELECT * FROM study_items WHERE id = ?').get(itemId);
       assert.equal(item.generation_id, null);

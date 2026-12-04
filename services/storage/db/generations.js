@@ -344,8 +344,12 @@ function removeWithLearningState(db, id) {
         sourceContentHash: item.content_hash,
       }, { now: timestamp });
     }
+    // Tag assignments point at targets without a foreign key, so they go with the card.
+    const deletedTagAssignments = db.prepare(`
+      DELETE FROM manual_tag_assignments WHERE target_kind = 'generation' AND target_id = ?
+    `).run(id).changes;
     const deleted = db.prepare('DELETE FROM generations WHERE id = ?').run(id).changes;
-    return { deleted, archivedStudyItems: archived, deletedAnnotations };
+    return { deleted, archivedStudyItems: archived, deletedAnnotations, deletedTagAssignments };
   });
   const result = transaction();
   log.info({ id, ...result }, 'deleted generation with learning state preserved');

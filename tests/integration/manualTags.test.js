@@ -112,3 +112,61 @@ test('archives tags without deleting their assignment audit rows', async () => {
   );
   assert.deepEqual(active.body.assignedTagIds, []);
 });
+
+test('creating a tag with an archived name restores that tag instead of a hidden conflict', async () => {
+  const generationId = seedGeneration();
+  const first = await api('POST', '/api/manual-tags', { body: { name: '临时', category: 'custom', color: 'gray' } });
+  await api('PUT', '/api/manual-tags/assignments/current', {
+    body: { targetKind: 'generation', targetId: generationId, tagIds: [first.body.tag.id] },
+  });
+  await api('DELETE', `/api/manual-tags/${first.body.tag.id}`, { body: { expectedVersion: 1 } });
+
+  const again = await api('POST', '/api/manual-tags', { body: { name: ' 临时 ', category: 'topic', color: 'green' } });
+  assert.equal(again.status, 201);
+  assert.equal(again.body.tag.id, first.body.tag.id);
+  assert.equal(again.body.tag.status, 'active');
+  assert.equal(again.body.tag.name, '临时');
+  assert.equal(again.body.tag.category, 'topic');
+  assert.equal(again.body.tag.color, 'green');
+  assert.equal(again.body.tag.version, 3);
+  const current = await api('GET', `/api/manual-tags?targetKind=generation&targetId=${generationId}`);
+  assert.deepEqual(current.body.assignedTagIds, [first.body.tag.id]);
+
+  // An active tag with the same name is still a real conflict.
+  const duplicate = await api('POST', '/api/manual-tags', { body: { name: '临时' } });
+  assert.equal(duplicate.status, 409);
+  assert.equal(duplicate.body.code, 'MANUAL_TAG_NAME_CONFLICT');
+});
+
+test('editing a page\'s tags keeps the rows of archived tags', async () => {
+  const generationId = seedGeneration();
+  const kept = await api('POST', '/api/manual-tags', { body: { name: '旧标签' } });
+  const active = await api('POST', '/api/manual-tags', { body: { name: '新标签' } });
+  await api('PUT', '/api/manual-tags/assignments/current', {
+    body: { targetKind: 'generation', targetId: generationId, tagIds: [kept.body.tag.id, active.body.tag.id] },
+  });
+  await api('DELETE', `/api/manual-tags/${kept.body.tag.id}`, { body: { expectedVersion: 1 } });
+
+  const edited = await api('PUT', '/api/manual-tags/assignments/current', {
+    body: { targetKind: 'generation', targetId: generationId, tagIds: [] },
+  });
+  assert.equal(edited.status, 200);
+  assert.deepEqual(edited.body.tags, []);
+  assert.deepEqual(
+    dbService.db.prepare('SELECT tag_id FROM manual_tag_assignments ORDER BY tag_id').all().map((row) => row.tag_id),
+    [kept.body.tag.id]
+  );
+});
+
+test('deleting a card removes its tag assignments', async () => {
+  const generationId = seedGeneration();
+  const tag = await api('POST', '/api/manual-tags', { body: { name: '要删的卡' } });
+  await api('PUT', '/api/manual-tags/assignments/current', {
+    body: { targetKind: 'generation', targetId: generationId, tagIds: [tag.body.tag.id] },
+  });
+  const deleted = await api('DELETE', `/api/records/${generationId}`);
+  assert.equal(deleted.status, 200);
+  assert.equal(dbService.db.prepare('SELECT COUNT(*) AS count FROM manual_tag_assignments').get().count, 0);
+  const listed = await api('GET', '/api/manual-tags');
+  assert.equal(listed.body.tags.find((item) => item.id === tag.body.tag.id).usageCount, 0);
+});
