@@ -1,14 +1,18 @@
 'use strict';
 
-// Flat-config ESLint setup. Scoped to backend code (server.js, services/,
-// lib/, routes/, scripts/, tests/unit/) — public/ runs in browsers and
-// tests/e2e/ is already exercised by Playwright. Conservative ruleset:
-// `eslint:recommended` (catches real bugs like no-undef and no-unreachable)
-// plus a handful of project-specific tweaks. Style-only checks are kept as
-// warnings so they don't block CI.
+// Flat-config ESLint setup. Covers the backend (server.js, services/, lib/,
+// routes/, scripts/, tests/unit/) and the React Router frontend (app/**/*.ts,
+// *.tsx). tests/e2e/ is exercised by Playwright. Conservative ruleset:
+// `eslint:recommended` (real bugs like no-undef and no-unreachable), the
+// typescript-eslint recommended rules for TypeScript and the React rules of
+// hooks, plus a handful of project tweaks. Style-only checks stay warnings.
 
 const js = require('@eslint/js');
 const globals = require('globals');
+const tseslint = require('typescript-eslint');
+const reactHooks = require('eslint-plugin-react-hooks');
+
+const TS_FILES = ['**/*.ts', '**/*.tsx'];
 
 module.exports = [
   {
@@ -68,6 +72,29 @@ module.exports = [
       globals: {
         ...globals.node,
       },
+    },
+  },
+  // TypeScript: typescript-eslint's recommended set, applied to .ts/.tsx only
+  // so the CommonJS backend keeps the plain JavaScript parser.
+  ...tseslint.configs.recommended.map((config) => ({ ...config, files: TS_FILES })),
+  {
+    files: TS_FILES,
+    languageOptions: {
+      globals: {
+        ...globals.browser,
+      },
+    },
+    plugins: {
+      'react-hooks': reactHooks,
+    },
+    rules: {
+      'react-hooks/rules-of-hooks': 'error',
+      'react-hooks/exhaustive-deps': 'warn',
+      '@typescript-eslint/no-unused-vars': ['warn', {
+        argsIgnorePattern: '^_',
+        varsIgnorePattern: '^_',
+        caughtErrors: 'none',
+      }],
     },
   },
   {

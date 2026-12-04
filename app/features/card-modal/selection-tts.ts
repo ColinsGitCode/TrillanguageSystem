@@ -56,7 +56,7 @@ export const selectionTtsApi = {
       signal,
     });
     if (!response.ok) {
-      let body: unknown = null;
+      let body: unknown;
       try {
         body = await response.json();
       } catch {

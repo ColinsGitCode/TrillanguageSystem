@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fast pre-commit gate: ESLint (backend + TypeScript frontend) and the React
+# typecheck, about 15 seconds. Unit, integration and E2E suites stay manual.
+# Skip once with: git commit --no-verify
+set -e
+export PATH="/usr/local/bin:/opt/homebrew/bin:$PATH"
+cd "$(git rev-parse --show-toplevel)"
+echo "pre-commit: lint" >&2
+npm run -s lint
+echo "pre-commit: typecheck" >&2
+npm run -s typecheck:react

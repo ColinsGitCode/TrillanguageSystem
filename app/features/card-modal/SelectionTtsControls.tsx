@@ -72,11 +72,13 @@ export function SelectionTtsControls({
     setMessage('');
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- resets only when the selected phrase or language hint changes
   useEffect(() => reset, [phrase, languageHint]);
   useEffect(() => () => {
     cancelRequest();
     playback.stop();
     clearBlob();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup only
   }, []);
   useEffect(() => {
     if (!confirmLanguage) return;

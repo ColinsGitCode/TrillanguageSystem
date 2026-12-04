@@ -132,7 +132,6 @@ export function TodayLearningPage() {
   }
 
   if (planQuery.isError || queueQuery.isError || sessionQuery.isError) {
-    const error = planQuery.error || queueQuery.error || sessionQuery.error;
     return (
       <TodayLearningShell compact={Boolean(activeSession)}>
         <PageState

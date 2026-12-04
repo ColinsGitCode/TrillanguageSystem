@@ -126,6 +126,7 @@ export function PronunciationCardContent({
     if (pronunciation.tokens.some((token) => token.source === 'legacy-ruby')) {
       reportPronunciationTelemetry({ eventType: 'state', uiSurface: 'card-modal', requestKind: 'pronunciation', outcome: 'legacy-hit' });
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reports once per pronunciation revision
   }, [pronunciationQuery.data?.document?.revision]);
 
   useEffect(() => () => {
@@ -215,6 +216,7 @@ export function PronunciationCardContent({
       .find((item) => item.dataset.pronunciationTokenKey === requestedDetailTokenKey);
     if (element) openOverlay(element, 'popover');
     onDetailRequestHandled();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- handles each detail request once; the handlers are recreated every render
   }, [requestedDetailTokenKey, tokens.length]);
 
   // JLM-A1 adjudication. Refetches rather than patching local state so the

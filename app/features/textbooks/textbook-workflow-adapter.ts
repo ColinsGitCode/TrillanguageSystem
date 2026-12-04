@@ -3,7 +3,6 @@ import type {
   WorkflowOperationStep,
   WorkflowStage,
   WorkflowStageItem,
-  WorkflowTask,
 } from '../../components/workflow';
 import type { TextbookOperation, TextbookWorkflow } from './types';
 

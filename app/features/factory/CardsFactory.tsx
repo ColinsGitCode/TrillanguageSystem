@@ -156,7 +156,7 @@ export function CardsFactory() {
     }
     lastSummarySuccess.current = success;
   }, [summaryQuery.data?.summary.success, queryClient]);
-  const physicalFolders = foldersQuery.data?.folders || [];
+  const physicalFolders = useMemo(() => foldersQuery.data?.folders || [], [foldersQuery.data]);
   const todayFolder = todayCardsQuery.data?.learningDay?.replaceAll('-', '') || '';
   const folders = useMemo(() => {
     const result = new Set(physicalFolders);
@@ -204,7 +204,7 @@ export function CardsFactory() {
     }
     return result;
   }, [cardSearch, cardSort, files]);
-  const jobs = jobsQuery.data?.jobs || [];
+  const jobs = useMemo(() => jobsQuery.data?.jobs || [], [jobsQuery.data]);
   const fileCountKnown = Boolean(filesQuery.data && (files.length || todayCardsQuery.isSuccess))
     || (!selectedFolder && !folders.length && foldersQuery.isSuccess && todayCardsQuery.isSuccess);
   const computedCounts = queueCounts(jobs);

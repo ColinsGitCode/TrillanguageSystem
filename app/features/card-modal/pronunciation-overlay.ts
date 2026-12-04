@@ -275,7 +275,7 @@ export function movePronunciationFocus(root: HTMLElement, current: HTMLElement, 
   const currentKey = current.dataset.pronunciationTokenKey;
   const index = tokens.findIndex((token) => token.dataset.pronunciationTokenKey === currentKey);
   if (index < 0 || !tokens.length) return false;
-  let nextIndex = index;
+  let nextIndex: number;
   if (key === 'Home') nextIndex = 0;
   else if (key === 'End') nextIndex = tokens.length - 1;
   else if (key === 'ArrowLeft' || key === 'ArrowUp') nextIndex = (index - 1 + tokens.length) % tokens.length;

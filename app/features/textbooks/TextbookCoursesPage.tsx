@@ -62,7 +62,7 @@ export function TextbookCoursesPage() {
   const [errors, setErrors] = useState<WorkflowError[]>([]);
 
   const coursesQuery = useQuery({ queryKey: ['textbooks', 'courses'], queryFn: textbookApi.courses, retry: false });
-  const courses = coursesQuery.data?.courses || [];
+  const courses = useMemo(() => coursesQuery.data?.courses || [], [coursesQuery.data]);
   const trackQuery = useQuery({
     queryKey: ['textbooks', 'track', route.trackId],
     queryFn: () => textbookApi.track(Number(route.trackId)),
@@ -162,6 +162,7 @@ export function TextbookCoursesPage() {
     officialAudioRef.current?.pause();
     releaseExclusiveAudio(officialAudioOwnerRef.current);
     generatedAudio.stop();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup only
   }, []);
   useEffect(() => {
     if (saveState !== 'saved') return undefined;

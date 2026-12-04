@@ -66,7 +66,7 @@ export function ManualTagBar({
     queryFn: () => manualTagsApi.targets(summaryTagId as number),
     enabled: summaryTagId !== null,
   });
-  const tags = tagsQuery.data?.tags || [];
+  const tags = useMemo(() => tagsQuery.data?.tags || [], [tagsQuery.data]);
   const assignedIds = tagsQuery.data?.assignedTagIds || [];
   const assigned = tags.filter((tag) => assignedIds.includes(tag.id));
   const filtered = useMemo(() => {

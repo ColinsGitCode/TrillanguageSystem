@@ -1,12 +1,16 @@
 {
   "name": "trilingual-records-viewer",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=22.12"
+  },
   "description": "Simple web viewer for local trilingual HTML records",
   "main": "server.mjs",
   "scripts": {
     "start": "NODE_ENV=production node server.mjs",
     "start:public-sandbox": "NODE_ENV=production node sandbox-gateway.mjs",
     "dev:react": "NODE_ENV=development node server.mjs",
+    "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "build:react": "react-router build && node scripts/build/markReactServerEsm.js && node scripts/build/encodeClientAssets.js",
     "deploy:viewer": "node scripts/build/rebuildViewer.js",
     "typecheck:react": "react-router typegen && tsc --noEmit",
@@ -95,8 +99,10 @@
     "@types/react": "^19.2.7",
     "@types/react-dom": "^19.2.3",
     "eslint": "10.8.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^15.15.0",
     "typescript": "^5.9.3",
+    "typescript-eslint": "^8.74.0",
     "vite": "^7.3.8"
   },
   "overrides": {

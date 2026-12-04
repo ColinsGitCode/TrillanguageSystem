@@ -165,7 +165,7 @@ export function LearningPlanPage() {
     onError: (error) => setNotice(apiMessage(error)),
   });
 
-  const textbookTracks = optionsQuery.data?.textbookTracks || [];
+  const textbookTracks = useMemo(() => optionsQuery.data?.textbookTracks || [], [optionsQuery.data]);
   const requestedTextbookTrackId = Number(searchParams.get('textbookTrack')) || null;
   useEffect(() => {
     if (textbookPrefillApplied.current || !scope || !requestedTextbookTrackId || !textbookTracks.length) return;

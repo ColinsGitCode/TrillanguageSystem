@@ -7,7 +7,6 @@ import {
   FileCheck2,
   HeartPulse,
   ShieldCheck,
-  Volume2,
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';

@@ -68,6 +68,7 @@ export function PronunciationText({ html, tokens, className = '', testId, tagNam
     controllerRef.current?.abort();
     audio.stop();
     if (urlRef.current) URL.revokeObjectURL(urlRef.current);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup; only audio.stop is stable
   }, [audio.stop]);
 
   useEffect(() => {

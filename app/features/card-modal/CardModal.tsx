@@ -580,6 +580,7 @@ export function CardModal({
       cardAudio.stop();
       previous?.focus({ preventScroll: true });
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per open; only cardAudio.stop is stable
   }, [cardAudio.stop, restoreFocusTo, overlayScope.native, focusTitleOnOpen]);
 
   useEffect(() => {
@@ -720,6 +721,7 @@ export function CardModal({
       window.removeEventListener('resize', scheduleClamp);
       window.visualViewport?.removeEventListener('resize', scheduleClamp);
     };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-measures only when the toolbar position fields change
   }, [
     toolbar?.annotationId,
     toolbar?.anchorLeft,
@@ -736,6 +738,7 @@ export function CardModal({
         || (readOnly ? toolbarRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])') : null);
       if (firstAction) { focusToolbarAfterSelectionRef.current = false; firstAction.focus({ preventScroll: true }); }
     });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- moves focus only when a new selection or annotation opens the toolbar
   }, [toolbar?.annotationId, toolbar?.phrase]);
 
   const generateMutation = useMutation({

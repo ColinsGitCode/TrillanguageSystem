@@ -186,7 +186,7 @@ export function KnowledgePointsPage() {
     .filter((item): item is StudyItem => Boolean(item));
   const queuedItemIds = new Set((queueQuery.data?.queue?.entries || []).map((entry) => entry.studyItemId));
   const intentByItem = new Map((intentsQuery.data?.intents || []).map((intent) => [intent.studyItemId, intent]));
-  const resolutionCases = resolutionCasesQuery.data?.resolutionCases || [];
+  const resolutionCases = useMemo(() => resolutionCasesQuery.data?.resolutionCases || [], [resolutionCasesQuery.data]);
   const recentLookups = recentLookupsQuery.data?.lookups || [];
   const selectedCase = resolutionCaseQuery.data?.resolutionCase
     || resolutionCases.find((item) => item.id === selectedCaseId)
@@ -246,6 +246,7 @@ export function KnowledgePointsPage() {
       senseDiscriminator: '',
     });
     setResolutionError('');
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- refills the form only when another case or revision is selected
   }, [selectedCase?.id, selectedCase?.revision]);
 
   const lookupMutation = useMutation({
