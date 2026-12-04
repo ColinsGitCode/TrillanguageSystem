@@ -30,7 +30,8 @@ const languageMetadataDomain = require('./db/languageMetadata');
 const { readCatalog } = require('../localGlossary/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
 const kgSourceSyncJobsDomain = require('./db/kgSourceSyncJobs');
-const { ensureGenerationsFtsInfrastructure } = require('./db/ftsInfrastructure');
+const legacySchema = require('./db/legacySchema');
+const statisticsDomain = require('./db/statistics');
 const { runWithSqliteBusyRetry } = require('./sqliteBusyRetry');
 const { normalizeTagValue } = require('../dataPreparation/rules');
 const {
@@ -40,29 +41,6 @@ const {
 } = require('../../lib/serverConfig');
 
 const DEFAULT_DB_PATH = process.env.DB_PATH || './data/trilingual_records.db';
-
-function readTableColumns(db, tableName) {
-  return db.prepare(`PRAGMA table_info(${tableName})`).all();
-}
-
-function ensureTableColumns(db, tableName, columnDefs = []) {
-  if (!Array.isArray(columnDefs) || columnDefs.length === 0) return;
-  const existing = new Set(
-    readTableColumns(db, tableName).map((col) => String(col.name || '').toLowerCase())
-  );
-  columnDefs.forEach((columnDef) => {
-    const parts = String(columnDef || '').trim().split(/\s+/);
-    const columnName = String(parts[0] || '').trim();
-    if (!columnName) return;
-    if (existing.has(columnName.toLowerCase())) return;
-    try {
-      db.exec(`ALTER TABLE ${tableName} ADD COLUMN ${columnDef}`);
-      existing.add(columnName.toLowerCase());
-    } catch (err) {
-      log.warn({ err, table: tableName, column: columnName }, 'column migration skipped');
-    }
-  });
-}
 
 class DatabaseService {
   constructor(dbPath = DEFAULT_DB_PATH) {
@@ -113,101 +91,12 @@ class DatabaseService {
     log.info('database tables initialized');
   }
 
-  // One-shot cleanup of retired product domains. These tables are no longer
-  // created by schema.sql. Child tables are listed before parents and foreign
-  // keys are disabled for the transaction so legacy databases can converge to
-  // the current Cards Factory schema on startup.
   dropDeprecatedTables() {
-    const deprecated = [
-      'knowledge_grammar_refs',
-      'knowledge_cluster_cards',
-      'knowledge_synonym_members',
-      'knowledge_synonym_candidates',
-      'knowledge_synonym_jobs_meta',
-      'knowledge_outputs_raw',
-      'knowledge_terms_index',
-      'knowledge_issues',
-      'knowledge_grammar_patterns',
-      'knowledge_clusters',
-      'knowledge_synonym_groups',
-      'knowledge_jobs',
-      'card_reviews',
-      'card_srs',
-      'user_preferences',
-      'few_shot_examples',
-      'few_shot_runs',
-      'experiment_rounds',
-      'teacher_references',
-      'experiment_samples',
-      'example_unit_sources',
-      'example_reviews',
-      'review_campaign_items',
-      'review_campaigns',
-      'example_units',
-      'card_training_assets',
-    ];
-    try {
-      this.db.pragma('foreign_keys = OFF');
-      const tx = this.db.transaction(() => {
-        deprecated.forEach((table) => {
-          this.db.exec(`DROP TABLE IF EXISTS ${table};`);
-        });
-      });
-      tx();
-    } catch (err) {
-      log.warn({ err }, 'dropping deprecated tables failed');
-    } finally {
-      this.db.pragma('foreign_keys = ON');
-    }
+    legacySchema.dropDeprecatedTables(this.db);
   }
 
   ensureSchemaMigrations() {
-    const columns = this.db.prepare(`PRAGMA table_info(generations)`).all();
-    const columnSet = new Set(columns.map((col) => String(col.name || '').toLowerCase()));
-    const migrations = [];
-
-    if (!columnSet.has('card_type')) {
-      migrations.push(`ALTER TABLE generations ADD COLUMN card_type TEXT NOT NULL DEFAULT 'trilingual'`);
-    }
-    if (!columnSet.has('source_mode')) {
-      migrations.push(`ALTER TABLE generations ADD COLUMN source_mode TEXT`);
-    }
-    if (!columnSet.has('content_hash')) {
-      migrations.push(`ALTER TABLE generations ADD COLUMN content_hash TEXT`);
-    }
-
-    migrations.forEach((sql) => {
-      try {
-        this.db.exec(sql);
-      } catch (err) {
-        log.warn({ err, sql }, 'migration skipped');
-      }
-    });
-
-    ensureGenerationsFtsInfrastructure(this.db);
-
-    // database/schema.sql creates every table, index and trigger and runs first; this
-    // method only adds columns that databases older than those definitions still lack.
-    ensureTableColumns(this.db, 'generation_jobs', [
-      "job_type TEXT NOT NULL DEFAULT 'trilingual'",
-      'phrase_raw TEXT',
-      'source_mode TEXT',
-      'target_folder TEXT',
-      "llm_provider TEXT NOT NULL DEFAULT 'deepseek'",
-      'llm_model TEXT',
-      'enable_compare INTEGER DEFAULT 0',
-      'max_retries INTEGER NOT NULL DEFAULT 2',
-      'source_context_json TEXT',
-      'retry_after_ts INTEGER',
-      'created_by_client TEXT',
-      'result_generation_id INTEGER',
-      'result_folder TEXT',
-      'result_base_filename TEXT',
-      'request_payload_json TEXT',
-      'result_summary_json TEXT',
-      'cleared_at DATETIME'
-    ]);
-
+    legacySchema.ensureLegacyColumns(this.db);
   }
 
   // ========== 写入操作 ==========
@@ -541,190 +430,7 @@ class DatabaseService {
    * 统计分析（增强版）
    */
   getStatistics({ provider, dateFrom, dateTo }) {
-    // 基础统计
-    const basicSql = `
-      SELECT
-        COUNT(*) as totalCount,
-        AVG(om.tokens_total) as avgTokensTotal,
-        AVG(om.cost_total) as avgCost,
-        AVG(om.quality_score) as avgQualityScore,
-        AVG(om.performance_total_ms) as avgLatencyMs,
-        SUM(om.cost_total) as totalCost,
-        SUM(om.tokens_total) as totalTokens
-      FROM generations g
-      LEFT JOIN observability_metrics om ON g.id = om.generation_id
-      WHERE g.generation_date BETWEEN @dateFrom AND @dateTo
-        AND g.card_type <> 'textbook_track'
-        ${provider ? 'AND g.llm_provider = @provider' : ''}
-    `;
-    const basicStats = this.db.prepare(basicSql).get({ dateFrom, dateTo, provider });
-
-    // Provider 分布
-    const providerSql = `
-      SELECT
-        g.llm_provider,
-        COUNT(*) as count
-      FROM generations g
-      WHERE g.generation_date BETWEEN @dateFrom AND @dateTo
-        AND g.card_type <> 'textbook_track'
-      GROUP BY g.llm_provider
-    `;
-    const providerData = this.db.prepare(providerSql).all({ dateFrom, dateTo });
-    const providerDistribution = {};
-    providerData.forEach(row => {
-      providerDistribution[row.llm_provider] = row.count;
-    });
-
-    // 质量趋势（按天聚合）
-    const qualityTrendSql = `
-      SELECT
-        g.generation_date as date,
-        AVG(om.quality_score) as avgScore,
-        COUNT(*) as count
-      FROM generations g
-      LEFT JOIN observability_metrics om ON g.id = om.generation_id
-      WHERE g.generation_date BETWEEN @dateFrom AND @dateTo
-        AND g.card_type <> 'textbook_track'
-        ${provider ? 'AND g.llm_provider = @provider' : ''}
-      GROUP BY g.generation_date
-      ORDER BY g.generation_date DESC
-    `;
-    const qualityTrendData = this.db.prepare(qualityTrendSql).all({ dateFrom, dateTo, provider });
-
-    // Token 趋势
-    const tokenTrendSql = `
-      SELECT
-        g.generation_date as date,
-        AVG(om.tokens_total) as avgTokens,
-        COUNT(*) as count
-      FROM generations g
-      LEFT JOIN observability_metrics om ON g.id = om.generation_id
-      WHERE g.generation_date BETWEEN @dateFrom AND @dateTo
-        AND g.card_type <> 'textbook_track'
-        ${provider ? 'AND g.llm_provider = @provider' : ''}
-      GROUP BY g.generation_date
-      ORDER BY g.generation_date DESC
-    `;
-    const tokenTrendData = this.db.prepare(tokenTrendSql).all({ dateFrom, dateTo, provider });
-
-    // Latency 趋势
-    const latencyTrendSql = `
-      SELECT
-        g.generation_date as date,
-        AVG(om.performance_total_ms) as avgMs,
-        COUNT(*) as count
-      FROM generations g
-      LEFT JOIN observability_metrics om ON g.id = om.generation_id
-      WHERE g.generation_date BETWEEN @dateFrom AND @dateTo
-        AND g.card_type <> 'textbook_track'
-        ${provider ? 'AND g.llm_provider = @provider' : ''}
-      GROUP BY g.generation_date
-      ORDER BY g.generation_date DESC
-    `;
-    const latencyTrendData = this.db.prepare(latencyTrendSql).all({ dateFrom, dateTo, provider });
-
-    // 错误统计
-    const errorSql = `
-      SELECT
-        COUNT(*) as total,
-        error_type,
-        COUNT(*) as count
-      FROM generation_errors
-      WHERE created_at BETWEEN @dateFrom AND @dateTo
-      GROUP BY error_type
-    `;
-    const errorData = this.db.prepare(errorSql).all({ dateFrom, dateTo });
-    const errorTotal = errorData.reduce((sum, row) => sum + row.count, 0);
-    const errorsByType = {};
-    errorData.forEach(row => {
-      errorsByType[row.error_type || 'unknown'] = row.count;
-    });
-
-    const totalGenerations = (basicStats.totalCount || 0) + errorTotal;
-    const errorRate = totalGenerations > 0 ? errorTotal / totalGenerations : 0;
-
-    // 最近错误
-    const recentErrorsSql = `
-      SELECT phrase, error_type, error_message, created_at
-      FROM generation_errors
-      WHERE created_at BETWEEN @dateFrom AND @dateTo
-      ORDER BY created_at DESC
-      LIMIT 5
-    `;
-    const recentErrors = this.db.prepare(recentErrorsSql).all({ dateFrom, dateTo });
-
-    // 配额信息（基于当月token使用）
-    const now = new Date();
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-    const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
-
-    const monthTokensSql = `
-      SELECT SUM(om.tokens_total) as used
-      FROM generations g
-      LEFT JOIN observability_metrics om ON g.id = om.generation_id
-      WHERE g.generation_date BETWEEN @monthStart AND @monthEnd
-        AND g.card_type <> 'textbook_track'
-    `;
-    const monthTokens = this.db.prepare(monthTokensSql).get({ monthStart, monthEnd });
-
-    const MONTHLY_TOKEN_LIMIT = 1000000; // 1M tokens per month (configurable)
-    const tokenUsed = monthTokens.used || 0;
-    const quota = {
-      used: tokenUsed,
-      limit: MONTHLY_TOKEN_LIMIT,
-      percentage: (tokenUsed / MONTHLY_TOKEN_LIMIT) * 100,
-      resetDate: new Date(now.getFullYear(), now.getMonth() + 1, 1).toISOString().split('T')[0],
-      estimatedDaysRemaining: Math.ceil((MONTHLY_TOKEN_LIMIT - tokenUsed) / ((tokenUsed / now.getDate()) || 1))
-    };
-
-    // 分段趋势（7D/30D/90D）
-    const segmentTrend = (data, days) => {
-      const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      return data.filter(row => row.date >= cutoffDate);
-    };
-
-    const avgCost = basicStats.avgCost || 0;
-    const totalCost = basicStats.totalCost || 0;
-    const totalTokens = basicStats.totalTokens || 0;
-
-    return {
-      totalCount: basicStats.totalCount || 0,
-      avgQualityScore: Math.round((basicStats.avgQualityScore || 0) * 10) / 10,
-      avgTokensTotal: Math.round(basicStats.avgTokensTotal || 0),
-      avgLatencyMs: Math.round(basicStats.avgLatencyMs || 0),
-      avgCost: Number(avgCost.toFixed(6)),
-      totalCost: Number(totalCost.toFixed(6)),
-      totalTokens: Math.round(totalTokens || 0),
-
-      providerDistribution,
-
-      qualityTrend: {
-        '7d': segmentTrend(qualityTrendData, 7),
-        '30d': segmentTrend(qualityTrendData, 30),
-        '90d': segmentTrend(qualityTrendData, 90)
-      },
-
-      tokenTrend: {
-        '7d': segmentTrend(tokenTrendData, 7),
-        '30d': segmentTrend(tokenTrendData, 30),
-        '90d': segmentTrend(tokenTrendData, 90)
-      },
-
-      latencyTrend: {
-        '7d': segmentTrend(latencyTrendData, 7),
-        '30d': segmentTrend(latencyTrendData, 30),
-        '90d': segmentTrend(latencyTrendData, 90)
-      },
-
-      errors: {
-        total: errorTotal,
-        rate: errorRate,
-        byType: errorsByType,
-        recent: recentErrors
-      },
-
-      quota
-    };
+    return statisticsDomain.getStatistics(this.db, { provider, dateFrom, dateTo });
   }
 
   fullTextSearch(query, limit = 20) {
@@ -800,35 +506,7 @@ class DatabaseService {
   // ========== Local Chinese glossary ==========
 
   seedLocalDictionary() {
-    const catalog = readCatalog();
-    if (localDictionaryDomain.countEntries(this.db, catalog.version) > 0) return;
-    const now = new Date().toISOString();
-    const insert = this.db.transaction(() => {
-      catalog.entries.forEach((entry) => localDictionaryDomain.upsertEntry(this.db, {
-        language: entry.language,
-        surfaceForm: entry.surfaceForm,
-        normalizedForm: entry.normalizedForm,
-        lemma: entry.lemma || entry.surfaceForm,
-        reading: entry.reading || null,
-        partOfSpeech: entry.partOfSpeech || null,
-        zhGloss: entry.zhGloss,
-        senseKey: entry.senseKey || 'default',
-        sourceId: catalog.sourceId,
-        dictionaryVersion: catalog.version,
-        sourceRefJson: JSON.stringify({
-          ...(entry.sourceRef || {}),
-          license: catalog.license,
-          catalog: catalog.version,
-        }),
-        createdAtUtc: now,
-      }));
-      localDictionaryDomain.retirePreviousVersions(this.db, {
-        sourceId: catalog.sourceId,
-        dictionaryVersion: catalog.version,
-        updatedAtUtc: now,
-      });
-    });
-    insert();
+    localDictionaryDomain.seedCatalog(this.db, readCatalog());
   }
 
   findLocalDictionaryEntry(language, normalizedForms = []) {

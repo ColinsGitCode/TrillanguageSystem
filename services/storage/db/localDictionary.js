@@ -120,6 +120,39 @@ function listSourceStats(db) {
   return rows.map(row => ({ ...row }));
 }
 
+// Loads the curated starter catalog once per catalog version and retires
+// the rows of earlier versions; an already seeded version is left untouched.
+function seedCatalog(db, catalog) {
+  if (countEntries(db, catalog.version) > 0) return;
+  const now = new Date().toISOString();
+  const insert = db.transaction(() => {
+    catalog.entries.forEach((entry) => upsertEntry(db, {
+      language: entry.language,
+      surfaceForm: entry.surfaceForm,
+      normalizedForm: entry.normalizedForm,
+      lemma: entry.lemma || entry.surfaceForm,
+      reading: entry.reading || null,
+      partOfSpeech: entry.partOfSpeech || null,
+      zhGloss: entry.zhGloss,
+      senseKey: entry.senseKey || 'default',
+      sourceId: catalog.sourceId,
+      dictionaryVersion: catalog.version,
+      sourceRefJson: JSON.stringify({
+        ...(entry.sourceRef || {}),
+        license: catalog.license,
+        catalog: catalog.version,
+      }),
+      createdAtUtc: now,
+    }));
+    retirePreviousVersions(db, {
+      sourceId: catalog.sourceId,
+      dictionaryVersion: catalog.version,
+      updatedAtUtc: now,
+    });
+  });
+  insert();
+}
+
 module.exports = {
   findEntry,
   findEntries,
@@ -128,5 +161,6 @@ module.exports = {
   mapEntry,
   listSourceStats,
   retirePreviousVersions,
+  seedCatalog,
   upsertEntry,
 };
