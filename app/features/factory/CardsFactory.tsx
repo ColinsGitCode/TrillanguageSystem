@@ -1,75 +1,37 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CalendarDays, ChevronDown, LayoutGrid, List, Plus, Search, X,
-} from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProductShell } from '../../components/ProductShell';
-import { DataRefreshStatus, PageState } from '../../components/states';
 import {
   publishShellActivity,
   publishShellFeedback,
   readStoredActivities,
-  type ShellActivityStatus,
 } from '../../components/shell';
 import { ApiError } from '../../lib/api/client';
 import { DeferredCardModal } from '../card-modal/DeferredCardModal';
 import { factoryApi } from './factory-api';
 import { rememberSubmittedJob } from './queue-cache';
 import { QuickComposer, type ComposerSubmitResult } from './QuickComposer';
+import { CardLibrary } from './CardLibrary';
+import { DateRail } from './DateRail';
+import {
+  CARD_CONFIG,
+  cardTypeOf,
+  createInteractionKey,
+  jobActivitySummary,
+  queueCounts,
+  shellStatusForJob,
+  type LibraryMode,
+} from './cards-factory-model';
 import type { CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from './types';
-
-type CardSort = 'newest' | 'title' | 'type';
-type CardDensity = 'comfortable' | 'compact';
 
 const QueuePanel = lazy(() => import('./QueuePanel').then(module => ({ default: module.QueuePanel })));
 const PracticeEntry = lazy(() => import('../practice/PracticeEntry').then(module => ({ default: module.PracticeEntry })));
-
-function createInteractionKey(prefix: string) {
-  return `${prefix}:${crypto.randomUUID()}`;
-}
-
-const CARD_CONFIG: Record<CardType, { label: string }> = {
-  trilingual: { label: '三语卡' },
-  grammar_ja: { label: '语法卡' },
-  scenario_phrase: { label: '场景卡' },
-};
 
 function useHydrated() {
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => setHydrated(true), []);
   return hydrated;
-}
-
-function cardTypeOf(file: FolderFile): CardType {
-  const value = file.cardType || file.card_type || 'trilingual';
-  return value in CARD_CONFIG ? value : 'trilingual';
-}
-
-function dateParts(folder: string) {
-  const match = folder.match(/^(\d{4})(\d{2})(\d{2})$/);
-  if (!match) return { group: '其它', day: folder, title: folder };
-  const day = Number(match[3]);
-  return { group: `${match[1]}.${match[2]}`, day: `${day} 日`, title: `${match[1]}.${match[2]}.${match[3]}` };
-}
-
-function queueCounts(jobs: GenerationJob[]) {
-  return jobs.reduce((result, job) => {
-    result[job.status] = (result[job.status] || 0) + 1;
-    return result;
-  }, {} as Record<string, number>);
-}
-
-function shellStatusForJob(status: GenerationJob['status']): ShellActivityStatus {
-  if (status === 'success') return 'succeeded';
-  return status;
-}
-
-function jobActivitySummary(job: GenerationJob) {
-  if (job.status === 'queued') return `任务 #${job.id} 正在等待生成`;
-  if (job.status === 'running') return `任务 #${job.id} 正在生成`;
-  if (job.status === 'success') return `任务 #${job.id} 已生成学习卡`;
-  if (job.status === 'failed') return `任务 #${job.id} 生成失败`;
-  return `任务 #${job.id} 已取消`;
 }
 
 export function CardsFactory() {
@@ -88,31 +50,11 @@ export function CardsFactory() {
   const [sessionJobIds, setSessionJobIds] = useState<number[]>([]);
   const sessionRegistryRef = useRef<Map<number, GenerationJob>>(new Map());
   const [selectedQueueJobId, setSelectedQueueJobId] = useState<number | null>(null);
-  const [libraryMode, setLibraryMode] = useState<'folders' | 'history'>('folders');
-  const [expandedDateGroups, setExpandedDateGroups] = useState<Set<string>>(new Set());
-  const [historyPage, setHistoryPage] = useState(1);
-  const [cardSearch, setCardSearch] = useState('');
-  const [historyTerm, setHistoryTerm] = useState('');
-  const [composing, setComposing] = useState(false);
-  const searchPending = composing || historyTerm !== cardSearch.trim();
-  useEffect(() => {
-    if (composing || historyTerm === cardSearch.trim()) return;
-    const timer = window.setTimeout(() => {
-      setHistoryTerm(cardSearch.trim());
-      setHistoryPage(1);
-    }, 250);
-    return () => window.clearTimeout(timer);
-  }, [cardSearch, composing, historyTerm]);
-
-  const [cardSort, setCardSort] = useState<CardSort>('newest');
-  const [cardDensity, setCardDensity] = useState<CardDensity>('comfortable');
-  const [libraryPreferencesLoaded, setLibraryPreferencesLoaded] = useState(false);
+  const [libraryMode, setLibraryMode] = useState<LibraryMode>('folders');
   const [notice, setNotice] = useState('');
   const lastSuccessRef = useRef(0);
   const trackedJobIdsRef = useRef<Set<number>>(new Set());
   const publishedJobStatusRef = useRef<Map<number, GenerationJob['status']>>(new Map());
-  const dateGroupsInitializedRef = useRef(false);
-  const knownFoldersRef = useRef<Set<string>>(new Set());
 
   const healthQuery = useQuery({
     queryKey: ['health'], queryFn: factoryApi.health, enabled: hydrated, refetchInterval: 15_000,
@@ -140,11 +82,6 @@ export function CardsFactory() {
       || Boolean(query.state.data?.jobs.some(job => job.status === 'running' || job.status === 'queued'))),
     refetchInterval: 1500,
     refetchOnWindowFocus: 'always',
-  });
-  const historyQuery = useQuery({
-    queryKey: ['history', historyTerm, historyPage],
-    queryFn: ({ signal }) => factoryApi.history(historyTerm, historyPage, signal),
-    enabled: hydrated && libraryMode === 'history' && !searchPending,
   });
 
   const lastSummarySuccess = useRef<number | undefined>(undefined);
@@ -182,31 +119,7 @@ export function CardsFactory() {
     }
     return [...merged.values()];
   }, [filesQuery.data?.files, selectedFolder, todayCardsQuery.data?.cards, todayFolder]);
-  const visibleFiles = useMemo(() => {
-    const query = cardSearch.trim().toLocaleLowerCase();
-    const collator = new Intl.Collator(['zh-CN', 'ja', 'en'], { sensitivity: 'base', numeric: true });
-    const result = files
-      .map((file, index) => ({ file, index, type: cardTypeOf(file) }))
-      .filter(({ file, type }) => !query || [
-        file.title,
-        file.file,
-        CARD_CONFIG[type].label,
-      ].some((value) => String(value || '').toLocaleLowerCase().includes(query)));
-    if (cardSort === 'title') {
-      result.sort((left, right) => collator.compare(left.file.title || left.file.file, right.file.title || right.file.file));
-    } else if (cardSort === 'type') {
-      result.sort((left, right) => (
-        collator.compare(CARD_CONFIG[left.type].label, CARD_CONFIG[right.type].label)
-        || collator.compare(left.file.title || left.file.file, right.file.title || right.file.file)
-      ));
-    } else {
-      result.sort((left, right) => left.index - right.index);
-    }
-    return result;
-  }, [cardSearch, cardSort, files]);
   const jobs = useMemo(() => jobsQuery.data?.jobs || [], [jobsQuery.data]);
-  const fileCountKnown = Boolean(filesQuery.data && (files.length || todayCardsQuery.isSuccess))
-    || (!selectedFolder && !folders.length && foldersQuery.isSuccess && todayCardsQuery.isSuccess);
   const computedCounts = queueCounts(jobs);
   const summary = summaryQuery.data?.summary || computedCounts;
   const activeJob = jobs.find((job) => job.status === 'running') || jobs.find((job) => job.status === 'queued') || null;
@@ -244,19 +157,6 @@ export function CardsFactory() {
   useEffect(() => {
     if (!hydrated) return;
     try {
-      const saved = JSON.parse(localStorage.getItem('three-lans:factory-library-preferences') || 'null');
-      if (saved?.density === 'comfortable' || saved?.density === 'compact') setCardDensity(saved.density);
-      if (saved?.sort === 'newest' || saved?.sort === 'title' || saved?.sort === 'type') setCardSort(saved.sort);
-    } catch {
-      // Invalid browser preferences fall back to the stable default order.
-    } finally {
-      setLibraryPreferencesLoaded(true);
-    }
-  }, [hydrated]);
-
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
       const saved = localStorage.getItem('three-lans:composer-card-type');
       if (saved && saved in CARD_CONFIG) setCardType(saved as CardType);
     } catch {
@@ -285,14 +185,6 @@ export function CardsFactory() {
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [selectedCard, queueOpen, composerOpen]);
-
-  useEffect(() => {
-    if (!libraryPreferencesLoaded) return;
-    localStorage.setItem('three-lans:factory-library-preferences', JSON.stringify({
-      density: cardDensity,
-      sort: cardSort,
-    }));
-  }, [cardDensity, cardSort, libraryPreferencesLoaded]);
 
   useEffect(() => {
     const latestSuccess = Math.max(0, ...jobs.filter((job) => job.status === 'success').map((job) => job.id));
@@ -525,39 +417,6 @@ export function CardsFactory() {
     },
     onError: (error) => setNotice(`加入今日失败：${error.message}`),
   });
-  const groupedFolders = useMemo(() => {
-    const groups = new Map<string, { folder: string; day: string; title: string }[]>();
-    for (const folder of folders) {
-      const parts = dateParts(folder);
-      const items = groups.get(parts.group) || [];
-      items.push({ folder, day: parts.day, title: parts.title });
-      groups.set(parts.group, items);
-    }
-    return Array.from(groups.entries()).sort(([a], [b]) => b.localeCompare(a));
-  }, [folders]);
-
-  useEffect(() => {
-    // Today activity can arrive before the archive; do not treat its first snapshot as newly added dates.
-    if (!foldersQuery.data || !groupedFolders.length) return;
-    const available = new Set(groupedFolders.map(([group]) => group));
-    const selectedGroup = selectedFolder ? dateParts(selectedFolder).group : null;
-    const addedGroups = folders
-      .filter((folder) => !knownFoldersRef.current.has(folder))
-      .map((folder) => dateParts(folder).group);
-    knownFoldersRef.current = new Set(folders);
-    setExpandedDateGroups((current) => {
-      const next = new Set([...current].filter((group) => available.has(group)));
-      if (!dateGroupsInitializedRef.current) {
-        groupedFolders.slice(0, 2).forEach(([group]) => next.add(group));
-        dateGroupsInitializedRef.current = true;
-      } else {
-        addedGroups.forEach((group) => next.add(group));
-      }
-      if (selectedGroup && available.has(selectedGroup)) next.add(selectedGroup);
-      return next;
-    });
-  }, [folders, foldersQuery.data, groupedFolders, selectedFolder]);
-
   const openFile = (file: FolderFile) => {
     const baseName = file.sourceBaseFilename || file.file.replace(/\.html$/i, '');
     setSelectedCard({
@@ -664,266 +523,33 @@ export function CardsFactory() {
         <Suspense fallback={null}><PracticeEntry /></Suspense>
         <div className="factory-workspace">
           <section className="factory-library-grid">
-            <aside className="surface date-rail">
-              <div className="date-groups" data-testid="react-folder-list">
-                <div className="rail-heading"><p className="eyebrow">日期归档</p><h2>日期</h2><span>{foldersQuery.data && todayCardsQuery.data ? folders.length : '—'}</span></div>
-                {(!hydrated || foldersQuery.isPending) && !foldersQuery.data ? (
-                  <PageState variant="loading" title="正在读取日期" description="正在恢复卡片归档。" compact testId="factory-folders-loading" />
-                ) : foldersQuery.isError && !foldersQuery.data ? (
-                  <PageState
-                    variant="error"
-                    title="日期归档无法读取"
-                    description="卡片文件没有被修改。"
-                    actions={<button className="primary" type="button" onClick={() => void foldersQuery.refetch()}>重试</button>}
-                    compact
-                    testId="factory-folders-error"
-                  />
-                ) : (
-                  <>
-                    <DataRefreshStatus
-                      refreshing={foldersQuery.isFetching && !foldersQuery.isLoading}
-                      failed={foldersQuery.isError && Boolean(foldersQuery.data)}
-                      label="日期归档"
-                      onRetry={() => void foldersQuery.refetch()}
-                      compact
-                    />
-                    {groupedFolders.map(([group, items]) => {
-                      const expanded = expandedDateGroups.has(group);
-                      return (
-                        <section key={group} className={expanded ? 'is-expanded' : 'is-collapsed'}>
-                          <h3>
-                            <button
-                              type="button"
-                              className="date-group-toggle"
-                              aria-expanded={expanded}
-                              aria-label={`${expanded ? '收起' : '展开'} ${group}`}
-                              onClick={() => setExpandedDateGroups((current) => {
-                                const next = new Set(current);
-                                if (next.has(group)) next.delete(group);
-                                else next.add(group);
-                                return next;
-                              })}
-                            >
-                              <span>{group}</span>
-                              <small>{items.length} 天</small>
-                              <ChevronDown aria-hidden="true" />
-                            </button>
-                          </h3>
-                          {expanded && (
-                            <div>
-                              {items.sort((a, b) => b.folder.localeCompare(a.folder)).map((item) => (
-                                <button
-                                  key={item.folder}
-                                  type="button"
-                                  className={libraryMode === 'folders' && selectedFolder === item.folder ? 'active' : ''}
-                                  aria-pressed={libraryMode === 'folders' && selectedFolder === item.folder}
-                                  title={item.title}
-                                  aria-label={`日期 ${item.title}`}
-                                  onClick={() => { setSelectedFolder(item.folder); setLibraryMode('folders'); }}
-                                >{item.day}</button>
-                              ))}
-                            </div>
-                          )}
-                        </section>
-                      );
-                    })}
-                    {!folders.length && <div className="empty-copy">{todayCardsQuery.isPending ? '正在确认今日卡片…' : todayCardsQuery.isError ? '今日卡片暂不可读' : '暂无卡片日期'}</div>}
-                  </>
-                )}
-              </div>
-            </aside>
+            <DateRail
+              hydrated={hydrated}
+              foldersQuery={foldersQuery}
+              todayCardsQuery={todayCardsQuery}
+              folders={folders}
+              libraryMode={libraryMode}
+              setLibraryMode={setLibraryMode}
+              selectedFolder={selectedFolder}
+              setSelectedFolder={setSelectedFolder}
+            />
 
-            <article className={`surface card-library density-${cardDensity}`}>
-              <header className="surface-heading">
-                <div><p className="eyebrow">学习卡片</p><h2>卡片库</h2><span id="library-search-scope">{libraryMode === 'history' ? '范围：全部日期 · 按标题搜索' : `范围：${dateParts(selectedFolder).title || '当前日期'} · 按标题或类型搜索`}</span></div>
-                {libraryMode === 'history' ? <b aria-label={historyQuery.data && !searchPending ? `共 ${historyQuery.data.pagination.total} 条` : '正在读取总数'}>{searchPending ? '…' : historyQuery.data?.pagination.total ?? '…'}</b> : !fileCountKnown ? <b aria-label="数量待确认">…</b> : <b aria-label={cardSearch.trim() ? `${visibleFiles.length} 条匹配，共 ${files.length} 条` : `共 ${files.length} 条`}>
-                  {cardSearch.trim() ? `${visibleFiles.length}/${files.length}` : files.length}
-                </b>}
-              </header>
-              <div className="library-tabs" role="tablist" aria-label="搜索范围">
-                {(['folders', 'history'] as const).map((mode, index) => (
-                  <button key={mode} id={`scope-${mode}`} type="button" role="tab" aria-controls="library-results"
-                    tabIndex={mode === libraryMode ? 0 : -1} aria-selected={mode === libraryMode}
-                    className={mode === libraryMode ? 'active' : ''} onClick={() => setLibraryMode(mode)}
-                    onKeyDown={(event) => {
-                      if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
-                      event.preventDefault();
-                      const next = event.key === 'Home' ? 'folders' : event.key === 'End' ? 'history' : index ? 'folders' : 'history';
-                      setLibraryMode(next);
-                      document.getElementById('scope-' + next)?.focus();
-                    }}>{mode === 'folders' ? '日期' : '全部卡片'}</button>
-                ))}
-              </div>
-              <div className="card-library-toolbar" data-testid="factory-library-toolbar">
-                <label className="card-library-search">
-                  <Search aria-hidden="true" />
-                  <input
-                    type="search"
-                    value={cardSearch}
-                    aria-label={libraryMode === 'history' ? '搜索全部卡片' : '搜索当前日期卡片'}
-                    aria-describedby="library-search-scope"
-                    placeholder={libraryMode === 'history' ? '搜索所有日期的卡片标题' : '搜索当前日期标题或卡片类型'}
-                    onCompositionStart={() => setComposing(true)}
-                    onCompositionEnd={(event) => { setCardSearch(event.currentTarget.value); setComposing(false); }}
-                    onChange={(event) => {
-                      setCardSearch(event.target.value);
-                      if (!event.target.value) { setHistoryTerm(''); setHistoryPage(1); }
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key !== 'Enter' || event.nativeEvent.isComposing || composing || !cardSearch.trim()) return;
-                      setHistoryTerm(cardSearch.trim()); setHistoryPage(1);
-                      void factoryApi.recordEngagement({
-                        eventKey: createInteractionKey('library-search'),
-                        phrase: cardSearch.trim(),
-                        cardType,
-                        eventKind: 'library_search_submitted',
-                        sourceSurface: 'cards_factory',
-                        metadata: { scope: libraryMode, folder: libraryMode === 'folders' ? selectedFolder : null, resultCount: libraryMode === 'folders' ? visibleFiles.length : historyQuery.data?.pagination.total },
-                      }).catch(() => {});
-                    }}
-                  />
-                  {cardSearch && (
-                    <button type="button" aria-label="清除卡片搜索" onClick={() => { setCardSearch(''); setHistoryTerm(''); setHistoryPage(1); }}>
-                      <X aria-hidden="true" />
-                    </button>
-                  )}
-                </label>
-                {libraryMode === 'folders' ? <label className="card-library-sort">
-                  <span>排序</span>
-                  <select
-                    value={cardSort}
-                    aria-label="卡片排序"
-                    onChange={(event) => setCardSort(event.target.value as CardSort)}
-                  >
-                    <option value="newest">最近生成</option>
-                    <option value="title">标题</option>
-                    <option value="type">卡片类型</option>
-                  </select>
-                </label> : <span className="card-library-order">按最近生成排序</span>}
-                <div className="card-density-control" role="group" aria-label="卡片显示密度">
-                  <button
-                    type="button"
-                    aria-label="舒展显示"
-                    aria-pressed={cardDensity === 'comfortable'}
-                    title="舒展显示"
-                    onClick={() => setCardDensity('comfortable')}
-                  >
-                    <LayoutGrid aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="紧凑显示"
-                    aria-pressed={cardDensity === 'compact'}
-                    title="紧凑显示"
-                    onClick={() => setCardDensity('compact')}
-                  >
-                    <List aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-
-              <div role="tabpanel" id="library-results" aria-labelledby={'scope-' + libraryMode}>
-              {libraryMode === 'history' ? (
-                <div className="history-results" data-testid="factory-history-results">
-                  <div className="card-file-grid history-items" data-testid="react-file-list">
-                    {searchPending || (historyQuery.isPending && !historyQuery.data) ? (
-                      <PageState variant="loading" title="正在读取全部卡片" description="正在搜索所有日期的卡片标题。" compact />
-                    ) : historyQuery.isError && !historyQuery.data ? (
-                      <PageState
-                        variant="error"
-                        title="全部卡片无法读取"
-                        description="现有卡片没有被修改。"
-                        actions={<button className="primary" type="button" onClick={() => void historyQuery.refetch()}>重试</button>}
-                        compact
-                      />
-                    ) : (
-                      <>
-                        <DataRefreshStatus
-                          refreshing={historyQuery.isFetching && !historyQuery.isLoading}
-                          failed={historyQuery.isError && Boolean(historyQuery.data)}
-                          label="全部卡片"
-                          onRetry={() => void historyQuery.refetch()}
-                          compact
-                        />
-                        {historyQuery.data?.records.map((record) => (
-                          <button key={record.id} type="button" className={`file-card type-${record.card_type || 'trilingual'}`} onClick={() => setSelectedCard({
-                            folder: record.folder_name,
-                            baseName: record.base_filename,
-                            title: record.phrase,
-                            cardType: record.card_type || 'trilingual',
-                            generationId: record.id,
-                          })}>
-                            <span>{CARD_CONFIG[record.card_type || 'trilingual'].label}</span><strong>{record.phrase}</strong><small>{record.generation_date || record.folder_name}</small>
-                          </button>
-                        ))}
-                        {!historyQuery.data?.records.length && <div className="empty-library"><Search aria-hidden="true" /><strong>全部卡片中没有匹配结果</strong><span>当前按标题搜索，请尝试其它关键词。</span>{cardSearch && <button type="button" onClick={() => { setCardSearch(''); setHistoryTerm(''); setHistoryPage(1); }}>清除搜索</button>}</div>}
-                      </>
-                    )}
-                  </div>
-                  <div className="history-pager">
-                    <button type="button" disabled={searchPending || !historyQuery.data?.pagination.hasPrev} onClick={() => setHistoryPage((page) => Math.max(1, page - 1))}>上一页</button>
-                    <span>{historyPage} / {historyQuery.data?.pagination.totalPages || 1}</span>
-                    <button type="button" disabled={searchPending || !historyQuery.data?.pagination.hasNext} onClick={() => setHistoryPage((page) => page + 1)}>下一页</button>
-                  </div>
-                </div>
-              ) : (!selectedFolder && (foldersQuery.isError || todayCardsQuery.isError)) || (selectedFolder && !files.length && todayCardsQuery.isError && !todayCardsQuery.data && !filesQuery.isError) ? (
-                <PageState variant="error" title="无法确认卡片日期" description="请重新读取日期归档。" compact actions={<button onClick={() => { void foldersQuery.refetch(); void todayCardsQuery.refetch(); }}>重新读取</button>} />
-              ) : (!selectedFolder && (!foldersQuery.isSuccess || !todayCardsQuery.isSuccess || folders.length > 0)) || (selectedFolder && (filesQuery.isPending || (!files.length && !filesQuery.isError && todayCardsQuery.isPending))) ? (
-                <PageState variant="loading" title="正在读取卡片" description="正在恢复所选日期的卡片列表。" compact testId="factory-files-loading" />
-              ) : filesQuery.isError && !filesQuery.data ? (
-                <PageState
-                  variant="error"
-                  title="卡片列表暂时无法读取"
-                  description="卡片文件没有被修改。重新读取后再选择卡片。"
-                  actions={<button className="primary" type="button" onClick={() => void filesQuery.refetch()}>重新读取</button>}
-                  compact
-                  testId="factory-files-error"
-                />
-              ) : (
-                <>
-                  <DataRefreshStatus
-                    refreshing={filesQuery.isFetching && !filesQuery.isLoading}
-                    failed={filesQuery.isError && Boolean(filesQuery.data)}
-                    label="卡片列表"
-                    onRetry={() => void filesQuery.refetch()}
-                    compact
-                    testId="factory-files-refresh-status"
-                  />
-                  <div className="card-file-grid" data-testid="react-file-list">
-                    {selectedFolder === todayFolder && pendingSessionJobs.map((job) => (
-                      <div
-                        key={`pending-${job.id}`}
-                        className={`file-card is-pending type-${job.jobType}${job.status === 'queued' ? ' is-queued' : ''}`}
-                        data-testid="factory-pending-card"
-                      >
-                        <span>{CARD_CONFIG[job.jobType]?.label || '学习卡'}</span>
-                        <strong>{job.phraseNormalized}</strong>
-                        <small>{job.status === 'running' ? '生成中' : '排队中'}</small>
-                        <i className="file-card-progress" aria-hidden="true" />
-                      </div>
-                    ))}
-                    {visibleFiles.map(({ file, type }) => {
-                      return (
-                        <button key={`${file.sourceFolder || selectedFolder}/${file.file}`} type="button" className={`file-card type-${type}`} onClick={() => openFile(file)}>
-                          <span>{file.resurfacedToday ? '今日再次学习' : CARD_CONFIG[type].label}</span><strong>{file.title || file.file}</strong>
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {!files.length && (selectedFolder !== todayFolder || todayCardsQuery.isSuccess) && !(selectedFolder === todayFolder && pendingSessionJobs.length > 0) && <div className="empty-library"><CalendarDays aria-hidden="true" /><strong>{selectedFolder ? '这个日期还没有学习卡' : '还没有学习卡'}</strong><span>点右上角的“新建学习卡”创建第一张。</span></div>}
-                  {files.length > 0 && !visibleFiles.length && (
-                    <div className="empty-library is-filtered">
-                      <Search aria-hidden="true" />
-                      <strong>没有匹配卡片</strong>
-                      <span>仅搜索 {dateParts(selectedFolder).title}，其它日期可能有匹配卡片。</span>
-                      <button className="primary" type="button" onClick={() => { setLibraryMode('history'); setHistoryPage(1); }}>在全部卡片中搜索</button>
-                      <button type="button" onClick={() => { setCardSearch(''); setHistoryTerm(''); setHistoryPage(1); }}>清除搜索</button>
-                    </div>
-                  )}
-                </>
-              )}
-              </div>
-            </article>
+            <CardLibrary
+              hydrated={hydrated}
+              libraryMode={libraryMode}
+              setLibraryMode={setLibraryMode}
+              cardType={cardType}
+              folders={folders}
+              selectedFolder={selectedFolder}
+              todayFolder={todayFolder}
+              files={files}
+              pendingSessionJobs={pendingSessionJobs}
+              foldersQuery={foldersQuery}
+              todayCardsQuery={todayCardsQuery}
+              filesQuery={filesQuery}
+              openFile={openFile}
+              onOpenCard={setSelectedCard}
+            />
           </section>
           {composerOpen && (
             <QuickComposer
