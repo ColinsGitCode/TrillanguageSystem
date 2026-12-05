@@ -173,8 +173,11 @@ test.describe('versioned migration runner', () => {
     } finally {
       db.close();
     }
-    const source = fs.readFileSync(path.join(__dirname, '../../services/storage/databaseService.js'), 'utf8');
-    assert.doesNotMatch(source, /CREATE (?:VIRTUAL )?TABLE|CREATE (?:UNIQUE )?INDEX/u);
+    // The startup compatibility steps live in db/legacySchema.js; neither file may create schema.
+    for (const file of ['services/storage/databaseService.js', 'services/storage/db/legacySchema.js']) {
+      const source = fs.readFileSync(path.join(__dirname, '../..', file), 'utf8');
+      assert.doesNotMatch(source, /CREATE (?:VIRTUAL )?TABLE|CREATE (?:UNIQUE )?INDEX/u, file);
+    }
   });
 
   test.it('registers the pre-LA baseline and converges to the new-install schema', () => {
