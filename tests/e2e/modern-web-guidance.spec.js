@@ -122,6 +122,11 @@ for (const mode of ['enhanced', 'legacy', 'native']) {
       await expect(page.getByRole('alertdialog')).toBeVisible();
       await page.getByRole('button',{name:'继续编辑'}).click();
       await expect(note).toHaveValue('导航时保留');
+      // A blocked Back is undone by a forward step the router takes itself; going back
+      // again before that step lands, and before 继续编辑 has returned focus to the
+      // note, races the router instead of testing the guard.
+      await expect.poll(() => page.evaluate(() => location.pathname)).toBe('/');
+      await expect(note).toBeFocused();
       await page.evaluate(() => history.back());
       await expect(page.getByRole('alertdialog')).toBeVisible();
       await page.getByRole('button',{name:'放弃修改',exact:true}).click();
