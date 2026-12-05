@@ -269,7 +269,10 @@ export function CardModal({
     const next = !hideLessonZh;
     setHideLessonZh(next);
     storeFlag(LESSON_HIDE_ZH_STORAGE_KEY, next);
-    if (next) scrollRoot?.querySelectorAll('.lesson-card-zh.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
+    if (next) {
+      scrollRoot?.querySelectorAll('.lesson-card-zh.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
+      titleRef.current?.querySelector('.lesson-title-sub.is-revealed')?.classList.remove('is-revealed');
+    }
   };
   const getContentRoot = useCallback(() => contentRef.current, []);
 
@@ -916,8 +919,8 @@ export function CardModal({
       <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && hideLessonZh || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
-            <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={displayTitle}>{lesson && lessonTitleSub
-              ? <><span className="lesson-title-main">{lessonTitleMain}</span><span className="lesson-title-sep">：</span><span className="lesson-title-sub">{lessonTitleSub}</span></>
+            <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={lesson && hideLessonZh ? undefined : displayTitle}>{lesson && lessonTitleSub
+              ? <><span className="lesson-title-main">{lessonTitleMain}</span><span className="lesson-title-sep">：</span><span key={lessonTitleSub} className="lesson-title-sub lesson-card-zh" onClick={(event) => { if (hideLessonZh) event.currentTarget.classList.toggle('is-revealed'); }}>{lessonTitleSub}</span></>
               : displayTitle}</h1>
             {lesson
               ? <>

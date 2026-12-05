@@ -94,12 +94,15 @@
 .lesson-card-entry { position: relative; border-bottom: 1px solid var(--color-border); }
 .lesson-card-entry:last-child { border-bottom: 0; }
 .handbook .lesson-card-entry > details { border-bottom: 0; }
-.handbook .lesson-card-entry > details > summary { padding-right: 104px; }
+.handbook .lesson-card-entry > details > summary { padding-right: 108px; }
 .lesson-card-entry > a.lesson-card-open { position: absolute; top: 6px; right: 12px; min-height: 36px; padding: 0 8px 0 12px; display: inline-flex; align-items: center; gap: 2px; color: var(--color-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: 13px; font-weight: 650; text-decoration: none; }
 .lesson-card-entry > a.lesson-card-open:hover { border-color: var(--color-primary); }
 .lesson-card-entry > a.lesson-card-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .lesson-card-open svg { width: 16px; height: 16px; }
-@media (pointer: coarse) { .lesson-card-entry > a.lesson-card-open { top: 2px; min-height: 44px; } }
+@media (max-width: 760px), (pointer: coarse) {
+  .handbook .lesson-card-entry > details > summary { min-height: 60px; padding: 14px 108px 14px 16px; }
+  .lesson-card-entry > a.lesson-card-open { top: 8px; min-height: 44px; padding: 0 10px 0 14px; }
+}
 /* Who says the sentence in the scene. */
 .speaker-tag { display: inline-block; margin-right: 6px; padding: 1px 7px; color: var(--color-text-secondary); background: var(--color-bg-subtle); border-radius: var(--radius-full); font-size: 12px; font-weight: 650; line-height: 1.5; vertical-align: 1px; white-space: nowrap; }
 .speaker-tag[data-speaker="parent"] { color: var(--color-primary); background: var(--color-primary-subtle); }
@@ -109,11 +112,21 @@
 :is(details[data-seen], [data-seen] > details) > summary > .unit-seen::after { content: " ✓"; content: " ✓" / "已看"; color: var(--color-success); font-weight: 700; }
 [data-seen-summary]:not([hidden]) { display: inline-block; }
 /* Whole-lesson playback. While it plays, the bar stays in view and the current sentence is marked. */
+/* Unified primary audio pills across whole-lesson playback and expanded sentence rows. */
+.handbook .lesson-sequence button,
+.handbook .nursery-audio button { min-width: 88px; min-height: 40px; padding: 0 16px; justify-content: center; gap: 6px; color: var(--color-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); font-size: 14px; font-weight: 600; }
+.handbook .lesson-sequence button:hover,
+.handbook .nursery-audio button:hover { border-color: var(--color-primary); }
+.handbook .lesson-sequence button[aria-pressed="true"],
+.handbook .nursery-audio button[aria-pressed="true"] { color: var(--color-text-inverse); background: var(--color-primary); border-color: var(--color-primary); }
+@media (max-width: 760px), (pointer: coarse) {
+  .handbook .lesson-sequence button,
+  .handbook .nursery-audio button { min-width: 96px; min-height: 44px; font-size: 15px; }
+}
 .lesson-sequence { margin: 12px 0; padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); }
 .lesson-sequence:has(button[aria-pressed="true"]) { position: sticky; top: 8px; z-index: 5; box-shadow: var(--shadow-md); }
 .lesson-sequence-title { margin-right: 4px; font-weight: 650; }
 .lesson-sequence [role="status"] { color: var(--color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; }
-.handbook .lesson-sequence button[aria-pressed="true"] { color: var(--color-primary); background: var(--color-primary-subtle); border-color: var(--color-primary); }
 [data-sequence-current] { background: var(--color-primary-subtle); box-shadow: inset 3px 0 0 var(--color-primary); }
 /* The lesson head: count and seen, and what the speaker tags mean, on one line when it fits. */
 .lesson-facts { display: flex; flex-wrap: wrap; align-items: center; column-gap: 14px; row-gap: 4px; margin: 0; font-size: 14px; }

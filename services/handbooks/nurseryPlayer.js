@@ -160,11 +160,11 @@ function mountNurseryPlayer() {
     group.className = 'nursery-audio';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
-    for (const [key, label] of [['normal', '正常 1.0×'], ['slow', '慢速 0.8×']]) {
+    for (const [key, label, ariaLabel] of [['normal', '▶ 正常', '正常 1.0×'], ['slow', '▶ 慢速', '慢速 0.8×']]) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;
-      button.setAttribute('aria-label', '朗读：' + label);
+      button.setAttribute('aria-label', '朗读：' + ariaLabel);
       button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => {
         const playingThis = current?.button === button;
