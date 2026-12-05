@@ -54,7 +54,7 @@ export function DateRail({
       <div className="date-groups" data-testid="react-folder-list">
         <div className="rail-heading"><p className="eyebrow">日期归档</p><h2>日期</h2><span>{foldersQuery.data && todayCardsQuery.data ? folders.length : '—'}</span></div>
         {(!hydrated || foldersQuery.isPending) && !foldersQuery.data ? (
-          <PageState variant="loading" title="正在读取日期" description="正在恢复卡片归档。" compact testId="factory-folders-loading" />
+          <PageState variant="loading" title="加载日期…" description="正在读取归档。" compact testId="factory-folders-loading" />
         ) : foldersQuery.isError && !foldersQuery.data ? (
           <PageState
             variant="error"

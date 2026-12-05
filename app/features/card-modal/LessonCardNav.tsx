@@ -1,6 +1,7 @@
-import { useEffect, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { ChevronLeft, ChevronRight, Play } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Bookmark, ChevronLeft, ChevronRight, Play } from 'lucide-react';
 import type { CardSelection } from '../factory/types';
 
 // Course (lesson) cards inside the card reader: the title split for narrow
@@ -68,5 +69,81 @@ export function LessonCardLead({ lead, onClick }: { lead: NonNullable<LessonSour
       </div>
       <p className="lesson-card-zh lesson-lead-zh">{lead.zh}</p>
     </div>
+  );
+}
+
+/** Toggle the server-side "还想练" mark without leaving the card reader, syncing cache and parent lesson page. */
+export function LessonMarkButton({
+  slug,
+  id,
+  mark,
+  onToast,
+}: {
+  slug: string;
+  id: string;
+  mark: NonNullable<LessonSource['mark']>;
+  onToast: (message: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [token, setToken] = useState(mark.token);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    setToken(mark.token);
+  }, [mark.url, mark.token]);
+
+  const marked = Boolean(token);
+
+  async function toggle() {
+    if (busy) return;
+    setBusy(true);
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15000);
+    try {
+      const headers: Record<string, string> = { 'X-Nursery-Action': 'practice-mark' };
+      if (token) headers['If-Match'] = `"${token}"`;
+      const response = await fetch(mark.url, {
+        method: token ? 'DELETE' : 'PUT',
+        headers,
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+      if (response.status === 412) {
+        onToast('标记已在另一台设备更改，正在同步最新状态。');
+        void queryClient.invalidateQueries({ queryKey: ['private-lesson-card', slug, id] });
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const result = await response.json() as { success?: boolean; mark?: { token?: string } | null };
+      if (!result?.success) throw new Error();
+      const nextToken = result.mark?.token || '';
+      setToken(nextToken);
+      queryClient.setQueryData<LessonSource | undefined>(['private-lesson-card', slug, id], (current) => (
+        current ? { ...current, mark: { url: mark.url, token: nextToken } } : current
+      ));
+      if (window.parent !== window) {
+        window.parent.postMessage({ type: 'handbook:mark-changed', id, token: nextToken }, window.location.origin);
+      }
+      onToast(nextToken ? '已加入「还想练」清单' : '已从「还想练」移除');
+    } catch {
+      onToast('没有收到保存确认，请刷新核对或重试。');
+    } finally {
+      window.clearTimeout(timer);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      className="lesson-mark-btn"
+      aria-pressed={marked}
+      aria-label={marked ? '已标记还想练，点击取消' : '标记为还想练'}
+      disabled={busy}
+      onClick={() => void toggle()}
+    >
+      <Bookmark aria-hidden="true" />
+      {busy ? '保存中…' : marked ? '已标还想练' : '还想练'}
+    </button>
   );
 }

@@ -132,5 +132,7 @@ export type CardSelection = {
     prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
     // The card's own sentence, shown first; normal/slow are keys into `audio`.
     lead?: { ja: string; reading: string; zh: string; normal: string; slow: string } | null;
+    // Server-side "还想练" mark state when the mark store is available.
+    mark?: { url: string; token: string } | null;
   };
 };

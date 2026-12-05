@@ -348,3 +348,58 @@ test('page player keeps progress on this device only and plays a lesson through 
   const sequence = source.slice(source.indexOf("bar.className = 'lesson-sequence'"));
   assert.equal((sequence.slice(0, sequence.indexOf("for (const card of")).match(/new Audio\(\)/g) || []).length, 1);
 });
+
+test('full card JSON exposes mark state for inline saving and fails closed when marks throw', async t => {
+  const Database = require('better-sqlite3');
+  const { createPracticeMarks } = require('../../services/handbooks/practiceMarks');
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-card-mark-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const pack = path.join(tmp, 'pack'), root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  await fixture(pack, 'sample', 'Demo', 1);
+  const file = path.join(pack, 'lesson.json');
+  const data = JSON.parse(await fs.readFile(file));
+  const id = data.units[0].id;
+  data.units[0].fullCard = { title: 'Demo', point: 'P', structure: 'A', scene: 'B', usage: 'C', mistakes: ['D'], examples: [{ id, zh: 'Translation' }] };
+  await fs.writeFile(file, JSON.stringify(data));
+  const { digest } = await inspect(pack);
+  await change('publish', root, 'sample', digest, pack);
+
+  const db = new Database(path.join(tmp, 'marks.db'));
+  t.after(() => db.close());
+  db.exec(await fs.readFile(path.join(__dirname, '../../database/migrations/018_nursery_practice_marks.sql'), 'utf8'));
+  const store = createPracticeMarks(db);
+  let failRead = false;
+  const marks = {
+    list: () => store.list(),
+    forLesson: slug => { if (failRead) throw new Error('disk'); return store.forLesson(slug); },
+    save: (...args) => store.save(...args),
+    remove: (...args) => store.remove(...args),
+  };
+  const app = express();
+  app.use(createNurseryHandbookRouter({ mode: 'owner' }, { env: { NURSERY_HANDBOOK_ENABLED: 'true', TEXTBOOK_SOURCE_ROOT: root }, marks }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening'); t.after(() => new Promise(r => server.close(r)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/handbook/nursery';
+  const cardUrl = base + '/lessons/sample/cards/' + id;
+
+  const initial = await (await fetch(cardUrl)).json();
+  assert.deepEqual(initial.mark, { url: '/handbook/nursery/saved/sample/' + id, token: '' });
+
+  const saved = await (await fetch(base + '/saved/sample/' + id, { method: 'PUT', headers: { 'X-Nursery-Action': 'practice-mark' } })).json();
+  const afterSave = await (await fetch(cardUrl)).json();
+  assert.equal(afterSave.mark.token, saved.mark.token);
+
+  await fetch(base + '/saved/sample/' + id, { method: 'DELETE', headers: { 'X-Nursery-Action': 'practice-mark', 'If-Match': '"' + saved.mark.token + '"' } });
+  const afterDelete = await (await fetch(cardUrl)).json();
+  assert.equal(afterDelete.mark.token, '');
+
+  failRead = true;
+  const degraded = await fetch(cardUrl);
+  assert.equal(degraded.status, 200);
+  assert.equal((await degraded.json()).mark, undefined);
+
+  const fullCardScript = require('../../services/handbooks/fullCard').script;
+  assert.match(fullCardScript, /handbook:mark-changed/);
+  assert.match(fullCardScript, /dataset\.markToken/);
+});

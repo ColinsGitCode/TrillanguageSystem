@@ -64,7 +64,15 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     try {
       const release = await readActive(source(), slug);
       const unit = release?.data.units.find(u => u.id === id);
-      return unit?.fullCard ? res.json(fullCard.project(release, unit, await placeOf(slug))) : res.sendStatus(404);
+      if (!unit?.fullCard) return res.sendStatus(404);
+      let mark = null;
+      if (marks) {
+        try {
+          const row = marks.forLesson(slug).find(m => m.id === id);
+          mark = { url: base + '/saved/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id), token: row?.token || '' };
+        } catch { /* Fail closed for marks, keep the card readable. */ }
+      }
+      return res.json(fullCard.project(release, unit, await placeOf(slug), mark));
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons', async (_req, res) => {

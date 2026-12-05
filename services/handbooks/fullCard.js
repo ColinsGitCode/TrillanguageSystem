@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const text = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])
   .replace(/[\r\n]+/g, ' ').replace(/([\\`*_[\]()~|#])/g, '\\$1');
 // `place` is the lesson's group and number in the catalog, or null when the catalog cannot be read.
-function project({ data, digest }, unit, place = null) {
+function project({ data, digest }, unit, place = null, mark = null) {
   const c = unit.fullCard;
   const cards = data.units.filter(u => u.fullCard);
   const index = cards.indexOf(unit);
@@ -27,7 +27,8 @@ function project({ data, digest }, unit, place = null) {
       '\n  - <span class="lesson-card-kana">' + text(u.reading) + '</span>\n  - <span class="lesson-card-zh">' + text(zh) + '</span>';
   });
   return { title: c.title, lessonTitle: data.title, slug: data.slug, lessonLabel: place?.label || null, speaker: unit.speaker || null,
-    position: index + 1, total: cards.length, prev: near(cards[index - 1]), next: near(cards[index + 1]), digest, audio, lead, markdown: [
+    position: index + 1, total: cards.length, prev: near(cards[index - 1]), next: near(cards[index + 1]), digest, audio, lead,
+    ...(mark ? { mark } : {}), markdown: [
     '# ' + text(c.title), '## 1. 要点（中文）',
     '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **怎么用**: ' + text(c.usage),
     ...(examples.length ? ['## 2. 更多例句', ...examples] : []), '## 3. 常见误用（中文）', ...c.mistakes.map(s => '- ' + text(s)),
@@ -54,7 +55,18 @@ function mountFullCard() {
     // The reader may page to other cards of this lesson; closing returns to the last one read.
     let lastId = null;
     function receive(e) {
-      if (e.origin !== window.location.origin || e.source !== frame.contentWindow || e.data?.type !== 'handbook:close-card') return;
+      if (e.origin !== window.location.origin || e.source !== frame.contentWindow) return;
+      if (e.data?.type === 'handbook:mark-changed' && typeof e.data.id === 'string') {
+        const btn = document.getElementById('card-' + e.data.id)?.querySelector('button[data-mark-url]');
+        if (btn) {
+          const tok = typeof e.data.token === 'string' ? e.data.token : '';
+          btn.dataset.markToken = tok;
+          btn.setAttribute('aria-pressed', String(Boolean(tok)));
+          btn.textContent = tok ? '已标记 · 取消' : '还想练';
+        }
+        return;
+      }
+      if (e.data?.type !== 'handbook:close-card') return;
       lastId = typeof e.data.id === 'string' ? e.data.id : null;
       overlay.close();
     }

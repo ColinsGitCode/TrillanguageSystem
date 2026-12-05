@@ -80,7 +80,7 @@ import {
   storeFlag,
   type ReadingsPreference,
 } from './card-view-preferences';
-import { LessonCardLead, LessonCardPager, splitLessonTitle } from './LessonCardNav';
+import { LessonCardLead, LessonCardPager, LessonMarkButton, splitLessonTitle } from './LessonCardNav';
 import {
   handleToolbarKeyDown,
   preserveSelectionOutsideActions,
@@ -952,6 +952,19 @@ export function CardModal({
             <button id={`${tabsId}-content`} data-card-tab="content" type="button" role="tab" aria-controls={`${tabsId}-content-panel`} tabIndex={tab === 'content' ? 0 : -1} aria-selected={tab === 'content'} className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>学习内容</button>
             <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>生成信息</button>
           </nav>}
+          {lesson && (
+            <div className="lesson-card-tools" role="group" aria-label="学习卡操作">
+              {lesson.mark && lesson.slug && (
+                <LessonMarkButton slug={lesson.slug} id={selection.baseName} mark={lesson.mark} onToast={showToast} />
+              )}
+              <button type="button" role="switch" aria-checked={showReadings} onClick={toggleReadings}>
+                <Languages aria-hidden="true" />显示注音<span className="lesson-tool-state" aria-hidden="true">{showReadings ? '开' : '关'}</span>
+              </button>
+              <button type="button" role="switch" aria-checked={hideLessonZh} onClick={toggleHideLessonZh}>
+                <EyeOff aria-hidden="true" />遮住中文<span className="lesson-tool-state" aria-hidden="true">{hideLessonZh ? '开' : '关'}</span>
+              </button>
+            </div>
+          )}
           <div className="card-head-actions">
             {!readOnly && selection.cardType === 'trilingual' && generationId && (
               <PracticeEntry generationId={generationId} />
@@ -1021,17 +1034,7 @@ export function CardModal({
                 onPointerOver={(event) => { if (event.pointerType === 'mouse') prefetchExampleAudio(event.target); }}
                 onFocusCapture={(event) => prefetchExampleAudio(event.target)}
               >
-                {lesson && (
-                  <div className="lesson-card-tools" role="group" aria-label="显示方式">
-                    <button type="button" role="switch" aria-checked={showReadings} onClick={toggleReadings}>
-                      <Languages aria-hidden="true" />显示注音<span className="lesson-tool-state" aria-hidden="true">{showReadings ? '开' : '关'}</span>
-                    </button>
-                    <button type="button" role="switch" aria-checked={hideLessonZh} onClick={toggleHideLessonZh}>
-                      <EyeOff aria-hidden="true" />遮住中文<span className="lesson-tool-state" aria-hidden="true">{hideLessonZh ? '开' : '关'}</span>
-                    </button>
-                    {hideLessonZh && <span className="lesson-card-tools-hint">中文已遮住，点一下就能看。</span>}
-                  </div>
-                )}
+                {lesson && hideLessonZh && <p className="lesson-card-tools-hint">中文已遮住，点一下就能看。</p>}
                 {lesson?.lead && <LessonCardLead lead={lesson.lead} onClick={handleContentClick} />}
                 {summary && (
                   <Suspense fallback={null}>
