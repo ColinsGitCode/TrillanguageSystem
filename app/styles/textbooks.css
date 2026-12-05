@@ -1257,10 +1257,12 @@
   .textbook-workflow-header { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
   .textbook-intake-tools { grid-template-columns: minmax(0, 1fr); }
   .textbook-workflow-layout { grid-template-columns: minmax(0, 1fr); }
+  .textbook-track-rail { position: static; max-height: 240px; }
   .textbook-published-browser { grid-template-columns: minmax(0, 1fr); }
   .textbook-workbench { grid-template-columns: minmax(0, 1fr); }
   .textbook-processing-layout { grid-template-columns: minmax(0, 1fr); }
   .textbook-workflow-layout .workflow-task-workbench { grid-template-columns: minmax(0, 1fr); min-height: 0; }
+  .textbook-published-list,
   .textbook-published-browser > section:first-child ol,
   .textbook-workflow-layout .workflow-task-rail ol { max-height: 240px; overflow: auto; }
 }
@@ -1268,6 +1270,7 @@
 @media (max-width: 760px) {
   .textbook-page, .textbook-reading-view, .textbook-study-detail { min-width: 0; max-width: 100%; }
   .textbook-study-detail .textbook-expression-content { grid-template-columns: minmax(0, 1fr); }
+  .textbook-study-detail .textbook-expression-content > section button { min-height: 44px; padding: 0 14px; }
   .textbook-selection-panel div { flex-wrap: wrap; }
   .textbook-selection-panel button { min-height: 44px; padding: 0 14px; }
   .textbook-reading-actions a,
