@@ -1,4 +1,4 @@
-import { Link, useBlocker, useNavigate } from 'react-router';
+import { useBlocker } from 'react-router';
 import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
@@ -8,20 +8,16 @@ import {
   useCallback,
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
 import {
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Eraser,
   Highlighter,
   EyeOff,
   Languages,
-  Play,
   X,
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +33,6 @@ import type {
 import type { CardSelection, CardType } from '../factory/types';
 import { ApiError } from '../../lib/api/client';
 import { DialogSurface } from '../../components/overlays';
-import { isolateDialogBackground } from '../../components/overlays/focus-management';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { markUiInteractionEnd } from '../../lib/performance';
 import { createAnchor, resolveAnchor } from './annotation-anchor.mjs';
@@ -67,9 +62,34 @@ import {
   rangeIntersectsPronunciationToken,
   selectPronunciationToken,
 } from './pronunciation-overlay';
-import type { PronunciationToken } from './pronunciation-overlay';
 import type { NoteDraft } from './SelectionNoteEditor';
-import type { CardLookupLanguage } from './selection-actions';
+import {
+  CARD_TYPE_LABEL,
+  COLOR_LABEL,
+  HIGHLIGHT_COLORS,
+  SELECTION_CARD_TYPES,
+  lookupErrorMessage,
+} from './card-modal-model';
+import {
+  DEFAULT_READINGS,
+  LEGACY_RUBY_PATTERN,
+  LESSON_HIDE_ZH_STORAGE_KEY,
+  READINGS_KEYS,
+  readStoredFlag,
+  readStoredShowReadings,
+  storeFlag,
+  type ReadingsPreference,
+} from './card-view-preferences';
+import { LessonCardLead, LessonCardPager, splitLessonTitle } from './LessonCardNav';
+import {
+  handleToolbarKeyDown,
+  preserveSelectionOutsideActions,
+  useToolbarViewportClamp,
+  type SelectionToolbarState,
+} from './selection-toolbar';
+import { useCardDialogKeyboard } from './useCardDialogKeyboard';
+import { useCardReaderCanary } from './useCardReaderCanary';
+import { useExampleAudioPrefetch } from './useExampleAudioPrefetch';
 import '../../styles/card-modal.css';
 
 const DeferredSelectionMoreActions = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionMoreActions })));
@@ -132,163 +152,6 @@ type Props = {
   restoreFocusTo?: HTMLElement | null;
 };
 
-const CARD_TYPE_LABEL: Record<CardType, string> = {
-  trilingual: '三语卡',
-  grammar_ja: '语法卡',
-  scenario_phrase: '场景卡',
-};
-const SELECTION_CARD_TYPES: CardType[] = ['trilingual', 'grammar_ja', 'scenario_phrase'];
-type LessonSource = NonNullable<CardSelection['lessonSource']>;
-
-/** "熱が出ました：发烧了" → ["熱が出ました", "发烧了"], so a phone can put the Chinese on its own line. */
-function splitLessonTitle(title: string): [string, string] {
-  const at = title.indexOf('：');
-  return at > 0 ? [title.slice(0, at), title.slice(at + 1)] : [title, ''];
-}
-
-const lessonCardHref = (slug: string, id: string) => '/lesson-card/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id);
-
-/**
- * Paging through one lesson's cards: a bar below the scrolling card, so it is always in reach,
- * and the arrow keys when focus is not in a control that uses them.
- */
-function LessonCardPager({ lesson }: { lesson: LessonSource }) {
-  const navigate = useNavigate();
-  const slug = lesson.slug || '';
-  const prevId = lesson.prev?.id;
-  const nextId = lesson.next?.id;
-  useEffect(() => {
-    if (!slug) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const to = event.key === 'ArrowLeft' ? prevId : event.key === 'ArrowRight' ? nextId : undefined;
-      if (!to) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="menu"], [role="slider"], [role="toolbar"], .card-selection-toolbar, .note-exit-confirm')) return;
-      if (window.getSelection()?.isCollapsed === false) return;
-      event.preventDefault();
-      navigate(lessonCardHref(slug, to), { replace: true });
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [navigate, slug, prevId, nextId]);
-  if (!slug || !lesson.position || !lesson.total) return null;
-  return (
-    <div className="lesson-card-pagerbar">
-      <nav className="lesson-card-pager" aria-label="本课学习卡">
-        {lesson.prev
-          ? <Link replace discover="none" to={lessonCardHref(slug, lesson.prev.id)} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
-          : <span className="is-edge">已是第一句</span>}
-        <span className="lesson-card-position">第 {lesson.position} / {lesson.total} 句</span>
-        {lesson.next
-          ? <Link replace discover="none" to={lessonCardHref(slug, lesson.next.id)} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
-          : <span className="is-edge">已是最后一句</span>}
-      </nav>
-    </div>
-  );
-}
-
-/** The card's own sentence, first: Japanese, kana, normal and slow playback, then the Chinese. */
-function LessonCardLead({ lead, onClick }: { lead: NonNullable<LessonSource['lead']>; onClick: (event: React.MouseEvent<HTMLDivElement>) => void }) {
-  return (
-    <div className="lesson-card-lead" role="group" aria-label="这一句" onClick={onClick}>
-      <p className="lesson-lead-ja" lang="ja">{lead.ja}</p>
-      <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>
-      <div className="lesson-lead-audio">
-        <button type="button" className="audio-btn" data-src={lead.normal} aria-label="这一句：正常朗读"><Play aria-hidden="true" />正常</button>
-        <button type="button" className="audio-btn" data-src={lead.slow} aria-label="这一句：慢速朗读"><Play aria-hidden="true" />慢速</button>
-      </div>
-      <p className="lesson-card-zh lesson-lead-zh">{lead.zh}</p>
-    </div>
-  );
-}
-const HIGHLIGHT_COLORS: Array<{
-  value: AnnotationColor;
-  label: string;
-}> = [
-  { value: 'red', label: '红色重点' },
-  { value: 'yellow', label: '黄色提示' },
-  { value: 'green', label: '绿色掌握' },
-  { value: 'blue', label: '蓝色补充' },
-];
-const COLOR_LABEL = Object.fromEntries(
-  HIGHLIGHT_COLORS.map((item) => [item.value, item.label])
-) as Record<AnnotationColor, string>;
-
-type SelectionToolbarState = {
-  top: number;
-  left: number;
-  anchorLeft: number;
-  anchorTop: number;
-  anchorBottom: number;
-  placeBelow: boolean;
-  phrase: string;
-  rawText: string;
-  annotationId: string | null;
-  language: CardLookupLanguage | null;
-  pronunciationToken: PronunciationToken | null;
-  contextText: string;
-};
-
-const READINGS_STORAGE_KEY = 'three-lans:card-show-readings';
-const LEGACY_READINGS_STORAGE_KEY = 'three-lans:card-show-readings:legacy';
-// Course cards keep their own view choices: kana start on (a course is for learning to read
-// the sentence), and the example translations can be covered for a self-test.
-const LESSON_READINGS_STORAGE_KEY = 'three-lans:lesson-card-show-readings';
-const LESSON_HIDE_ZH_STORAGE_KEY = 'three-lans:lesson-card-hide-zh';
-// Cards generated before 2026-08 carry inline <ruby> in their Markdown and were
-// always read with furigana above the kanji, so for them the layer starts on.
-// Newer cards have no inline readings and start off. Each kind keeps its own
-// choice, so turning one off does not change how the other opens.
-const LEGACY_RUBY_PATTERN = /<ruby[\s>]/iu;
-
-type ReadingsPreference = { current: boolean; legacy: boolean; lesson: boolean };
-const DEFAULT_READINGS: ReadingsPreference = { current: false, legacy: true, lesson: true };
-const READINGS_KEYS: Record<keyof ReadingsPreference, string> = {
-  current: READINGS_STORAGE_KEY, legacy: LEGACY_READINGS_STORAGE_KEY, lesson: LESSON_READINGS_STORAGE_KEY,
-};
-
-// A per-reader view preference, so it survives card changes and reloads. Any
-// storage failure (private window, blocked site data) simply means the default
-// applies; it must never keep the card from rendering.
-function readStoredFlag(key: string, fallback: boolean) {
-  try {
-    const value = window.localStorage.getItem(key);
-    return value === null ? fallback : value === '1';
-  } catch {
-    return fallback;
-  }
-}
-
-function readStoredShowReadings(): ReadingsPreference {
-  return {
-    current: readStoredFlag(READINGS_STORAGE_KEY, DEFAULT_READINGS.current),
-    legacy: readStoredFlag(LEGACY_READINGS_STORAGE_KEY, DEFAULT_READINGS.legacy),
-    lesson: readStoredFlag(LESSON_READINGS_STORAGE_KEY, DEFAULT_READINGS.lesson),
-  };
-}
-
-function storeFlag(key: string, next: boolean) {
-  try {
-    window.localStorage.setItem(key, next ? '1' : '0');
-  } catch {
-    // A reader who cannot persist the preference still gets it this session.
-  }
-}
-
-function lookupErrorMessage(error: unknown): string {
-  if (!(error instanceof ApiError)) return '知识点查询失败，请重试。';
-  const payload = error.payload as { code?: string } | null;
-  if (error.status === 404 || payload?.code === 'KG_FEATURE_DISABLED') {
-    return '知识点功能当前未启用。';
-  }
-  if (error.status === 400) {
-    return '选区内容与所选语言不匹配，请重新确认语言或知识类型。';
-  }
-  if (error.status === 409) return '这次查询与已有记录冲突，请重新发起。';
-  return '知识点查询失败，请重试。';
-}
-
 export function CardModal({
   selection,
   readOnly = false,
@@ -307,12 +170,6 @@ export function CardModal({
   // do not see a focus ring on the close button; keyboard and screen readers still start inside.
   const focusTitleOnOpen = Boolean(selection.lessonSource);
   const cardAudio = useExclusiveAudio();
-  // Example audio fetched while the pointer rests on its button, kept as Blob
-  // URLs for this card. A click then plays from memory instead of starting a
-  // download. Only finished fetches are used: playback must start inside the
-  // click, so it never waits on one still in flight.
-  const prefetchedAudioRef = useRef(new Map<string, string>());
-  const prefetchingAudioRef = useRef(new Set<string>());
   const selectedRangeRef = useRef<Range | null>(null);
   const selectedAnchorRef = useRef<CardAnnotationSelector | null>(null);
   const selectedTextRef = useRef('');
@@ -382,32 +239,7 @@ export function CardModal({
     storeFlag(READINGS_KEYS[readingsKind], next);
   };
   const [hideLessonZh, setHideLessonZh] = useState(() => typeof window !== 'undefined' && readStoredFlag(LESSON_HIDE_ZH_STORAGE_KEY, false));
-  const cardReaderShadowConfig = useQuery({
-    queryKey: ['card-reader-shadow', 'config'],
-    queryFn: factoryApi.cardReaderShadowConfig,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
-  useQuery({
-    queryKey: ['card-reader-shadow', generationId],
-    queryFn: () => factoryApi.cardReaderShadow(Number(generationId)),
-    enabled: Boolean(generationId) && cardReaderShadowConfig.data?.enabled === true,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
-  const canaryEligible = Boolean(
-    generationId
-    && selection.cardType === 'trilingual'
-    && cardReaderShadowConfig.data?.canaryEnabled
-    && cardReaderShadowConfig.data.canaryGenerationIds.includes(Number(generationId))
-  );
-  const cardReaderCanary = useQuery({
-    queryKey: ['card-reader-canary', generationId],
-    queryFn: () => factoryApi.cardReaderCanary(Number(generationId)),
-    enabled: canaryEligible,
-    staleTime: Number.POSITIVE_INFINITY,
-    retry: false,
-  });
+  const cardReaderCanary = useCardReaderCanary(generationId, selection.cardType);
   const displayTitle = extractMarkdownTitle(cardQuery.data?.markdown || '', selection.title);
   const lesson = selection.lessonSource;
   const [lessonTitleMain, lessonTitleSub] = splitLessonTitle(displayTitle);
@@ -516,72 +348,10 @@ export function CardModal({
     };
   }, [cardQuery.data?.markdown, cardQuery.data?.record?.id, readOnly, selection]);
 
-  useEffect(() => {
-    const previous = restoreFocusTo
-      || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    const previousOverflow = document.body.style.overflow;
-    if (!overlayScope.native) document.body.style.overflow = 'hidden';
-    (focusTitleOnOpen ? titleRef.current : closeRef.current)?.focus();
-    const restoreBackground = !overlayScope.native && backdropRef.current ? isolateDialogBackground(backdropRef.current) : () => {};
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
-      const target = event.target instanceof Element ? event.target : null;
-      // The nested confirmation owns both Tab and Escape, even with body portals.
-      if (overlayStateRef.current.confirmDelete || target?.closest('.note-exit-confirm')) return;
-      if (event.key === 'Escape') {
-        // Radix menus are portaled outside the dialog. Let their own Escape and
-        // focus-restoration contract run before considering the dialog close.
-        if (target?.closest('.csa-gen-menu, .note-exit-confirm')) return;
-        if (target?.closest('.manual-tag-dialog')) return;
-        if (target?.closest('.pronunciation-popover')) return;
-        if (overlayStateRef.current.knowledgeDraft) {
-          event.preventDefault();
-          setKnowledgeDraft(null);
-          lookupTriggerRef.current?.focus({ preventScroll: true });
-          return;
-        }
-        if (target?.closest('.csa-tts-language')) return;
-        if (overlayStateRef.current.noteDraft && !target?.closest('.card-selection-toolbar')) {
-          event.preventDefault();
-          onCloseRef.current();
-          return;
-        }
-        if (overlayStateRef.current.toolbar) {
-          event.preventDefault();
-          setToolbar(null);
-          contentRef.current?.focus({ preventScroll: true });
-          return;
-        }
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      if (event.key !== 'Tab' || overlayScope.native) return;
-      const dialog = closeRef.current?.closest('[role="dialog"]');
-      const focusable = Array.from(dialog?.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex="0"]'
-      ) || []).filter((node) => node.tabIndex >= 0 && node.offsetParent !== null);
-      if (!focusable.length) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || (focusTitleOnOpen && document.activeElement === titleRef.current))) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('keydown', onKeyDown);
-      if (!overlayScope.native) document.body.style.overflow = previousOverflow;
-      restoreBackground();
-      cardAudio.stop();
-      previous?.focus({ preventScroll: true });
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per open; only cardAudio.stop is stable
-  }, [cardAudio.stop, restoreFocusTo, overlayScope.native, focusTitleOnOpen]);
+  useCardDialogKeyboard({
+    restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
+    lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar, cardAudio,
+  });
 
   useEffect(() => {
     const guard = overlayScope.closeGuard;
@@ -616,120 +386,9 @@ export function CardModal({
     if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
   }, []);
 
-  const exampleAudioUrl = (source: string) => (
-    selection.lessonSource ? selection.lessonSource.audio[source] :
-      `/api/folders/${encodeURIComponent(selection.folder)}/files/${encodeURIComponent(source)}`
-  );
+  const { prefetchedAudioRef, exampleAudioUrl, prefetchExampleAudio } = useExampleAudioPrefetch(selection);
 
-  useEffect(() => {
-    const prefetched = prefetchedAudioRef.current;
-    const prefetching = prefetchingAudioRef.current;
-    return () => {
-      prefetched.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
-      prefetched.clear();
-      prefetching.clear();
-    };
-  }, [selection.folder, selection.baseName]);
-
-  const prefetchExampleAudio = (target: EventTarget | null) => {
-    const button = target instanceof Element ? target.closest<HTMLButtonElement>('.audio-btn') : null;
-    const source = button?.dataset.src;
-    if (!source) return;
-    const url = exampleAudioUrl(source);
-    if (!url) return;
-    if (prefetchedAudioRef.current.has(url) || prefetchingAudioRef.current.has(url)) return;
-    prefetchingAudioRef.current.add(url);
-    const prefetching = prefetchingAudioRef.current;
-    void fetch(url)
-      .then((response) => (response.ok ? response.blob() : null))
-      .then((blob) => {
-        // Dropped if the card changed while the fetch ran.
-        if (!blob || prefetchingAudioRef.current !== prefetching || !prefetching.has(url)) return;
-        prefetchedAudioRef.current.set(url, URL.createObjectURL(blob));
-      })
-      .catch(() => {})
-      .finally(() => prefetching.delete(url));
-  };
-
-  useLayoutEffect(() => {
-    if (!toolbar) return;
-    const clampToViewport = () => {
-      const node = toolbarRef.current;
-      if (!node) return;
-      const viewportPadding = 8;
-      const dimensions = node.getBoundingClientRect();
-      const range = selectedRangeRef.current;
-      let anchorRect = range?.commonAncestorContainer.isConnected ? range.getBoundingClientRect() : null;
-      if (toolbar.annotationId && contentRef.current) {
-        const fragments = Array.from(contentRef.current.querySelectorAll<HTMLElement>('[data-annotation-id]'))
-          .filter((element) => element.dataset.annotationId === toolbar.annotationId)
-          .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
-        if (fragments.length) {
-          const left = Math.min(...fragments.map((rect) => rect.left));
-          const top = Math.min(...fragments.map((rect) => rect.top));
-          anchorRect = new DOMRect(left, top,
-            Math.max(...fragments.map((rect) => rect.right)) - left,
-            Math.max(...fragments.map((rect) => rect.bottom)) - top);
-        }
-      }
-      const halfWidth = dimensions.width / 2;
-      const minimum = viewportPadding + halfWidth;
-      const maximum = window.innerWidth - viewportPadding - halfWidth;
-      setToolbar((current) => {
-        if (!current) return current;
-        const anchorLeft = anchorRect?.width ? anchorRect.left + anchorRect.width / 2 : current.anchorLeft;
-        const anchorTop = anchorRect?.width ? anchorRect.top : current.anchorTop;
-        const anchorBottom = anchorRect?.width ? anchorRect.bottom : current.anchorBottom;
-        const left = minimum > maximum
-          ? window.innerWidth / 2
-          : Math.min(maximum, Math.max(minimum, anchorLeft));
-        const aboveSpace = anchorTop - viewportPadding * 2;
-        const belowSpace = window.innerHeight - anchorBottom - viewportPadding * 2;
-        const placeBelow = aboveSpace < dimensions.height && belowSpace > aboveSpace;
-        const placementTop = placeBelow ? anchorBottom : anchorTop;
-        const minimumTop = placeBelow ? 0 : dimensions.height + (viewportPadding * 2);
-        const maximumTop = placeBelow
-          ? window.innerHeight - dimensions.height - (viewportPadding * 2)
-          : window.innerHeight - viewportPadding;
-        const top = minimumTop > maximumTop
-          ? window.innerHeight / 2
-          : Math.min(maximumTop, Math.max(minimumTop, placementTop));
-        return Math.abs(current.left - left) > 0.5 || Math.abs(current.top - top) > 0.5 || current.placeBelow !== placeBelow
-          || Math.abs(current.anchorLeft - anchorLeft) > 0.5 || Math.abs(current.anchorTop - anchorTop) > 0.5 || Math.abs(current.anchorBottom - anchorBottom) > 0.5
-          ? { ...current, left, top, placeBelow, anchorLeft, anchorTop, anchorBottom }
-          : current;
-      });
-    };
-    clampToViewport();
-    // ResizeObserver, visualViewport and window resize may fire in one frame.
-    // Measure once, keeping the first placement synchronous to avoid a flash.
-    let frame = 0;
-    const scheduleClamp = () => {
-      if (frame) return;
-      frame = window.requestAnimationFrame(() => { frame = 0; clampToViewport(); });
-    };
-    const resizeObserver = typeof ResizeObserver === 'function'
-      ? new ResizeObserver(scheduleClamp)
-      : null;
-    if (resizeObserver && toolbarRef.current) resizeObserver.observe(toolbarRef.current);
-    if (resizeObserver && contentRef.current) resizeObserver.observe(contentRef.current);
-    window.addEventListener('resize', scheduleClamp);
-    window.visualViewport?.addEventListener('resize', scheduleClamp);
-    return () => {
-      if (frame) window.cancelAnimationFrame(frame);
-      resizeObserver?.disconnect();
-      window.removeEventListener('resize', scheduleClamp);
-      window.visualViewport?.removeEventListener('resize', scheduleClamp);
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-measures only when the toolbar position fields change
-  }, [
-    toolbar?.annotationId,
-    toolbar?.anchorLeft,
-    toolbar?.left,
-    toolbar?.phrase,
-    toolbar?.placeBelow,
-    toolbar?.top,
-  ]);
+  useToolbarViewportClamp(toolbar, setToolbar, { toolbarRef, contentRef, selectedRangeRef });
 
   useEffect(() => {
     if (!toolbar || !focusToolbarAfterSelectionRef.current) return;
@@ -1153,10 +812,6 @@ export function CardModal({
     ));
   };
 
-  const preserveSelectionOutsideActions = (event: React.MouseEvent<HTMLDivElement>) => {
-    if (!(event.target instanceof HTMLElement) || !event.target.closest('button, input, select, textarea')) event.preventDefault();
-  };
-
   const restoreGenerateTriggerFocus = (event: Event) => {
     event.preventDefault();
     generateTriggerRef.current?.focus({ preventScroll: true });
@@ -1164,31 +819,6 @@ export function CardModal({
 
   useSelectionHighlight(selectedRangeRef, toolbar);
   useToolbarNavigation(toolbarRef, Boolean(toolbar), true);
-
-  const handleToolbarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || !(event.target instanceof Element)
-      || !event.currentTarget.contains(event.target)
-      || event.target.closest('.csa-reading-details, .csa-tts-language, [role="menu"]')) return;
-    if (event.currentTarget.hasAttribute('focusgroup')) return;
-    if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
-    if (event.target instanceof HTMLSelectElement && ['Home', 'End'].includes(event.key)) return;
-    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-    const buttons = Array.from(
-      event.currentTarget.querySelectorAll<HTMLElement>('button:not([disabled]), select:not([disabled])')
-    ).filter((button) => button.offsetParent !== null && !button.closest('[role="menu"], [role="dialog"] .csa-tts-language, .csa-reading-details'));
-    if (!buttons.length) return;
-    const currentIndex = buttons.indexOf(document.activeElement as HTMLElement);
-    const nextIndex = event.key === 'Home'
-      ? 0
-      : event.key === 'End'
-        ? buttons.length - 1
-        : event.key === 'ArrowLeft'
-          ? (currentIndex <= 0 ? buttons.length - 1 : currentIndex - 1)
-          : (currentIndex + 1) % buttons.length;
-    event.preventDefault();
-    buttons[nextIndex]?.focus();
-  };
 
   const handleContentContextMenuCapture = (event: React.MouseEvent<HTMLDivElement>) => {
     const claimContextMenu = () => { event.preventDefault(); event.stopPropagation(); };
