@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarCheck2,
   BookType,
@@ -26,9 +26,7 @@ import {
   type SandboxLimitDetail,
 } from '../lib/runtime/sandbox-events';
 import { workspaceRuntimeApi } from '../lib/runtime/workspace';
-import { ConfirmDialog } from './overlays';
 import {
-  ActivityDrawer,
   GlobalFeedback,
   readStoredActivities,
   RecoveryBanner,
@@ -38,11 +36,14 @@ import {
   ServiceDegradationBanner,
   ShellTools,
   storeActivities,
-  WorkspaceInfoDrawer,
   type ShellActivityCommand,
   type ShellFeedbackCommand,
 } from './shell';
 import { Link, useLocation } from 'react-router';
+
+const ActivityDrawer = lazy(() => import('./shell/ActivityDrawer').then((m) => ({ default: m.ActivityDrawer })));
+const WorkspaceInfoDrawer = lazy(() => import('./shell/WorkspaceInfoDrawer').then((m) => ({ default: m.WorkspaceInfoDrawer })));
+const ConfirmDialog = lazy(() => import('./overlays').then((m) => ({ default: m.ConfirmDialog })));
 
 export type ProductArea = 'factory' | 'today' | 'plan' | 'history' | 'textbooks' | 'knowledge' | 'dictionary';
 type ActivitySource = NonNullable<ShellActivityCommand['source']>;
@@ -125,7 +126,9 @@ export function ProductShell({ active, title, children, focusMode = false, title
   const [mobileNav, setMobileNav] = useState(false);
   const [sidebarCompact, setSidebarCompact] = useState(false);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [activityMounted, setActivityMounted] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [infoMounted, setInfoMounted] = useState(false);
   const [localActivities, setLocalActivities] = useState<ShellActivityCommand[]>([]);
   const [feedback, setFeedback] = useState<Array<ShellFeedbackCommand & { id: string }>>([]);
   const [shellEventsReady, setShellEventsReady] = useState(false);
@@ -454,12 +457,14 @@ export function ProductShell({ active, title, children, focusMode = false, title
           activityOpen={activityOpen}
           onToggleActivity={() => {
             setInfoOpen(false);
+            setActivityMounted(true);
             setActivityOpen((open) => !open);
           }}
           activityRef={activityButtonRef}
           infoOpen={infoOpen}
           onToggleInfo={() => {
             setActivityOpen(false);
+            setInfoMounted(true);
             setInfoOpen((open) => !open);
           }}
           infoRef={infoButtonRef}
@@ -497,52 +502,62 @@ export function ProductShell({ active, title, children, focusMode = false, title
         {recoveryBanner}
         {children}
       </main>
-      <ActivityDrawer
-        open={activityOpen}
-        items={activities}
-        onClose={() => setActivityOpen(false)}
-        triggerRef={activityButtonRef}
-        syncing={activityQuery.isPending}
-        degraded={activityDegraded}
-      />
-      <WorkspaceInfoDrawer
-        open={infoOpen}
-        onClose={() => setInfoOpen(false)}
-        triggerRef={infoButtonRef}
-        active={active}
-        pageTitle={title}
-        path={location.pathname}
-        runtime={runtimeQuery.data}
-        health={healthQuery.data}
-        healthError={healthQuery.isError}
-        healthRefreshing={healthQuery.isFetching}
-        onRetryHealth={() => void healthQuery.refetch()}
-      />
+      {(activityMounted || activityOpen) && (
+        <Suspense fallback={null}>
+          <ActivityDrawer
+            open={activityOpen}
+            items={activities}
+            onClose={() => setActivityOpen(false)}
+            triggerRef={activityButtonRef}
+            syncing={activityQuery.isPending}
+            degraded={activityDegraded}
+          />
+        </Suspense>
+      )}
+      {(infoMounted || infoOpen) && (
+        <Suspense fallback={null}>
+          <WorkspaceInfoDrawer
+            open={infoOpen}
+            onClose={() => setInfoOpen(false)}
+            triggerRef={infoButtonRef}
+            active={active}
+            pageTitle={title}
+            path={location.pathname}
+            runtime={runtimeQuery.data}
+            health={healthQuery.data}
+            healthError={healthQuery.isError}
+            healthRefreshing={healthQuery.isFetching}
+            onRetryHealth={() => void healthQuery.refetch()}
+          />
+        </Suspense>
+      )}
       {sandboxResetOpen && (
-        <ConfirmDialog
-          title="重置当前体验沙箱？"
-          description="当前沙箱中的卡片、学习记录和操作历史会被删除，并重新载入合成示例。个人工作区不受影响。"
-          confirmLabel="重置体验数据"
-          pendingLabel="正在重置…"
-          cancelLabel="保留当前数据"
-          tone="warning"
-          busy={sandboxResetBusy}
-          onCancel={() => setSandboxResetOpen(false)}
-          onConfirm={() => {
-            setSandboxResetBusy(true);
-            void workspaceRuntimeApi.resetSandbox()
-              .then((result) => window.location.assign(result.reload || '/'))
-              .catch(() => {
-                setSandboxResetBusy(false);
-                setSandboxResetOpen(false);
-                setFeedback((current) => [{
-                  id: `sandbox-reset-${Date.now()}`,
-                  tone: 'error' as const,
-                  message: '体验数据重置失败，请稍后重试。',
-                }, ...current].slice(0, 3));
-              });
-          }}
-        />
+        <Suspense fallback={null}>
+          <ConfirmDialog
+            title="重置当前体验沙箱？"
+            description="当前沙箱中的卡片、学习记录和操作历史会被删除，并重新载入合成示例。个人工作区不受影响。"
+            confirmLabel="重置体验数据"
+            pendingLabel="正在重置…"
+            cancelLabel="保留当前数据"
+            tone="warning"
+            busy={sandboxResetBusy}
+            onCancel={() => setSandboxResetOpen(false)}
+            onConfirm={() => {
+              setSandboxResetBusy(true);
+              void workspaceRuntimeApi.resetSandbox()
+                .then((result) => window.location.assign(result.reload || '/'))
+                .catch(() => {
+                  setSandboxResetBusy(false);
+                  setSandboxResetOpen(false);
+                  setFeedback((current) => [{
+                    id: `sandbox-reset-${Date.now()}`,
+                    tone: 'error' as const,
+                    message: '体验数据重置失败，请稍后重试。',
+                  }, ...current].slice(0, 3));
+                });
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

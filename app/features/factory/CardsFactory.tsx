@@ -11,7 +11,7 @@ import { ApiError } from '../../lib/api/client';
 import { DeferredCardModal } from '../card-modal/DeferredCardModal';
 import { factoryApi } from './factory-api';
 import { rememberSubmittedJob } from './queue-cache';
-import { QuickComposer, type ComposerSubmitResult } from './QuickComposer';
+import type { ComposerSubmitResult } from './QuickComposer';
 import { CardLibrary } from './CardLibrary';
 import { DateRail } from './DateRail';
 import {
@@ -25,6 +25,7 @@ import {
 } from './cards-factory-model';
 import type { CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from './types';
 
+const QuickComposer = lazy(() => import('./QuickComposer').then(module => ({ default: module.QuickComposer })));
 const QueuePanel = lazy(() => import('./QueuePanel').then(module => ({ default: module.QueuePanel })));
 const PracticeEntry = lazy(() => import('../practice/PracticeEntry').then(module => ({ default: module.PracticeEntry })));
 
@@ -512,6 +513,8 @@ export function CardsFactory() {
             data-testid="factory-composer-trigger"
             aria-controls="qc-panel"
             aria-expanded={composerOpen}
+            onMouseEnter={() => { void import('./QuickComposer'); }}
+            onFocus={() => { void import('./QuickComposer'); }}
             onClick={() => (composerOpen ? closeComposer() : setComposerOpen(true))}
           >
             <Plus aria-hidden="true" /> 新建学习卡
@@ -552,27 +555,29 @@ export function CardsFactory() {
             />
           </section>
           {composerOpen && (
-            <QuickComposer
-              cardType={cardType}
-              onCardTypeChange={changeCardType}
-              onClose={closeComposer}
-              healthUnhealthy={healthUnhealthy}
-              onRecheckHealth={() => void healthQuery.refetch()}
-              modelName={modelName}
-              submitting={submitting}
-              onSubmit={submitLines}
-              onCreateVersion={createVersion}
-              onOpenDuplicate={openDuplicateCard}
-              onAddToToday={(card) => addToTodayMutation.mutate(card)}
-              addingToToday={addToTodayMutation.isPending}
-              notice={notice}
-              onDismissNotice={() => setNotice('')}
-              sessionJobs={sessionJobs}
-              allJobs={jobs}
-              onOpenJob={openGeneratedResult}
-              onRetryJob={(job) => void retryJob(job)}
-              shortcutLabel={shortcutLabel}
-            />
+            <Suspense fallback={<aside id="qc-panel" className="surface qc-panel" role="status">正在打开新建面板…</aside>}>
+              <QuickComposer
+                cardType={cardType}
+                onCardTypeChange={changeCardType}
+                onClose={closeComposer}
+                healthUnhealthy={healthUnhealthy}
+                onRecheckHealth={() => void healthQuery.refetch()}
+                modelName={modelName}
+                submitting={submitting}
+                onSubmit={submitLines}
+                onCreateVersion={createVersion}
+                onOpenDuplicate={openDuplicateCard}
+                onAddToToday={(card) => addToTodayMutation.mutate(card)}
+                addingToToday={addToTodayMutation.isPending}
+                notice={notice}
+                onDismissNotice={() => setNotice('')}
+                sessionJobs={sessionJobs}
+                allJobs={jobs}
+                onOpenJob={openGeneratedResult}
+                onRetryJob={(job) => void retryJob(job)}
+                shortcutLabel={shortcutLabel}
+              />
+            </Suspense>
           )}
         </div>
 
