@@ -7,18 +7,19 @@
 
 ## 1. 备份范围与体积基线
 
-### 纳入每日备份的核心数据
+### 两层备份架构（默认）
 
-1. **SQLite 主数据库一致性快照**（`db/trilingual_records.db`）：
-   - 通过容器内 `better-sqlite3` 的 SQLite Online Backup API 零停机导出（绝不直接拷贝运行中的 `.db`/WAL 文件）。
-   - 导出后校验 `PRAGMA integrity_check == ok`，并记录 `schema_migrations` 版本与核心表行数到 `manifest.json`。
-2. **卡片文本产物**（`records/`）：
-   - 仅收集 `/data/trilingual_records` 下的活跃卡片文本产物（`.md`、`.html`、`.json` 等），自动排除历史备份目录（`backups/`、`kg-r0/`、`kg-r1/`、`kg-r2/`）与体积庞大的旧 `.db`/`.sqlite`/`.bak` 副本。
-   - 卡片音频（`.mp3`/`.wav`，可通过本地 Kokoro/VOICEVOX 再生）默认不纳入每日全量包（`include_card_audio: false`）；如需包含，可在 `drive-policy.json` 中显式改为 `true`。不含教材时单日加密归档约 35–45 MB；2026-12-01 起教材正式朗读（约 7,000 段）与教材素材入包，单日约 0.96 GB（2026-12-03 实测）。
-3. **教材课程核心资产**（默认开启，`include_textbooks: true`）：
-   - `textbook_work/`（`/data/textbooks`，教材正式 EN/JA 单句 TTS）；
-   - `textbook_sources/`（宿主机 `/Users/colin/ThreeLANS/textbook_sources`，教材截图、官方音频、Manifest、dry-run summary）。
-4. **结构化清单**（`manifest.json`）：逐文件字节数、SHA-256 与 SQLite 表计数。
+1. **每日核心全量包（`threelans-core-<run_id>.tlans`，约 45–60 MB/天，保留 ≥ 3 代 / 30 天）**：
+   - **SQLite 主数据库一致性快照**（`db/trilingual_records.db`）：通过容器内 `better-sqlite3` 的 Online Backup API 零停机导出并切为独立 `DELETE` 日志模式，校验 `PRAGMA integrity_check == ok`，记录 `schema_migrations` 版本与核心表行数到 `manifest.json`。
+   - **卡片文本产物**（`records/`）：活跃卡片 `.md`、`.html`、`.json`，自动排除历史备份目录（`backups/`、`kg-r0/r1/r2/`）、旧 `.db`/`.sqlite`/`.bak` 副本，以及可再生的卡片音频（`include_card_audio: false`）。
+   - **教材与手册文本元数据**（`textbook_sources/` 下的 `.json`、`.md`、`.html` 等轻量文件）。
+   - **结构化清单**（`manifest.json`）：逐文件字节数、SHA-256 与 SQLite 表计数。
+2. **变更触发教材媒体包（`threelans-media-<run_id>.tlans`，默认 `backup_textbook_media_on_change: true`，保留 ≥ 2 代 / 30 天）**：
+   - 覆盖 `/Users/colin/ThreeLANS/textbook_sources` 下的全部不可再生原始文件（官方音频、截图、保育园手册音频与清单）。
+   - 每次运行先计算内容树指纹 `source_tree_sha256`，与云端最新已验签媒体回执一致时**直接跳过（零上传）**；仅当实际新增或修改教材/手册素材时才打包加密上传，上传验签完成后立即清理本地临时媒体密文。
+   - `/data/textbooks`（教材单句 Kokoro/VOICEVOX TTS）属于可再生资产，默认不入每日包（`include_textbook_work_audio: false`）；如需包含可在 `drive-policy.json` 中显式开启。
+
+恢复时可通过 `--kind core`（默认）与 `--kind media` 分别拉取并离线校验两类归档。
 
 ### 明确排除（不备份）
 

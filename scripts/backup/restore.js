@@ -34,8 +34,12 @@ const {
   ARCHIVE_NAME_RE,
   BACKUP_SCHEMA,
   MANIFEST_SCHEMA,
+  MEDIA_ARCHIVE_NAME_RE,
+  MEDIA_BACKUP_SCHEMA,
+  MEDIA_MANIFEST_SCHEMA,
   archiveNameForRunId,
   inspectSqliteFile,
+  mediaArchiveNameForRunId,
 } = require('./snapshot');
 
 const PLAN_SCHEMA = 'threelans.core-backup.drive-download.v1';
@@ -47,7 +51,15 @@ function selectLatestArchive(files, {
   expectedRecipient = null,
   runId = null,
   fileId = null,
+  kind = 'core',
 }) {
+  if (kind !== 'core' && kind !== 'media') {
+    throw new Error('invalid_backup_kind');
+  }
+  const nameRe = kind === 'media' ? MEDIA_ARCHIVE_NAME_RE : ARCHIVE_NAME_RE;
+  const expectedSchema = kind === 'media' ? MEDIA_BACKUP_SCHEMA : BACKUP_SCHEMA;
+  const nameForRunId = kind === 'media' ? mediaArchiveNameForRunId : archiveNameForRunId;
+
   const candidates = [];
   for (const item of files) {
     const name = item && item.name;
@@ -58,14 +70,14 @@ function selectLatestArchive(files, {
       || !Array.isArray(item.parents)
       || !item.parents.includes(folderId)
       || typeof name !== 'string'
-      || !ARCHIVE_NAME_RE.test(name)
+      || !nameRe.test(name)
     ) {
       continue;
     }
     if (fileId && item.id !== fileId) continue;
-    if (runId && name !== archiveNameForRunId(runId)) continue;
+    if (runId && name !== nameForRunId(runId)) continue;
     if (expectedRecipient && props.recipient_sha256 !== expectedRecipient) continue;
-    if (props.schema && props.schema !== BACKUP_SCHEMA) continue;
+    if (props.schema && props.schema !== expectedSchema) continue;
     const created = parseDriveTimestamp(props.created_at || item.createdTime);
     candidates.push({ created, item });
   }
@@ -82,11 +94,15 @@ async function downloadFromDrive({
   expectedRecipient = null,
   runId = null,
   fileId = null,
-  maxAgeHours = DEFAULT_MAX_AGE_HOURS,
+  kind = 'core',
+  maxAgeHours = undefined,
   outputRoot = DEFAULT_WORK_ROOT,
   client = null,
   now = null,
 }) {
+  const effectiveMaxAgeHours = maxAgeHours === undefined
+    ? (kind === 'media' ? null : DEFAULT_MAX_AGE_HOURS)
+    : maxAgeHours;
   const fid = validateFileId(folderId);
   if (expectedRecipient !== null && !SHA256_HEX_RE.test(expectedRecipient)) {
     throw new Error('invalid_recipient_sha256');
@@ -106,6 +122,7 @@ async function downloadFromDrive({
     expectedRecipient,
     runId,
     fileId,
+    kind,
   });
   const meta = await drive.getFileMetadata(chosen.id);
   if (meta.trashed !== false || meta.shared !== false) {
@@ -118,7 +135,7 @@ async function downloadFromDrive({
   const created = parseDriveTimestamp(props.created_at || meta.createdTime);
   const current = now || new Date();
   const ageHours = Math.max(0, (current.getTime() - created.getTime()) / 3_600_000);
-  if (maxAgeHours !== null && ageHours > maxAgeHours) {
+  if (effectiveMaxAgeHours !== null && ageHours > effectiveMaxAgeHours) {
     throw new Error('drive_archive_stale_use_allow_stale_for_older_recovery');
   }
 
@@ -151,9 +168,11 @@ async function downloadFromDrive({
     throw new Error('drive_download_recipient_mismatch');
   }
 
-  const derivedRunId = props.run_id || meta.name.slice('threelans-core-'.length, -'.tlans'.length);
+  const namePrefix = kind === 'media' ? 'threelans-media-' : 'threelans-core-';
+  const derivedRunId = props.run_id || meta.name.slice(namePrefix.length, -'.tlans'.length);
   const plan = {
     schema: PLAN_SCHEMA,
+    kind,
     status: 'READY_FOR_OFFLINE_VERIFY',
     attempt_id: attemptId,
     downloaded_at: current.toISOString(),
@@ -300,7 +319,9 @@ function verifyArchiveOffline(archivePath, privateKey, {
       throw new Error('manifest_missing_in_archive');
     }
     const manifest = JSON.parse(fs.readFileSync(path.join(extractDir, 'manifest.json'), 'utf8'));
-    if (!manifest || manifest.schema !== MANIFEST_SCHEMA || !manifest.files || typeof manifest.files !== 'object') {
+    const isCoreManifest = manifest && manifest.schema === MANIFEST_SCHEMA;
+    const isMediaManifest = manifest && manifest.schema === MEDIA_MANIFEST_SCHEMA;
+    if ((!isCoreManifest && !isMediaManifest) || !manifest.files || typeof manifest.files !== 'object') {
       throw new Error('invalid_recovery_manifest');
     }
 
@@ -329,23 +350,39 @@ function verifyArchiveOffline(archivePath, privateKey, {
       }
     }
 
-    const dbPath = path.join(extractDir, 'db', 'trilingual_records.db');
-    if (!fs.existsSync(dbPath)) {
-      throw new Error('sqlite_db_missing_in_archive');
-    }
-    const restoredSqlite = inspectSqliteFile(dbPath);
-    const expectedSqlite = manifest.sqlite || {};
-    if (
-      expectedSqlite.integrity !== 'ok'
-      || restoredSqlite.integrity !== 'ok'
-      || restoredSqlite.schema_version !== expectedSqlite.schema_version
-      || stableStringify(restoredSqlite.table_counts) !== stableStringify(expectedSqlite.table_counts)
-    ) {
-      throw new Error('offline_sqlite_verification_mismatch');
+    let restoredSqlite = null;
+    let verifiedSourceTreeSha256 = null;
+    if (isCoreManifest) {
+      const dbPath = path.join(extractDir, 'db', 'trilingual_records.db');
+      if (!fs.existsSync(dbPath)) {
+        throw new Error('sqlite_db_missing_in_archive');
+      }
+      restoredSqlite = inspectSqliteFile(dbPath);
+      const expectedSqlite = manifest.sqlite || {};
+      if (
+        expectedSqlite.integrity !== 'ok'
+        || restoredSqlite.integrity !== 'ok'
+        || restoredSqlite.schema_version !== expectedSqlite.schema_version
+        || stableStringify(restoredSqlite.table_counts) !== stableStringify(expectedSqlite.table_counts)
+      ) {
+        throw new Error('offline_sqlite_verification_mismatch');
+      }
+    } else {
+      const hash = crypto.createHash('sha256');
+      for (const rel of manifestKeys) {
+        const prefix = 'textbook_sources/';
+        const trimmedRel = rel.startsWith(prefix) ? rel.slice(prefix.length) : rel;
+        hash.update(`${trimmedRel}\0${extracted[rel].size}\0${extracted[rel].sha256}\n`);
+      }
+      verifiedSourceTreeSha256 = hash.digest('hex');
+      if (verifiedSourceTreeSha256 !== manifest.source_tree_sha256) {
+        throw new Error('offline_media_tree_fingerprint_mismatch');
+      }
     }
 
     return {
       status: 'DRIVE_OFFLINE_RESTORE_VERIFIED',
+      kind: isMediaManifest ? 'media' : 'core',
       checked_at: new Date().toISOString(),
       run_id: manifest.run_id,
       run_origin: manifest.run_origin || 'unknown',
@@ -356,6 +393,7 @@ function verifyArchiveOffline(archivePath, privateKey, {
       manifest_verified: true,
       file_count: manifestKeys.length,
       sqlite: restoredSqlite,
+      source_tree_sha256: verifiedSourceTreeSha256,
       network_accessed: false,
       private_key_uploaded: false,
       plaintext_retained: Boolean(extractTo),
@@ -420,9 +458,10 @@ async function main() {
       expectedRecipient: flags['recipient-sha256'] ? String(flags['recipient-sha256']) : null,
       runId: flags['run-id'] ? String(flags['run-id']) : null,
       fileId: flags['file-id'] ? String(flags['file-id']) : null,
+      kind: flags.kind ? String(flags.kind) : 'core',
       maxAgeHours: flags['allow-stale']
         ? null
-        : (flags['max-age-hours'] ? Number(flags['max-age-hours']) : DEFAULT_MAX_AGE_HOURS),
+        : (flags['max-age-hours'] ? Number(flags['max-age-hours']) : undefined),
       outputRoot: path.resolve(flags['output-root'] || DEFAULT_WORK_ROOT),
     });
     console.log(JSON.stringify(result, null, 2));

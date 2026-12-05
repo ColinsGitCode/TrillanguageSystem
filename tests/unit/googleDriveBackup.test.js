@@ -199,6 +199,7 @@ function seedSampleWorkspace(baseDir) {
   fs.writeFileSync(path.join(recordsDir, 'old-copy.sqlite'), Buffer.alloc(64, 0x43));
   fs.writeFileSync(path.join(textbookWorkDir, 'course-1', 'expr-1.mp3'), Buffer.from('tts-audio'));
   fs.writeFileSync(path.join(textbookSourcesDir, 'course-1', 'manifest.json'), '{"track":1}\n');
+  fs.writeFileSync(path.join(textbookSourcesDir, 'course-1', 'official.wav'), Buffer.alloc(256, 0x44));
 
   return { dbPath, recordsDir, textbookWorkDir, textbookSourcesDir };
 }
@@ -407,7 +408,10 @@ test('full end-to-end backup, chunked upload, reverse verification, trash-only r
 
     assert.equal(runRes.status, 'OK');
     assert.equal(runRes.uploaded, 1);
-    assert.equal(runRes.trashed_expired, 1); // 4 total managed, keep >= 3 => oldest 1 trashed
+    assert.equal(runRes.media_status, 'UPLOADED');
+    assert.equal(runRes.media_uploaded, 1);
+    assert.ok(runRes.latest_media_drive_file_id);
+    assert.equal(runRes.trashed_expired, 1); // 4 total managed core, keep >= 3 => oldest 1 trashed
     assert.equal(runRes.off_host_decryption_verified, false);
     assert.equal(runRes.private_key_accessed, false);
     assert.equal(fake.files.get('old_file_0001').trashed, true);
@@ -415,6 +419,11 @@ test('full end-to-end backup, chunked upload, reverse verification, trash-only r
     assert.equal(fake.files.get('old_file_0003').trashed, false);
     assert.equal(fake.files.get('user_note_0001').trashed, false);
     assert.equal(fake.calls.some((c) => c.method === 'DELETE'), false);
+    // Local outbox must not retain bulky media archives after verified Drive upload
+    assert.equal(
+      fs.readdirSync(path.join(backupRoot, 'outbox')).some((name) => name.includes('media')),
+      false
+    );
 
     // Step 1: Online download & ciphertext verification (no private key)
     const dlRes = await restore.downloadFromDrive({
@@ -441,6 +450,7 @@ test('full end-to-end backup, chunked upload, reverse verification, trash-only r
     });
 
     assert.equal(verifyRes.status, 'DRIVE_OFFLINE_RESTORE_VERIFIED');
+    assert.equal(verifyRes.kind, 'core');
     assert.equal(verifyRes.manifest_verified, true);
     assert.equal(verifyRes.network_accessed, false);
     assert.equal(verifyRes.plaintext_retained, false);
@@ -449,11 +459,60 @@ test('full end-to-end backup, chunked upload, reverse verification, trash-only r
     assert.equal(verifyRes.sqlite.table_counts.generations, 2);
     assert.equal(verifyRes.sqlite.table_counts.card_annotations, 1);
     assert.equal(verifyRes.sqlite.table_counts.sentence_practice_attempts, 1);
-    // Excluded stale DBs & .wav audio; included db + 2 md (incl. Japanese dakuten) + html + textbook_work + textbook_sources = 6 files
-    assert.equal(verifyRes.file_count, 6);
+    // Core archive excludes stale DBs, card .wav, regenerable textbook_work TTS, and heavy textbook_sources media:
+    // included db + 2 md (incl. Japanese dakuten) + html + textbook_sources/manifest.json = 5 files
+    assert.equal(verifyRes.file_count, 5);
+
+    // Next day with unchanged textbook_sources: skips media upload completely
+    const runDay2 = await upload.runBackupAndUpload({
+      origin: 'scheduled',
+      rootDir: backupRoot,
+      client,
+      now: new Date('2026-11-24T04:15:00.000Z'),
+      uploadChunkBytes: 256 * 1024,
+    });
+    assert.equal(runDay2.status, 'OK');
+    assert.equal(runDay2.uploaded, 1);
+    assert.equal(runDay2.media_status, 'UNCHANGED_SKIPPED');
+    assert.equal(runDay2.media_uploaded, 0);
+    assert.equal(runDay2.latest_media_drive_file_id, runRes.latest_media_drive_file_id);
+
+    // Day 3 after adding a new textbook screenshot: detects fingerprint change and uploads new media archive
+    fs.writeFileSync(path.join(sample.textbookSourcesDir, 'course-1', 'page-1.jpg'), Buffer.alloc(128, 0x55));
+    const runDay3 = await upload.runBackupAndUpload({
+      origin: 'scheduled',
+      rootDir: backupRoot,
+      client,
+      now: new Date('2026-11-25T04:15:00.000Z'),
+      uploadChunkBytes: 256 * 1024,
+    });
+    assert.equal(runDay3.status, 'OK');
+    assert.equal(runDay3.media_status, 'UPLOADED');
+    assert.equal(runDay3.media_uploaded, 1);
+    assert.notEqual(runDay3.latest_media_drive_file_id, runRes.latest_media_drive_file_id);
+
+    // Download & offline-verify the standalone media archive
+    const mediaDl = await restore.downloadFromDrive({
+      tokenFile: tokenPath,
+      folderId: fake.folderId,
+      expectedRecipient: pair.recipientSha256,
+      kind: 'media',
+      outputRoot: path.join(workDir, 'downloads-media'),
+      client,
+      now: new Date('2026-12-01T05:00:00.000Z'),
+    });
+    assert.equal(mediaDl.kind, 'media');
+    const mediaVerify = restore.verifyArchiveOffline(mediaDl.archive_path, privateKey, {
+      planPath: mediaDl.plan_path,
+      expectedSha256: mediaDl.archive_sha256,
+    });
+    assert.equal(mediaVerify.status, 'DRIVE_OFFLINE_RESTORE_VERIFIED');
+    assert.equal(mediaVerify.kind, 'media');
+    assert.equal(mediaVerify.file_count, 3);
+    assert.equal(mediaVerify.source_tree_sha256, runDay3.latest_media_source_tree_sha256);
 
     // Conflict fail-closed: if remote file with same name has altered checksum, upload-only must FAIL
-    const remoteUploaded = fake.files.get(runRes.latest_drive_file_id);
+    const remoteUploaded = fake.files.get(runDay3.latest_drive_file_id);
     remoteUploaded.sha256Checksum = 'f'.repeat(64);
     await assert.rejects(
       () => upload.runBackupAndUpload({
@@ -461,7 +520,7 @@ test('full end-to-end backup, chunked upload, reverse verification, trash-only r
         rootDir: backupRoot,
         createSnapshot: false,
         client,
-        now,
+        now: new Date('2026-11-25T04:15:00.000Z'),
       }),
       /drive_remote_sha256_mismatch/
     );

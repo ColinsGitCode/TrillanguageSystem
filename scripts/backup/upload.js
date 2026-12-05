@@ -34,14 +34,20 @@ const {
 const {
   ARCHIVE_NAME_RE,
   BACKUP_SCHEMA,
+  MEDIA_ARCHIVE_NAME_RE,
+  MEDIA_BACKUP_SCHEMA,
   archiveNameForRunId,
+  createEncryptedMediaSnapshot,
   createEncryptedSnapshot,
+  fingerprintDirectoryTree,
+  mediaArchiveNameForRunId,
 } = require('./snapshot');
 
 const TARGET_NAME = 'google_drive';
 const DEFAULT_LOCAL_OUTBOX_KEEP = 2;
-// One hour: launchd runs the job at background priority, where packing the
-// 1 GB textbook payload alone takes four to five minutes (2026-12-03).
+const DEFAULT_MEDIA_MIN_KEEP = 2;
+// One hour: launchd runs the job at background priority, where packing a
+// large media archive on first change can take several minutes.
 const DEFAULT_DEADLINE_SECONDS = 3600;
 
 function loadDrivePolicy(rootDir = DEFAULT_REMOTE_BACKUP_ROOT) {
@@ -78,9 +84,13 @@ function loadDrivePolicy(rootDir = DEFAULT_REMOTE_BACKUP_ROOT) {
     ...policy,
     retention_days: retentionDays,
     min_keep: minKeep,
+    media_min_keep: Math.max(DEFAULT_MEDIA_MIN_KEEP, Number(policy.media_min_keep ?? DEFAULT_MEDIA_MIN_KEEP)),
     trash_expired: policy.trash_expired !== false,
     include_card_audio: policy.include_card_audio === true,
     include_textbooks: policy.include_textbooks !== false,
+    include_textbook_work_audio: policy.include_textbook_work_audio === true,
+    include_textbook_source_media: policy.include_textbook_source_media === true,
+    backup_textbook_media_on_change: policy.backup_textbook_media_on_change !== false,
     local_outbox_keep: Math.max(1, Number(policy.local_outbox_keep ?? DEFAULT_LOCAL_OUTBOX_KEEP)),
     source_mode: policy.source_mode || 'docker-compose',
     compose_command: policy.compose_command || '/Users/colin/ThreeLANS/bin/compose',
@@ -134,7 +144,12 @@ function loadOutboxEntries(outboxDir, expectedRecipient) {
   return entries;
 }
 
-function verifyRemoteMetadata(meta, { folderId, entry, expectedRecipient }) {
+function verifyRemoteMetadata(meta, {
+  folderId,
+  entry,
+  expectedRecipient,
+  expectedSchema = BACKUP_SCHEMA,
+}) {
   validateFileId(meta && meta.id);
   if (meta.name !== entry.name) {
     throw new Error('drive_remote_name_mismatch');
@@ -161,13 +176,161 @@ function verifyRemoteMetadata(meta, { folderId, entry, expectedRecipient }) {
   }
   const props = meta.appProperties || {};
   if (
-    props.schema !== BACKUP_SCHEMA
+    props.schema !== expectedSchema
     || props.run_id !== entry.run_id
     || props.recipient_sha256 !== expectedRecipient
     || props.local_sha256 !== entry.sha256
   ) {
     throw new Error('drive_remote_app_properties_mismatch');
   }
+  if (
+    expectedSchema === MEDIA_BACKUP_SCHEMA
+    && entry.source_tree_sha256
+    && props.source_tree_sha256 !== entry.source_tree_sha256
+  ) {
+    throw new Error('drive_remote_media_fingerprint_mismatch');
+  }
+}
+
+function buildMediaReceiptPayload({ entry, remoteMeta, folderId, receivedAt }) {
+  return {
+    schema: MEDIA_BACKUP_SCHEMA,
+    status: 'OK',
+    target: TARGET_NAME,
+    run_id: entry.run_id,
+    archive_name: entry.name,
+    source_tree_sha256: entry.source_tree_sha256,
+    file_count: entry.file_count,
+    sha256: entry.sha256,
+    size: entry.size,
+    recipient_sha256: entry.recipient_sha256,
+    run_origin: entry.run_origin || 'unknown',
+    backup_created_at: parseDriveTimestamp(entry.created_at).toISOString(),
+    received_at: receivedAt.toISOString(),
+    ciphertext_verified: true,
+    off_host_decryption_verified: false,
+    drive_file_id: remoteMeta.id,
+    drive_folder_id: folderId,
+    drive_sha256: String(remoteMeta.sha256Checksum).toLowerCase(),
+    drive_private_verified: remoteMeta.shared === false,
+  };
+}
+
+function loadOutboxMediaEntries(outboxDir, expectedRecipient) {
+  if (!fs.existsSync(outboxDir)) return [];
+  const entries = [];
+  const names = fs.readdirSync(outboxDir).sort();
+  for (const filename of names) {
+    if (!filename.endsWith('.media.json')) continue;
+    const stem = filename.slice(0, -'.media.json'.length);
+    if (!RUN_ID_RE.test(stem)) continue;
+
+    const metaPath = path.join(outboxDir, filename);
+    const entry = readPrivateJson(metaPath);
+    if (
+      entry.schema !== MEDIA_BACKUP_SCHEMA
+      || entry.run_id !== stem
+      || entry.name !== mediaArchiveNameForRunId(stem)
+      || !MEDIA_ARCHIVE_NAME_RE.test(entry.name)
+      || entry.recipient_sha256 !== expectedRecipient
+      || typeof entry.source_tree_sha256 !== 'string'
+      || !SHA256_HEX_RE.test(entry.source_tree_sha256)
+      || typeof entry.sha256 !== 'string'
+      || !SHA256_HEX_RE.test(entry.sha256)
+      || !Number.isInteger(entry.size)
+      || entry.size <= 0
+    ) {
+      throw new Error('invalid_media_outbox_entry');
+    }
+    parseDriveTimestamp(entry.created_at);
+    const archivePath = path.join(outboxDir, entry.name);
+    assertPrivateFile(archivePath);
+    const actual = sha256FileSync(archivePath);
+    if (actual.size !== entry.size || actual.sha256 !== entry.sha256) {
+      throw new Error('media_outbox_ciphertext_integrity_mismatch');
+    }
+    const parsed = parseEnvelopeFile(archivePath);
+    if (parsed.header.recipient_sha256 !== expectedRecipient) {
+      throw new Error('media_outbox_envelope_recipient_mismatch');
+    }
+    entries.push({ entry, archivePath, metaPath });
+  }
+  entries.sort(
+    (a, b) => parseDriveTimestamp(a.entry.created_at).getTime()
+      - parseDriveTimestamp(b.entry.created_at).getTime()
+  );
+  return entries;
+}
+
+function activeMediaReceiptMatchesFingerprint(mediaReceiptPath, {
+  sourceTreeSha256,
+  folderId,
+  expectedRecipient,
+  remoteFiles,
+}) {
+  if (!sourceTreeSha256 || !fs.existsSync(mediaReceiptPath)) return null;
+  let receipt;
+  try {
+    receipt = readPrivateJson(mediaReceiptPath);
+  } catch {
+    return null;
+  }
+  if (
+    receipt.schema !== MEDIA_BACKUP_SCHEMA
+    || receipt.status !== 'OK'
+    || receipt.source_tree_sha256 !== sourceTreeSha256
+    || receipt.drive_folder_id !== folderId
+    || receipt.recipient_sha256 !== expectedRecipient
+    || receipt.ciphertext_verified !== true
+    || typeof receipt.drive_file_id !== 'string'
+  ) {
+    return null;
+  }
+  const remoteActive = remoteFiles.find(
+    (item) => item && item.id === receipt.drive_file_id && item.trashed === false
+  );
+  return remoteActive ? receipt : null;
+}
+
+async function pruneDriveMediaArchives(client, {
+  remoteFiles,
+  folderId,
+  expectedRecipient,
+  retentionDays,
+  minKeep,
+  now,
+}) {
+  const candidates = [];
+  for (const item of remoteFiles) {
+    const name = item && item.name;
+    const props = (item && item.appProperties) || {};
+    if (
+      item.trashed !== false
+      || typeof name !== 'string'
+      || !MEDIA_ARCHIVE_NAME_RE.test(name)
+      || props.schema !== MEDIA_BACKUP_SCHEMA
+      || props.recipient_sha256 !== expectedRecipient
+      || !Array.isArray(item.parents)
+      || !item.parents.includes(folderId)
+    ) {
+      continue;
+    }
+    const created = parseDriveTimestamp(props.created_at || item.createdTime);
+    candidates.push({ created, item });
+  }
+  candidates.sort((a, b) => a.created.getTime() - b.created.getTime());
+  const keep = Math.max(DEFAULT_MEDIA_MIN_KEEP, minKeep);
+  if (candidates.length <= keep) return [];
+
+  const trashedIds = [];
+  const cutoffMs = retentionDays * 86400 * 1000;
+  for (const { created, item } of candidates.slice(0, candidates.length - keep)) {
+    if (now.getTime() - created.getTime() <= cutoffMs) continue;
+    const fid = validateFileId(item.id);
+    await client.trashFile(fid);
+    trashedIds.push(fid);
+  }
+  return trashedIds;
 }
 
 function buildReceiptPayload({ entry, remoteMeta, folderId, receivedAt }) {
@@ -323,6 +486,8 @@ async function runBackupAndUpload({
         textbookSourcesDir: policy.textbook_sources_dir || null,
         includeCardAudio: policy.include_card_audio,
         includeTextbooks: policy.include_textbooks,
+        includeTextbookWorkAudio: policy.include_textbook_work_audio,
+        includeTextbookSourceMedia: policy.include_textbook_source_media,
         now: startedAt,
         deadlineAt,
       });
@@ -410,6 +575,108 @@ async function runBackupAndUpload({
 
     writePrivateJsonAtomic(path.join(statusDir, 'receipt.json'), latestReceipt);
 
+    // Tier 2: Change-gated textbook source media snapshot (only uploads when textbook_sources changes).
+    let mediaStatus = 'DISABLED';
+    let mediaUploaded = 0;
+    let mediaTrashed = 0;
+    let latestMediaReceipt = null;
+    const mediaReceiptPath = path.join(statusDir, 'media-receipt.json');
+    const shouldManageMedia = policy.include_textbooks
+      && !policy.include_textbook_source_media
+      && policy.backup_textbook_media_on_change
+      && Boolean(policy.textbook_sources_dir);
+
+    if (shouldManageMedia) {
+      const fingerprint = fingerprintDirectoryTree(policy.textbook_sources_dir);
+      if (!fingerprint.sourceTreeSha256) {
+        mediaStatus = 'EMPTY_SKIPPED';
+      } else {
+        const matchedReceipt = activeMediaReceiptMatchesFingerprint(mediaReceiptPath, {
+          sourceTreeSha256: fingerprint.sourceTreeSha256,
+          folderId,
+          expectedRecipient,
+          remoteFiles,
+        });
+        if (matchedReceipt) {
+          latestMediaReceipt = matchedReceipt;
+          mediaStatus = 'UNCHANGED_SKIPPED';
+        } else {
+          if (createSnapshot) {
+            await createEncryptedMediaSnapshot({
+              outboxDir,
+              publicKeyPath: policy.public_key_file,
+              expectedRecipientSha256: expectedRecipient,
+              textbookSourcesDir: policy.textbook_sources_dir,
+              origin,
+              now: now || new Date(),
+              deadlineAt,
+            });
+          }
+          const mediaEntries = loadOutboxMediaEntries(outboxDir, expectedRecipient);
+          for (const { entry: mediaEntry, archivePath: mediaArchivePath, metaPath: mediaMetaPath } of mediaEntries) {
+            const mediaMatches = byName.get(mediaEntry.name) || [];
+            if (mediaMatches.length > 1) {
+              throw new Error('drive_duplicate_media_archive_name');
+            }
+            let remoteMediaMeta;
+            if (mediaMatches.length === 1) {
+              remoteMediaMeta = await drive.getFileMetadata(mediaMatches[0].id);
+              verifyRemoteMetadata(remoteMediaMeta, {
+                folderId,
+                entry: mediaEntry,
+                expectedRecipient,
+                expectedSchema: MEDIA_BACKUP_SCHEMA,
+              });
+            } else {
+              const createdMediaMeta = await drive.uploadResumableFile(
+                folderId,
+                mediaEntry.name,
+                mediaArchivePath,
+                {
+                  appProperties: {
+                    schema: MEDIA_BACKUP_SCHEMA,
+                    run_id: mediaEntry.run_id,
+                    recipient_sha256: expectedRecipient,
+                    source_tree_sha256: mediaEntry.source_tree_sha256,
+                    created_at: parseDriveTimestamp(mediaEntry.created_at).toISOString(),
+                    run_origin: String(mediaEntry.run_origin || 'unknown'),
+                    local_sha256: mediaEntry.sha256,
+                  },
+                  ...(uploadChunkBytes ? { chunkBytes: uploadChunkBytes } : {}),
+                }
+              );
+              remoteMediaMeta = await drive.getFileMetadata(createdMediaMeta.id);
+              verifyRemoteMetadata(remoteMediaMeta, {
+                folderId,
+                entry: mediaEntry,
+                expectedRecipient,
+                expectedSchema: MEDIA_BACKUP_SCHEMA,
+              });
+              remoteFiles.push(remoteMediaMeta);
+              byName.set(mediaEntry.name, [remoteMediaMeta]);
+              mediaUploaded += 1;
+            }
+
+            const receipt = buildMediaReceiptPayload({
+              entry: mediaEntry,
+              remoteMeta: remoteMediaMeta,
+              folderId,
+              receivedAt: now || new Date(),
+            });
+            writePrivateJsonAtomic(path.join(receiptsDir, `${mediaEntry.run_id}.media.json`), receipt);
+            latestMediaReceipt = receipt;
+            // Remove bulky local media ciphertext immediately after verified Drive upload.
+            try { fs.unlinkSync(mediaArchivePath); } catch {}
+            try { fs.unlinkSync(mediaMetaPath); } catch {}
+          }
+          if (latestMediaReceipt) {
+            writePrivateJsonAtomic(mediaReceiptPath, latestMediaReceipt);
+            mediaStatus = mediaUploaded > 0 ? 'UPLOADED' : 'VERIFIED_EXISTING';
+          }
+        }
+      }
+    }
+
     let trashedIds = [];
     if (policy.trash_expired) {
       trashedIds = await pruneDriveArchives(drive, {
@@ -420,6 +687,17 @@ async function runBackupAndUpload({
         minKeep: policy.min_keep,
         now: now || new Date(),
       });
+      if (shouldManageMedia) {
+        const trashedMedia = await pruneDriveMediaArchives(drive, {
+          remoteFiles,
+          folderId,
+          expectedRecipient,
+          retentionDays: policy.retention_days,
+          minKeep: policy.media_min_keep,
+          now: now || new Date(),
+        });
+        mediaTrashed = trashedMedia.length;
+      }
     }
 
     const prunedLocal = pruneLocalOutbox(outboxEntries, receiptsDir, folderId, {
@@ -444,6 +722,12 @@ async function runBackupAndUpload({
       latest_drive_file_id: latestReceipt.drive_file_id,
       latest_sha256: latestReceipt.sha256,
       latest_size: latestReceipt.size,
+      media_status: mediaStatus,
+      media_uploaded: mediaUploaded,
+      media_trashed_expired: mediaTrashed,
+      latest_media_drive_file_id: latestMediaReceipt ? latestMediaReceipt.drive_file_id : null,
+      latest_media_size: latestMediaReceipt ? latestMediaReceipt.size : null,
+      latest_media_source_tree_sha256: latestMediaReceipt ? latestMediaReceipt.source_tree_sha256 : null,
       off_host_decryption_verified: false,
       private_key_accessed: false,
     };

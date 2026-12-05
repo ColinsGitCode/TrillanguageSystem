@@ -25,6 +25,13 @@ const {
 const BACKUP_SCHEMA = 'threelans.core-backup.v1';
 const MANIFEST_SCHEMA = 'threelans.core-backup-manifest.v1';
 const ARCHIVE_NAME_RE = /^threelans-core-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.tlans$/;
+const MEDIA_BACKUP_SCHEMA = 'threelans.media-backup.v1';
+const MEDIA_MANIFEST_SCHEMA = 'threelans.media-backup-manifest.v1';
+const MEDIA_ARCHIVE_NAME_RE = /^threelans-media-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}\.tlans$/;
+const HEAVY_MEDIA_EXTS = new Set([
+  '.wav', '.mp3', '.m4a', '.ogg', '.flac', '.aac',
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', '.pdf', '.mp4', '.mov',
+]);
 
 const CORE_TABLES = Object.freeze([
   'generations',
@@ -83,6 +90,59 @@ function generateRunId(now = new Date()) {
 function archiveNameForRunId(runId) {
   if (!RUN_ID_RE.test(runId)) throw new Error('invalid_run_id');
   return `threelans-core-${runId}.tlans`;
+}
+
+function mediaArchiveNameForRunId(runId) {
+  if (!RUN_ID_RE.test(runId)) throw new Error('invalid_run_id');
+  return `threelans-media-${runId}.tlans`;
+}
+
+function shouldIncludeTextbookSourceFile(relPath, { includeMedia = false } = {}) {
+  const base = path.basename(relPath);
+  if (base.startsWith('._') || base === '.DS_Store') return false;
+  if (includeMedia) return true;
+  const ext = path.extname(base).toLowerCase();
+  return !HEAVY_MEDIA_EXTS.has(ext);
+}
+
+function fingerprintDirectoryTree(sourceDir) {
+  if (!sourceDir || !fs.existsSync(sourceDir)) {
+    return { fileCount: 0, totalBytes: 0, sourceTreeSha256: null };
+  }
+  const items = [];
+  function walk(curDir, relPrefix) {
+    const entries = fs.readdirSync(curDir, { withFileTypes: true })
+      .sort((a, b) => a.name.localeCompare(b.name));
+    for (const entry of entries) {
+      if (entry.isSymbolicLink()) continue;
+      if (entry.name.startsWith('._') || entry.name === '.DS_Store') continue;
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const fullPath = path.join(curDir, entry.name);
+      if (entry.isDirectory()) {
+        walk(fullPath, rel);
+      } else if (entry.isFile()) {
+        const safeRel = assertSafeRelativePath(rel).normalize('NFC');
+        const { sha256, size } = sha256FileSync(fullPath);
+        items.push({ rel: safeRel, size, sha256 });
+      }
+    }
+  }
+  walk(sourceDir, '');
+  if (items.length === 0) {
+    return { fileCount: 0, totalBytes: 0, sourceTreeSha256: null };
+  }
+  items.sort((a, b) => a.rel.localeCompare(b.rel));
+  const hash = crypto.createHash('sha256');
+  let totalBytes = 0;
+  for (const item of items) {
+    totalBytes += item.size;
+    hash.update(`${item.rel}\0${item.size}\0${item.sha256}\n`);
+  }
+  return {
+    fileCount: items.length,
+    totalBytes,
+    sourceTreeSha256: hash.digest('hex'),
+  };
 }
 
 function inspectSqliteFile(dbPath) {
@@ -317,6 +377,8 @@ function collectFromDockerCompose({
   workDir,
   includeCardAudio = false,
   includeTextbooks = true,
+  includeTextbookWorkAudio = false,
+  includeTextbookSourceMedia = false,
   textbookSourcesDir = null,
   deadlineAt = Date.now() + DEFAULT_SNAPSHOT_BUDGET_MS,
 }) {
@@ -422,22 +484,24 @@ function collectFromDockerCompose({
     try { fs.unlinkSync(recordsTarPath); } catch {}
   }
 
-  // 3. Textbook assets (work volume + host source dir)
+  // 3. Textbook assets (regenerable work TTS is opt-in; source text/manifests always included when includeTextbooks=true)
   if (includeTextbooks) {
-    const tbWorkTarPath = path.join(workDir, 'textbook_work.tar');
-    try {
-      streamCommandToFile(
-        composeCommand,
-        [
-          'exec', '-T', viewerService, 'sh', '-c',
-          'if [ -d /data/textbooks ] && [ "$(ls -A /data/textbooks 2>/dev/null)" ]; then tar -C /data/textbooks -cf - .; fi',
-        ],
-        tbWorkTarPath,
-        { timeout: remainingMs(deadlineAt) }
-      );
-      extractTarFileToDir(tbWorkTarPath, path.join(stagingDir, 'textbook_work'), { timeout: remainingMs(deadlineAt) });
-    } finally {
-      try { fs.unlinkSync(tbWorkTarPath); } catch {}
+    if (includeTextbookWorkAudio) {
+      const tbWorkTarPath = path.join(workDir, 'textbook_work.tar');
+      try {
+        streamCommandToFile(
+          composeCommand,
+          [
+            'exec', '-T', viewerService, 'sh', '-c',
+            'if [ -d /data/textbooks ] && [ "$(ls -A /data/textbooks 2>/dev/null)" ]; then tar -C /data/textbooks -cf - .; fi',
+          ],
+          tbWorkTarPath,
+          { timeout: remainingMs(deadlineAt) }
+        );
+        extractTarFileToDir(tbWorkTarPath, path.join(stagingDir, 'textbook_work'), { timeout: remainingMs(deadlineAt) });
+      } finally {
+        try { fs.unlinkSync(tbWorkTarPath); } catch {}
+      }
     }
 
     if (textbookSourcesDir && fs.existsSync(textbookSourcesDir)) {
@@ -447,7 +511,8 @@ function collectFromDockerCompose({
         (rel, { isDir }) => {
           const base = path.basename(rel);
           if (base.startsWith('._') || base === '.DS_Store') return false;
-          return isDir || true;
+          if (isDir) return true;
+          return shouldIncludeTextbookSourceFile(rel, { includeMedia: includeTextbookSourceMedia });
         }
       );
     }
@@ -464,6 +529,8 @@ async function collectFromLocalDirs({
   stagingDir,
   includeCardAudio = false,
   includeTextbooks = true,
+  includeTextbookWorkAudio = false,
+  includeTextbookSourceMedia = false,
 }) {
   const dbDest = path.join(stagingDir, 'db', 'trilingual_records.db');
   const sqliteInfo = await backupLocalSqlite(dbPath, dbDest);
@@ -482,7 +549,7 @@ async function collectFromLocalDirs({
   }
 
   if (includeTextbooks) {
-    if (textbookWorkDir && fs.existsSync(textbookWorkDir)) {
+    if (includeTextbookWorkAudio && textbookWorkDir && fs.existsSync(textbookWorkDir)) {
       copyFilteredTree(
         textbookWorkDir,
         path.join(stagingDir, 'textbook_work'),
@@ -496,9 +563,11 @@ async function collectFromLocalDirs({
       copyFilteredTree(
         textbookSourcesDir,
         path.join(stagingDir, 'textbook_sources'),
-        (rel) => {
+        (rel, { isDir }) => {
           const base = path.basename(rel);
-          return !base.startsWith('._') && base !== '.DS_Store';
+          if (base.startsWith('._') || base === '.DS_Store') return false;
+          if (isDir) return true;
+          return shouldIncludeTextbookSourceFile(rel, { includeMedia: includeTextbookSourceMedia });
         }
       );
     }
@@ -548,6 +617,8 @@ async function createEncryptedSnapshot({
   textbookSourcesDir = null,
   includeCardAudio = false,
   includeTextbooks = true,
+  includeTextbookWorkAudio = false,
+  includeTextbookSourceMedia = false,
   now = new Date(),
   runId = null,
   deadlineAt = Date.now() + DEFAULT_SNAPSHOT_BUDGET_MS,
@@ -584,6 +655,8 @@ async function createEncryptedSnapshot({
         workDir,
         includeCardAudio,
         includeTextbooks,
+        includeTextbookWorkAudio,
+        includeTextbookSourceMedia,
         textbookSourcesDir,
         deadlineAt,
       });
@@ -597,6 +670,8 @@ async function createEncryptedSnapshot({
         stagingDir,
         includeCardAudio,
         includeTextbooks,
+        includeTextbookWorkAudio,
+        includeTextbookSourceMedia,
       });
     } else {
       throw new Error('unsupported_backup_source_mode');
@@ -617,6 +692,8 @@ async function createEncryptedSnapshot({
       source_mode: sourceMode,
       include_card_audio: Boolean(includeCardAudio),
       include_textbooks: Boolean(includeTextbooks),
+      include_textbook_work_audio: Boolean(includeTextbookWorkAudio),
+      include_textbook_source_media: Boolean(includeTextbookSourceMedia),
       sqlite: sqliteInfo,
       file_count: Object.keys(fileIndex).length,
       files: fileIndex,
@@ -665,16 +742,132 @@ async function createEncryptedSnapshot({
   }
 }
 
+async function createEncryptedMediaSnapshot({
+  outboxDir,
+  publicKeyPath,
+  expectedRecipientSha256,
+  textbookSourcesDir,
+  origin = 'manual',
+  now = new Date(),
+  runId = null,
+  deadlineAt = Date.now() + DEFAULT_SNAPSHOT_BUDGET_MS,
+}) {
+  assertPrivateFile(publicKeyPath, { maxBytes: 16384 });
+  const publicPem = fs.readFileSync(publicKeyPath);
+  const pubKey = loadValidatedPublicKey(publicPem);
+  const actualRecipient = publicKeyFingerprint(pubKey);
+  if (actualRecipient !== expectedRecipientSha256) {
+    throw new Error('public_key_recipient_fingerprint_mismatch');
+  }
+  if (!textbookSourcesDir || !fs.existsSync(textbookSourcesDir)) {
+    return null;
+  }
+
+  const effectiveRunId = runId || generateRunId(now);
+  const archiveName = mediaArchiveNameForRunId(effectiveRunId);
+  ensurePrivateDir(outboxDir);
+  const archivePath = path.join(outboxDir, archiveName);
+  const metaPath = path.join(outboxDir, `${effectiveRunId}.media.json`);
+  if (fs.existsSync(archivePath) || fs.existsSync(metaPath)) {
+    throw new Error('media_backup_run_id_already_exists');
+  }
+
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tlans-media-stage-'));
+  fs.chmodSync(workDir, 0o700);
+  const stagingDir = path.join(workDir, 'payload');
+  ensurePrivateDir(stagingDir);
+
+  try {
+    const copied = copyFilteredTree(
+      textbookSourcesDir,
+      path.join(stagingDir, 'textbook_sources'),
+      (rel) => {
+        const base = path.basename(rel);
+        return !base.startsWith('._') && base !== '.DS_Store';
+      }
+    );
+    if (copied === 0) return null;
+
+    const fileIndex = indexStagedFiles(stagingDir);
+    const hash = crypto.createHash('sha256');
+    for (const rel of Object.keys(fileIndex).sort()) {
+      const prefix = 'textbook_sources/';
+      const trimmedRel = rel.startsWith(prefix) ? rel.slice(prefix.length) : rel;
+      hash.update(`${trimmedRel}\0${fileIndex[rel].size}\0${fileIndex[rel].sha256}\n`);
+    }
+    const sourceTreeSha256 = hash.digest('hex');
+
+    const manifest = {
+      schema: MEDIA_MANIFEST_SCHEMA,
+      backup_schema: MEDIA_BACKUP_SCHEMA,
+      run_id: effectiveRunId,
+      run_origin: origin,
+      created_at: now.toISOString(),
+      host: os.hostname(),
+      source_tree_sha256: sourceTreeSha256,
+      file_count: Object.keys(fileIndex).length,
+      files: fileIndex,
+    };
+    writePrivateJsonAtomic(path.join(stagingDir, 'manifest.json'), manifest);
+
+    const tarPath = path.join(workDir, 'media.tar.gz');
+    const tarRes = spawnSync(
+      'tar',
+      ['-czf', tarPath, '-C', stagingDir, '.'],
+      {
+        timeout: remainingMs(deadlineAt),
+        env: tarEnv({ COPYFILE_DISABLE: '1' }),
+      }
+    );
+    if (tarRes.status !== 0) {
+      throw new Error(`media_snapshot_tar_failed:${childFailureReason(tarRes)}`);
+    }
+    fs.chmodSync(tarPath, 0o600);
+
+    const sealed = sealFile(tarPath, archivePath, publicPem);
+    const parsed = parseEnvelopeFile(archivePath);
+    if (parsed.header.recipient_sha256 !== expectedRecipientSha256) {
+      throw new Error('sealed_envelope_recipient_mismatch');
+    }
+
+    const entry = {
+      schema: MEDIA_BACKUP_SCHEMA,
+      run_id: effectiveRunId,
+      name: archiveName,
+      created_at: now.toISOString(),
+      run_origin: origin,
+      recipient_sha256: expectedRecipientSha256,
+      source_tree_sha256: sourceTreeSha256,
+      size: sealed.size,
+      sha256: sealed.sha256,
+      plaintext_tar_bytes: sealed.header.plaintext_bytes,
+      file_count: manifest.file_count,
+    };
+    writePrivateJsonAtomic(metaPath, entry);
+    return { entry, archivePath, metaPath, manifest };
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
 module.exports = {
   BACKUP_SCHEMA,
   MANIFEST_SCHEMA,
   ARCHIVE_NAME_RE,
+  MEDIA_BACKUP_SCHEMA,
+  MEDIA_MANIFEST_SCHEMA,
+  MEDIA_ARCHIVE_NAME_RE,
+  HEAVY_MEDIA_EXTS,
   CORE_TABLES,
   generateRunId,
   archiveNameForRunId,
+  mediaArchiveNameForRunId,
   inspectSqliteFile,
   backupLocalSqlite,
   shouldIncludeRecordFile,
+  shouldIncludeTextbookSourceFile,
+  fingerprintDirectoryTree,
   childFailureReason,
   createEncryptedSnapshot,
+  createEncryptedMediaSnapshot,
 };
