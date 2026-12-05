@@ -171,7 +171,8 @@ svg { width: 18px; height: 18px; stroke-width: 1.8; }
   .react-app-shell { grid-template-columns: 72px minmax(0, 1fr); }
   .react-sidebar { padding-inline: 10px; }
   .brand-block { justify-content: center; padding-inline: 0; }
-  .brand-block > div, .react-sidebar nav p, .sidebar-nav-label, .sidebar-status-label { display: none; }
+  .brand-block > div, .workspace-mode-chip span, .react-sidebar nav p, .sidebar-nav-label, .sidebar-status-label { display: none; }
+  .workspace-mode-chip { width: 38px; margin-inline: auto; justify-content: center; padding: 0; }
   .react-sidebar nav a { justify-content: center; padding: 0; }
   .react-sidebar nav a svg { width: 20px; height: 20px; }
   .sidebar-status { flex-direction: column; justify-content: center; }
@@ -183,14 +184,24 @@ svg { width: 18px; height: 18px; stroke-width: 1.8; }
   .react-sidebar { position: fixed; left: 0; width: 224px; transform: translateX(-105%); box-shadow: var(--shadow-modal); transition: transform var(--duration-normal) var(--ease-standard); }
   .react-sidebar.open { transform: translateX(0); }
   .react-sidebar .brand-block { justify-content: flex-start; }
-  .react-sidebar .brand-block > div, .react-sidebar nav p, .react-sidebar .sidebar-nav-label, .react-sidebar .sidebar-status-label { display: initial; }
+  .react-sidebar .brand-block > div, .react-sidebar .workspace-mode-chip span, .react-sidebar nav p, .react-sidebar .sidebar-nav-label, .react-sidebar .sidebar-status-label { display: initial; }
+  .react-sidebar .workspace-mode-chip { width: auto; margin-inline: 4px; justify-content: flex-start; padding: 6px 8px; }
   .react-sidebar nav a { justify-content: flex-start; padding: 0 10px; }
   .sidebar-status { flex-direction: row; justify-content: flex-start; font-size: 12px; }
   .sidebar-tools { margin-left: auto; flex-direction: row; }
   .sidebar-collapse-button { display: none; }
-  .react-workspace { padding: 10px; }
-  .mobile-topbar { height: 48px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
-  .workspace-header { display: none; }
+  .react-workspace { position: relative; padding: 10px; }
+  .mobile-topbar { min-height: 48px; display: flex; align-items: center; gap: 8px; padding-right: 100px; margin-bottom: 10px; }
+  .mobile-topbar strong { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
+  .mobile-topbar .icon-button, .shell-tools .icon-button { width: 44px; height: 44px; flex: none; }
+  .shell-tools { position: absolute; top: 12px; right: 10px; gap: 6px; }
+  .shell-activity-drawer, .shell-info-drawer { width: min(100vw, 440px); }
+  .shell-feedback-stack { width: calc(100vw - 20px); }
+  .workspace-header { padding-right: 0; margin-bottom: 10px; min-height: 0; }
+  .workspace-header:not(:has(.workspace-header-actions)) { display: none; }
+  .workspace-title { display: none; }
+  .workspace-header-actions { width: 100%; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .workspace-header-actions button { min-height: 44px; }
 }
 
 .icon-button, .react-sidebar nav a {

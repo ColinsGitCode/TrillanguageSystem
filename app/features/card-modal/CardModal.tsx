@@ -973,6 +973,8 @@ export function CardModal({
               <button
                 className="reading-toggle-button"
                 type="button"
+                aria-label={showReadings ? '隐藏注音' : '显示注音'}
+                title={showReadings ? '隐藏注音' : '显示注音'}
                 aria-pressed={showReadings}
                 data-testid="card-reading-toggle"
                 onMouseDown={(event) => event.preventDefault()}

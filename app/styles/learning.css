@@ -318,3 +318,38 @@
 
 .learning-recovery-preview { margin-top: 12px; }
 .learning-recovery-preview summary { cursor: pointer; }
+
+@media (max-width: 960px) {
+  .learning-onboarding ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-plan-grid,
+  .learning-history-guidance,
+  .learning-history-grid { grid-template-columns: minmax(0, 1fr); }
+  .learning-history-guidance > header { border-right: 0; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+  .learning-engagement-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-engagement-strip > p { grid-column: 1 / -1; border-top: 1px solid var(--color-border); }
+  .learning-history-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-recovery { width: 100%; min-height: 0; margin: 16px auto 0; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 18px; }
+  .learning-recovery-actions { min-width: 0; width: 100%; }
+}
+
+@media (max-width: 760px) {
+  .learning-onboarding > header { flex-direction: column; gap: 8px; }
+  .learning-onboarding ol { grid-template-columns: minmax(0, 1fr); }
+  .learning-onboarding-collapsed > summary { min-height: 44px; display: flex; align-items: center; }
+  .learning-banner { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .learning-stat-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-stat-strip > div { border-bottom: 1px solid var(--color-border); }
+  .learning-queue > header { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .learning-queue-row { grid-template-columns: auto minmax(0, 1fr); }
+  .learning-card-type-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-number-grid { grid-template-columns: minmax(0, 1fr); }
+  .learning-date-row, .learning-history-filters { flex-wrap: wrap; }
+  .learning-recovery-actions button { min-height: 44px; width: 100%; }
+  .learning-recovery-preview summary { min-height: 44px; display: inline-flex; align-items: center; }
+  .learning-session-footer { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 10px 0 4px; }
+  .learning-grades { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-key-hint { display: none; }
+  .learning-rating-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .learning-empty { min-height: 280px; margin: 24px auto; padding: 24px 16px; }
+  .learning-empty-actions, .learning-complete-actions { flex-wrap: wrap; justify-content: center; }
+}

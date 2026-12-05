@@ -182,7 +182,7 @@
 .date-group-toggle svg { width: 15px; height: 15px; transition: transform 160ms ease; }
 .date-groups section.is-expanded .date-group-toggle svg { transform: rotate(180deg); }
 .date-groups section > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
-.date-groups section > div button { min-width: 0; min-height: 42px; padding: 4px; display: grid; place-items: center; color: var(--color-text-primary); background: var(--color-bg-subtle); border: 1px solid var(--color-border); border-radius: var(--radius-md); font: 600 13px/1 var(--font-mono); cursor: pointer; }
+.date-groups section > div button { min-width: 0; min-height: 42px; padding: 4px 2px; display: grid; place-items: center; color: var(--color-text-primary); background: var(--color-bg-subtle); border: 1px solid var(--color-border); border-radius: var(--radius-md); font: 600 12px/1 var(--font-mono); white-space: nowrap; cursor: pointer; }
 .date-groups section > div button.active { color: var(--color-primary); background: var(--color-primary-subtle); border-color: var(--color-primary); box-shadow: inset 0 0 0 1px var(--color-primary); }
 .history-rail > label { display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 1px solid var(--color-border); border-radius: var(--radius-md); }
 .history-rail input { width: 100%; min-width: 0; height: 38px; border: 0; outline: 0; background: transparent; }
@@ -332,6 +332,12 @@
   .factory-content-fill.is-composing .card-file-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
+@media (max-width: 960px) {
+  .factory-content-fill.is-composing .factory-workspace { grid-template-columns: minmax(0, 1fr); }
+  .qc-panel { position: static; max-height: none; order: -1; }
+  .factory-content-fill.is-composing .date-rail { display: block; }
+}
+
 @media (max-width: 760px) {
   .factory-content-fill { min-height: auto; display: block; flex: none; }
   .factory-workspace, .factory-content-fill.is-composing .factory-workspace { grid-template-columns: minmax(0, 1fr); }
@@ -346,8 +352,10 @@
   .card-library-search { grid-column: 1 / -1; }
   .card-library-sort { justify-content: flex-start; }
   .queue-status { min-height: 0; }
-  .date-groups, .history-rail { max-height: 360px; }
+  .date-groups, .history-rail { max-height: 220px; }
   .date-groups section > div { grid-template-columns: repeat(5, minmax(48px, 1fr)); overflow-x: auto; }
+  .date-groups section > div button { min-height: 44px; }
+  .date-group-toggle { min-height: 40px; }
   .card-file-grid { grid-template-columns: 1fr; }
   .file-card { min-height: 68px; }
   .queue-dialog { width: 100%; height: 100dvh; max-height: none; border: 0; border-radius: 0; }
