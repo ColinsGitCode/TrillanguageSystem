@@ -131,7 +131,7 @@ function fingerprintDirectoryTree(sourceDir) {
   if (items.length === 0) {
     return { fileCount: 0, totalBytes: 0, sourceTreeSha256: null };
   }
-  items.sort((a, b) => a.rel.localeCompare(b.rel));
+  items.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
   const hash = crypto.createHash('sha256');
   let totalBytes = 0;
   for (const item of items) {

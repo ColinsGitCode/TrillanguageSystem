@@ -558,3 +558,41 @@ test('snapshot names why a child process failed, including a timeout that writes
   const missing = spawnSync('/nonexistent/tlans-no-such-binary');
   assert.equal(snapshot.childFailureReason(missing), 'spawn_ENOENT');
 });
+
+test('fingerprintDirectoryTree matches createEncryptedMediaSnapshot for mixed-case and punctuation paths', async () => {
+  const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tlans-fp-order-'));
+  try {
+    const srcDir = path.join(workDir, 'textbook_sources');
+    const outboxDir = path.join(workDir, 'outbox');
+    const pubPath = path.join(workDir, 'recovery-public.pem');
+    fs.mkdirSync(path.join(srcDir, 'Track_01'), { recursive: true });
+    fs.mkdirSync(path.join(srcDir, 'audio'), { recursive: true });
+    fs.mkdirSync(path.join(srcDir, 'track-02'), { recursive: true });
+    fs.mkdirSync(outboxDir, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(path.join(srcDir, 'README.md'), 'readme\n');
+    fs.writeFileSync(path.join(srcDir, 'Track_01', 'Alpha.wav'), 'wav-1');
+    fs.writeFileSync(path.join(srcDir, 'audio', 'beta.wav'), 'wav-2');
+    fs.writeFileSync(path.join(srcDir, 'track-02', 'gamma.wav'), 'wav-3');
+
+    const keyPair = crypto.generateKeyPairSync('rsa', { modulusLength: 3072 });
+    const publicPem = keyPair.publicKey.export({ type: 'spki', format: 'pem' });
+    fs.writeFileSync(pubPath, publicPem, { mode: 0o600 });
+    const recipient = envelope.publicKeyFingerprint(envelope.loadValidatedPublicKey(publicPem));
+
+    const fp = snapshot.fingerprintDirectoryTree(srcDir);
+    const created = await snapshot.createEncryptedMediaSnapshot({
+      outboxDir,
+      publicKeyPath: pubPath,
+      expectedRecipientSha256: recipient,
+      textbookSourcesDir: srcDir,
+      origin: 'manual',
+      now: new Date('2026-12-06T04:15:00.000Z'),
+    });
+
+    assert.equal(fp.fileCount, 4);
+    assert.equal(fp.sourceTreeSha256, created.entry.source_tree_sha256);
+    assert.equal(fp.sourceTreeSha256, created.manifest.source_tree_sha256);
+  } finally {
+    fs.rmSync(workDir, { recursive: true, force: true });
+  }
+});
