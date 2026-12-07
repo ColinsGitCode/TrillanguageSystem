@@ -275,6 +275,9 @@ export function CardModal({
     }
   };
   const getContentRoot = useCallback(() => contentRef.current, []);
+  // Structured examples sit beside the Markdown. Read-only course selections can span both.
+  const selectionRoot = () => lesson?.lead?.ruby
+    ? contentRef.current?.closest<HTMLDivElement>('.card-reading-column') : contentRef.current;
 
   useEffect(() => {
     if (!renderedHtml) return;
@@ -590,7 +593,7 @@ export function CardModal({
     setNoteDraft({ initialText, text: initialText, state, selector, generationId: Number(generationId), annotationId: existing?.id || null });
   };
   const changeSelectionScope = async (scope: 'original' | 'word' | 'phrase' | 'sentence') => {
-    const container = contentRef.current;
+    const container = selectionRoot();
     const original = originalScopeAnchorRef.current;
     if (!container || !original) return;
     const { resizeSelectionRange } = await import('./selection-scope.mjs');
@@ -682,7 +685,7 @@ export function CardModal({
   };
 
   const captureSelection = (focusToolbar = false, ignoreAnnotationOverlap = false, preserveScope = false) => {
-    const container = contentRef.current;
+    const container = selectionRoot();
     if (!container) return;
     const candidate = buildSelectionCandidate(container);
     if (!candidate) {
@@ -831,7 +834,7 @@ export function CardModal({
       activateAnnotation(marker.dataset.annotationId, true);
       return;
     }
-    const container = contentRef.current;
+    const container = selectionRoot();
     if (!container) return;
 
     const current = buildSelectionCandidate(container);
@@ -1033,6 +1036,12 @@ export function CardModal({
               )}
               <div
                 className="card-reading-column"
+                onMouseUp={(event) => {
+                  if (lesson?.lead?.ruby && event.button === 0 && (event.target as Element).closest('.lesson-card-lead')) captureSelection(false);
+                }}
+                onContextMenuCapture={(event) => {
+                  if (lesson?.lead?.ruby && (event.target as Element).closest('.lesson-card-lead')) handleContentContextMenuCapture(event);
+                }}
                 onPointerOver={(event) => { if (event.pointerType === 'mouse') prefetchExampleAudio(event.target); }}
                 onFocusCapture={(event) => prefetchExampleAudio(event.target)}
               >
@@ -1048,6 +1057,11 @@ export function CardModal({
                     <DeferredGrammarSummaryStrip summary={grammarSummary} segmented={Boolean(lesson)} />
                   </Suspense>
                 )}
+                {Boolean(lesson?.related?.length) && <section className="lesson-related" aria-label="更多例句">
+                  <h2>更多例句</h2>
+                  {lesson?.related?.map((sentence, index) => <LessonCardLead key={sentence.normal} lead={sentence}
+                    label={'例句' + (index + 1)} onClick={handleContentClick} />)}
+                </section>}
                 {cardContent}
                 {lesson && <p className="lesson-card-source">出自：{lesson.lessonTitle}</p>}
               </div>

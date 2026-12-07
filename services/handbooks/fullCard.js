@@ -2,6 +2,7 @@
 
 const { createHash } = require('node:crypto');
 
+const { tracksFor } = require('./lessonLibrary');
 const { forSlug } = require('./collections');
 
 const text = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])
@@ -13,13 +14,18 @@ function project({ data, digest }, unit, place = null, mark = null) {
   const index = cards.indexOf(unit);
   const near = u => (u ? { id: u.id, title: u.fullCard.title } : null);
   const audio = {};
-  for (const { id } of c.examples) for (const speed of ['normal', 'slow']) {
-    audio[id + '-' + speed] = forSlug(data.slug).home + '/' + data.slug + '/audio/' + digest + '/' + id + '-' + speed + '.wav';
-  }
-  // The first example is the sentence itself. The reader shows it at the top of the card ("lead"),
-  // so the Markdown lists only the further examples.
-  const lead = { ja: unit.ja, reading: unit.reading, zh: c.examples[0].zh, normal: unit.id + '-normal', slow: unit.id + '-slow' };
-  const examples = c.examples.slice(1).map(({ id, zh }, index) => {
+  const projected = c.examples.map(({ id, zh }) => {
+    const u = data.units.find(item => item.id === id);
+    for (const track of tracksFor(u)) {
+      const key = id + '-' + track;
+      audio[key] = forSlug(data.slug).home + '/' + data.slug + '/audio/' + digest + '/' + key + '.wav';
+    }
+    return { ja: u.ja, reading: u.reading, zh, normal: id + '-normal', slow: id + '-slow',
+      ...(u.parallel ? { en: u.parallel.en, ruby: u.parallel.ruby, enAudio: id + '-en' } : {}) };
+  });
+  const [lead, ...related] = projected;
+  // Reviewed parallel sentences are rendered as typed React nodes, not Markdown or raw HTML.
+  const examples = (unit.parallel ? [] : c.examples.slice(1)).map(({ id, zh }, index) => {
     const u = data.units.find(v => v.id === id);
     const buttons = ['normal', 'slow'].map((speed, i) => {
       const key = id + '-' + speed;
@@ -30,6 +36,7 @@ function project({ data, digest }, unit, place = null, mark = null) {
   });
   return { title: c.title, lessonTitle: data.title, slug: data.slug, lessonLabel: place?.label || null, speaker: unit.speaker || null,
     position: index + 1, total: cards.length, prev: near(cards[index - 1]), next: near(cards[index + 1]), digest, audio, lead,
+    ...(unit.parallel ? { related } : {}),
     ...(mark ? { mark } : {}), markdown: [
     '# ' + text(c.title), '## 1. 要点（中文）',
     '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **怎么用**: ' + text(c.usage),

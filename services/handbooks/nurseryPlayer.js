@@ -155,13 +155,16 @@ function mountNurseryPlayer() {
   }
 
   for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"]')) {
-    const reading = card.querySelector('.read');
+    const english = card.querySelector('.lesson-en');
+    const reading = english || card.querySelector('.read');
     if (!reading) continue;
     const group = document.createElement('div');
     group.className = 'nursery-audio';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
-    for (const [key, label, ariaLabel] of [['normal', '▶ 正常', '正常 1.0×'], ['slow', '▶ 慢速', '慢速 0.8×']]) {
+    const tracks = [['normal', '▶ 正常', '正常 1.0×'], ['slow', '▶ 慢速', '慢速 0.8×']];
+    if (english) tracks.push(['en', '▶ 英语', '英语']);
+    for (const [key, label, ariaLabel] of tracks) {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;

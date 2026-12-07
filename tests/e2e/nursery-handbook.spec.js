@@ -29,6 +29,8 @@ const units = [
     id: 'morning-01', topic: '早上', cue: '早上好，今天也拜托了',
     ja: 'おはようございます。今日もよろしくお願いします。',
     reading: 'おはようございます。きょうもよろしくおねがいします。',
+    parallel: { en: 'Good morning. Thank you for today.', ruby: ['おはようございます。', { base: '今日', reading: 'きょう' },
+      'もよろしくお', { base: '願', reading: 'ねが' }, 'いします。'] },
     note: '早上送孩子时的寒暄。', speaker: 'parent',
     fullCard: {
       title: '早上的寒暄', point: '见面先问好，再说拜托。', structure: '「おはようございます」：早上好',
@@ -39,6 +41,7 @@ const units = [
   },
   {
     id: 'evening-02', topic: '傍晚', cue: '今天也谢谢您了', ja: '今日もありがとうございました。',
+    parallel: { en: 'Thank you for today.', ruby: [{ base: '今日', reading: 'きょう' }, 'もありがとうございました。'] },
     reading: 'きょうもありがとうございました。', note: '傍晚接孩子时的道谢。', speaker: 'parent',
   },
 ];
@@ -49,7 +52,7 @@ async function publishLesson() {
   const lessonUnits = [];
   for (const unit of units) {
     const audio = {};
-    for (const [speed, samples] of [['normal', 2400], ['slow', 3600]]) {
+    for (const [speed, samples] of [['normal', 2400], ['slow', 3600], ['en', 2200]]) {
       const bytes = silentWav(samples);
       await fs.writeFile(path.join(packDir, 'audio', `${unit.id}-${speed}.wav`), bytes);
       audio[speed] = { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') };
@@ -93,7 +96,8 @@ test('catalog, lesson and saved list run their scripts under the strict page pol
 
   const unit = page.locator('details#item-evening-02');
   await unit.locator('summary').click();
-  await expect(unit.getByText('今日もありがとうございました。', { exact: true })).toBeVisible();
+  await expect(unit.locator('ruby rt')).toHaveText('きょう');
+  await expect(unit.locator('[lang="en"]')).toHaveText('Thank you for today.');
 
   const clip = page.waitForResponse((response) => (
     response.url().includes(`/handbook/nursery/lessons/${slug}/audio/`)
@@ -125,6 +129,30 @@ test('a learning-card link opens the full card reader in a dialog and returns fo
   await expect(dialog).toBeVisible();
   const card = page.frameLocator('dialog.lesson-card-overlay iframe');
   await expect(card.getByText('早上的寒暄').first()).toBeVisible();
+  const lead = card.getByRole('group', { name: '这一句', exact: true });
+  const related = card.getByRole('group', { name: '例句1', exact: true });
+  await expect(lead.locator('ruby rt')).toHaveText(['きょう', 'ねが']);
+  await expect(related.locator('ruby rt')).toHaveText('きょう');
+  await expect(lead.locator('[lang="en"]')).toHaveText('Good morning. Thank you for today.');
+  await expect(related.locator('[lang="en"]')).toHaveText('Thank you for today.');
+  const toggle = card.getByRole('switch', { name: '显示注音' });
+  await toggle.click();
+  await expect(related.locator('rt')).toBeHidden();
+  await expect(lead.locator('rt').first()).toBeHidden();
+  await toggle.click();
+  await expect(lead.locator('rt').first()).toBeVisible();
+  const englishClip = page.waitForResponse(r => r.url().endsWith('/evening-02-en.wav'));
+  await related.getByRole('button', { name: '例句1：英语朗读' }).click();
+  expect([200, 206]).toContain((await englishClip).status());
+  await related.locator('ruby').first().evaluate(ruby => {
+    const range = document.createRange();
+    range.selectNodeContents(ruby);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    ruby.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 0 }));
+  });
+  await expect(card.getByTestId('card-selection-preview').locator('strong')).toHaveText('今日');
   await card.getByRole('button', { name: '关闭学习卡片' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();

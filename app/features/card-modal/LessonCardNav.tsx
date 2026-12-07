@@ -57,17 +57,22 @@ export function LessonCardPager({ lesson }: { lesson: LessonSource }) {
   );
 }
 
-/** The card's own sentence, first: Japanese, kana, normal and slow playback, then the Chinese. */
-export function LessonCardLead({ lead, onClick }: { lead: NonNullable<LessonSource['lead']>; onClick: (event: ReactMouseEvent<HTMLDivElement>) => void }) {
+/** Lead and related examples share the same script, languages and audio controls. */
+export function LessonCardLead({ lead, onClick, label = '这一句' }: { label?: string; lead: NonNullable<LessonSource['lead']>; onClick: (event: ReactMouseEvent<HTMLDivElement>) => void }) {
   return (
-    <div className="lesson-card-lead" role="group" aria-label="这一句" onClick={onClick}>
-      <p className="lesson-lead-ja" lang="ja">{lead.ja}</p>
-      <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>
+    <div className="lesson-card-lead" role="group" aria-label={label} onClick={onClick}>
+      <p className="lesson-lead-ja" lang="ja">{lead.ruby ? lead.ruby.map((part, i) =>
+        typeof part === 'string' ? part : <ruby key={i}>{part.base}<rt>{part.reading}</rt></ruby>) : lead.ja}</p>
+      {!lead.ruby && <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>}
       <div className="lesson-lead-audio">
-        <button type="button" className="audio-btn" data-src={lead.normal} aria-label="这一句：正常朗读"><Play aria-hidden="true" />正常</button>
-        <button type="button" className="audio-btn" data-src={lead.slow} aria-label="这一句：慢速朗读"><Play aria-hidden="true" />慢速</button>
+        <button type="button" className="audio-btn" data-src={lead.normal} aria-label={label + '：正常朗读'}><Play aria-hidden="true" />正常</button>
+        <button type="button" className="audio-btn" data-src={lead.slow} aria-label={label + '：慢速朗读'}><Play aria-hidden="true" />慢速</button>
       </div>
-      <p className="lesson-card-zh lesson-lead-zh">{lead.zh}</p>
+      {lead.en && <div className="lesson-english">
+        <p lang="en">{lead.en}</p>
+        <button type="button" className="audio-btn" data-src={lead.enAudio} aria-label={label + '：英语朗读'}><Play aria-hidden="true" />英语朗读</button>
+      </div>}
+      <p className="lesson-card-zh lesson-lead-zh" lang="zh">{lead.zh}</p>
     </div>
   );
 }

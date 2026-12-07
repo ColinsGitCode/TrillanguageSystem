@@ -9,6 +9,23 @@ const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const digestPattern = /^[a-f0-9]{64}$/;
 const speeds = ['normal', 'slow'];
 const speakers = ['teacher', 'parent'];
+const tracksFor = u => u.parallel ? ['normal', 'slow', 'en'] : speeds;
+const isHan = /^[\p{Script=Han}々]+$/u;
+function validateParallel(u) {
+  if (u.parallel === undefined) {
+    ensure(u.audio?.en === undefined);
+    return;
+  }
+  const { en, ruby } = u.parallel || {};
+  ensure(textOK(en, 1500) && /[a-z]/i.test(en));
+  ensure(Array.isArray(ruby) && ruby.length > 0 && ruby.length <= 1000);
+  for (const part of ruby) {
+    if (typeof part === 'string') ensure(part.length > 0 && !/[\p{Script=Han}々]/u.test(part));
+    else ensure(part && typeof part.base === 'string' && isHan.test(part.base) &&
+      textOK(part.reading, 200) && /^[ぁ-ゖー]+$/u.test(part.reading));
+  }
+  ensure(ruby.map(part => typeof part === 'string' ? part : part.base).join('') === u.ja);
+}
 const maxPack = 512 * 1024;
 const maxClip = 4 * 1024 * 1024;
 function ensure(ok) { if (!ok) throw new Error('Invalid lesson package'); }
@@ -30,7 +47,8 @@ function validateLesson(data) {
     if (u.studyCard !== undefined) {
       ensure(u.studyCard && ['front', 'pattern', 'contrast'].every(k => textOK(u.studyCard[k], 500)));
     }
-    for (const s of speeds) {
+    validateParallel(u);
+    for (const s of tracksFor(u)) {
       const c = u.audio?.[s];
       ensure(typeof c?.sha256 === 'string' && digestPattern.test(c.sha256));
       ensure(Number.isSafeInteger(c.bytes) && c.bytes > 0 && c.bytes <= maxClip);
@@ -53,6 +71,9 @@ function validateLesson(data) {
     ensure(Array.isArray(c.examples) && c.examples.length > 0 && c.examples.length <= 4 && c.examples[0]?.id === u.id);
     ensure(c.examples.every(e => e && seen.has(e.id) && textOK(e.zh, 500)) && new Set(c.examples.map(e => e.id)).size === c.examples.length);
   }
+  for (const u of data.units) {
+    if (u.parallel && u.fullCard) ensure(u.fullCard.examples.every(e => data.units.find(v => v.id === e.id)?.parallel));
+  }
   return data;
 }
 function releaseDir(slug, digest) {
@@ -64,9 +85,9 @@ async function readVersion(root, slug, digest) {
   const data = validateLesson(JSON.parse(await readPinned(root, dir + '/lesson.json', digest, maxPack)));
   ensure(data.slug === slug);
   return { data, digest, async readClip(name) {
-    const match = /^([a-z0-9-]+)-(normal|slow)\.wav$/.exec(name);
+    const match = /^([a-z0-9-]+)-(normal|slow|en)\.wav$/.exec(name);
     const unit = match && data.units.find(u => u.id === match[1]);
-    if (!unit) return null;
+    if (!unit || !tracksFor(unit).includes(match[2])) return null;
     const c = unit.audio[match[2]];
     return readPinned(root, dir + '/audio/' + name, c.sha256, c.bytes);
   } };
@@ -96,4 +117,4 @@ async function listLessons(root) {
   return out.sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
 }
 
-module.exports = { library, maxPack, maxClip, speeds, speakers, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };
+module.exports = { library, maxPack, maxClip, speeds, tracksFor, speakers, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };

@@ -468,3 +468,20 @@ test('lesson quick phrase and optional reference links are validated and escaped
   assert.match(html, /<details open id="item-word-031"/);
   assert.match(html, /rel="noopener noreferrer">Example &lt;one&gt;/);
 });
+
+test('parallel cards require exact Japanese surfaces, kanji-only readings and pinned English audio', () => {
+  const { validateLesson } = require('../../services/handbooks/lessonLibrary');
+  const clip = { bytes: 64, sha256: '0'.repeat(64) };
+  const valid = { en: 'I can read.', ruby: [{ base: '読', reading: 'よ' }, 'めます。'] };
+  const pack = (parallel, en = clip) => ({ format: 'nursery-lesson/v1', slug: 'example', order: 1,
+    title: 'T', intro: 'I', units: [{ id: 'one', kind: '表达', cue: 'C', topic: 'T', note: 'N',
+      ja: '読めます。', reading: 'よめます。', parallel, audio: { normal: clip, slow: clip, en } }] });
+  assert.doesNotThrow(() => validateLesson(pack(valid)));
+  for (const bad of [null, { ...valid, en: '' }, { ...valid, ruby: ['読めます。'] },
+    { ...valid, ruby: [{ base: '読め', reading: 'よめ' }, 'ます。'] },
+    { ...valid, ruby: [{ base: '読', reading: '<b>' }, 'めます。'] }, { ...valid, ruby: ['Text'] }]) {
+    assert.throws(() => validateLesson(pack(bad)));
+  }
+  assert.throws(() => validateLesson(pack(valid, { ...clip, sha256: 'bad' })));
+  assert.throws(() => validateLesson(pack(undefined)));
+});

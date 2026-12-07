@@ -4,7 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
 const { readBounded, readPinned } = require('../../services/handbooks/nursery');
-const { library, speeds, maxPack, slugOK, validateLesson, releaseDir, readVersion } = require('../../services/handbooks/lessonLibrary');
+const { library, tracksFor, maxPack, slugOK, validateLesson, releaseDir, readVersion } = require('../../services/handbooks/lessonLibrary');
 
 function pcmDuration(b) {
   if (b.length < 44 || b.toString('ascii', 0, 4) !== 'RIFF' || b.toString('ascii', 8, 12) !== 'WAVE' ||
@@ -38,14 +38,14 @@ async function inspect(pack, copyTo = null) {
   }
   for (const u of data.units) {
     let normal = 0;
-    for (const speed of speeds) {
+    for (const speed of tracksFor(u)) {
       const c = u.audio[speed];
       const rel = 'audio/' + u.id + '-' + speed + '.wav';
       const b = await readPinned(pack, rel, c.sha256, c.bytes);
       if (b.length !== c.bytes) throw new Error('Invalid WAV length: ' + rel);
       const duration = pcmDuration(b);
       if (speed === 'normal') normal = duration;
-      else if (duration <= normal) throw new Error('Slow recording is not longer: ' + rel);
+      else if (speed === 'slow' && duration <= normal) throw new Error('Slow recording is not longer: ' + rel);
       if (copyTo) await fs.writeFile(path.join(copyTo, rel), b, { mode: 0o600 });
     }
   }
@@ -90,7 +90,7 @@ async function change(action, root, slug, digest, pack) {
       } finally { await fs.rm(tmp, { recursive: true, force: true }); }
     }
     const release = await readVersion(root, slug, digest);
-    for (const u of release.data.units) for (const speed of speeds) await release.readClip(u.id + '-' + speed + '.wav');
+    for (const u of release.data.units) for (const speed of tracksFor(u)) await release.readClip(u.id + '-' + speed + '.wav');
     const temp = path.join(active, '.' + randomUUID());
     try {
       await fs.writeFile(temp, JSON.stringify({ digest }) + '\n', { flag: 'wx', mode: 0o600 });

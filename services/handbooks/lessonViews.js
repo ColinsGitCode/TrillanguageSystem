@@ -31,12 +31,18 @@ function markButton(slug, id, token = '') {
     '" data-mark-token="' + escape(token) + '" aria-pressed="' + Boolean(token) + '">' + (token ? '已标记 · 取消' : '还想练') +
     '</button><span role="status"></span></div>';
 }
+function rubyText(parts) {
+  return parts.map(part => typeof part === 'string' ? escape(part) :
+    '<ruby>' + escape(part.base) + '<rt>' + escape(part.reading) + '</rt></ruby>').join('');
+}
 function unitView(slug, base, u, marked, open) {
   const card = u.studyCard;
   const frontId = 'card-' + u.id;
   const details = '<details' + (open ? ' open' : '') + ' id="' + anchor(slug, u.id) + '" data-clip="' + base + '/' + u.id + '">';
   const answer = '<div class="answer">' + (card ? '<p class="face-label">答案面 · 日本語</p>' : '') +
-    '<p class="ja" lang="ja">' + escape(u.ja) + '</p><p class="read" lang="ja">' + escape(u.reading) + '</p>' +
+    '<p class="ja" lang="ja">' + (u.parallel ? rubyText(u.parallel.ruby) : escape(u.ja)) + '</p>' +
+    (u.parallel ? '<p class="lesson-en" lang="en">' + escape(u.parallel.en) + '</p>' :
+      '<p class="read" lang="ja">' + escape(u.reading) + '</p>') +
     (card ? '<dl class="card-breakdown"><dt>句型</dt><dd lang="ja">' + escape(card.pattern) +
       '</dd><dt>用法</dt><dd>' + escape(u.note) + '</dd><dt>易混点</dt><dd>' + escape(card.contrast) + '</dd></dl>' : '<p>' + escape(u.note) + '</p>') +
     (u.originalZh ? '<small>笔记原译：' + escape(u.originalZh) + '</small>' : '') +
