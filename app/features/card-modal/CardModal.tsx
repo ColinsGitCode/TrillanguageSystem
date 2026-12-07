@@ -1059,9 +1059,9 @@ export function CardModal({
                 )}
                 {cardContent}
                 {Boolean(lesson?.related?.length) && <section className="lesson-related" aria-label="更多例句">
-                  <h2>更多例句</h2>
+                  <h2><span>更多例句</span></h2>
                   {lesson?.related?.map((sentence, index) => <LessonCardLead key={sentence.normal} lead={sentence}
-                    label={'例句' + (index + 1)} onClick={handleContentClick} />)}
+                    label={'例句' + (index + 1)} variant="related" onClick={handleContentClick} />)}
                 </section>}
                 {lesson && <p className="lesson-card-source">出自：{lesson.lessonTitle}</p>}
               </div>

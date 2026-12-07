@@ -58,21 +58,49 @@ export function LessonCardPager({ lesson }: { lesson: LessonSource }) {
 }
 
 /** Lead and related examples share the same script, languages and audio controls. */
-export function LessonCardLead({ lead, onClick, label = '这一句' }: { label?: string; lead: NonNullable<LessonSource['lead']>; onClick: (event: ReactMouseEvent<HTMLDivElement>) => void }) {
+export function LessonCardLead({
+  lead,
+  onClick,
+  label = '这一句',
+  variant = 'lead',
+}: {
+  label?: string;
+  lead: NonNullable<LessonSource['lead']>;
+  onClick: (event: ReactMouseEvent<HTMLDivElement>) => void;
+  variant?: 'lead' | 'related';
+}) {
   return (
-    <div className="lesson-card-lead" role="group" aria-label={label} onClick={onClick}>
-      <p className="lesson-lead-ja" lang="ja">{lead.ruby ? lead.ruby.map((part, i) =>
-        typeof part === 'string' ? part : <ruby key={i}>{part.base}<rt>{part.reading}</rt></ruby>) : lead.ja}</p>
-      {!lead.ruby && <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>}
-      <div className="lesson-lead-audio">
-        <button type="button" className="audio-btn" data-src={lead.normal} aria-label={label + '：正常朗读'}><Play aria-hidden="true" />正常</button>
-        <button type="button" className="audio-btn" data-src={lead.slow} aria-label={label + '：慢速朗读'}><Play aria-hidden="true" />慢速</button>
+    <div className={`lesson-card-lead${variant === 'related' ? ' is-related' : ''}`} role="group" aria-label={label} onClick={onClick}>
+      {variant === 'related' && <span className="lesson-related-badge" aria-hidden="true">{label}</span>}
+      <div className="lesson-lang-row" data-lang="ja">
+        <span className="lesson-lang-tag" aria-hidden="true">JA</span>
+        <div className="lesson-lang-copy">
+          <p className="lesson-lead-ja" lang="ja">{lead.ruby ? lead.ruby.map((part, i) =>
+            typeof part === 'string' ? part : <ruby key={i}>{part.base}<rt>{part.reading}</rt></ruby>) : lead.ja}</p>
+          {!lead.ruby && <p className="lesson-card-kana lesson-lead-kana" lang="ja">{lead.reading}</p>}
+        </div>
+        <div className="lesson-lead-audio">
+          <button type="button" className="audio-btn is-ja" data-src={lead.normal} aria-label={label + '：正常朗读'}><Play aria-hidden="true" />正常</button>
+          <button type="button" className="audio-btn is-ja" data-src={lead.slow} aria-label={label + '：慢速朗读'}><Play aria-hidden="true" />慢速</button>
+        </div>
       </div>
-      {lead.en && <div className="lesson-english">
-        <p lang="en">{lead.en}</p>
-        <button type="button" className="audio-btn" data-src={lead.enAudio} aria-label={label + '：英语朗读'}><Play aria-hidden="true" />英语朗读</button>
-      </div>}
-      <p className="lesson-card-zh lesson-lead-zh" lang="zh">{lead.zh}</p>
+      {lead.en && (
+        <div className="lesson-lang-row lesson-english" data-lang="en">
+          <span className="lesson-lang-tag" aria-hidden="true">EN</span>
+          <div className="lesson-lang-copy">
+            <p lang="en">{lead.en}</p>
+          </div>
+          <div className="lesson-lead-audio">
+            <button type="button" className="audio-btn is-en" data-src={lead.enAudio} aria-label={label + '：英语朗读'}><Play aria-hidden="true" />英语</button>
+          </div>
+        </div>
+      )}
+      <div className="lesson-lang-row" data-lang="zh">
+        <span className="lesson-lang-tag" aria-hidden="true">中</span>
+        <div className="lesson-lang-copy">
+          <p className="lesson-card-zh lesson-lead-zh" lang="zh">{lead.zh}</p>
+        </div>
+      </div>
     </div>
   );
 }
