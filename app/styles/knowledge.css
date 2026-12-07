@@ -744,3 +744,121 @@
 .knowledge-open-learning svg:last-child {
   margin-left: auto;
 }
+
+@media (max-width: 1040px) {
+  .knowledge-command-bar {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .knowledge-workbench {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+
+  .knowledge-result-list {
+    max-height: 280px;
+  }
+
+  .knowledge-candidate-grid,
+  .knowledge-resolution-editor fieldset {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .knowledge-command-bar {
+    padding: 12px;
+  }
+
+  .knowledge-command-meta {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .knowledge-segments {
+    flex-wrap: wrap;
+  }
+
+  .knowledge-segments button,
+  .knowledge-resolution-trigger {
+    min-height: 38px;
+  }
+
+  .knowledge-command-bar label {
+    grid-template-columns: 22px minmax(0, 1fr);
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  .knowledge-command-bar select {
+    grid-column: 1 / -1;
+    height: 40px;
+    padding: 0 4px;
+    border-left: 0;
+    border-top: 1px solid var(--color-border);
+  }
+
+  .knowledge-command-bar label > button {
+    grid-column: 1 / -1;
+    height: 44px;
+  }
+
+  .knowledge-point-head {
+    grid-template-columns: 1fr;
+    min-height: 0;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .knowledge-point-head h2 {
+    font-size: 22px;
+  }
+
+  .knowledge-stat-row {
+    flex-wrap: wrap;
+  }
+
+  .knowledge-start-state {
+    padding: 24px 16px;
+  }
+
+  .knowledge-start-state > div {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .knowledge-start-state button,
+  .knowledge-item-list button,
+  .knowledge-open-learning,
+  .knowledge-resolution-editor > header button,
+  .knowledge-resolution-editor > footer button {
+    min-height: 44px;
+  }
+
+  .knowledge-candidate-grid,
+  .knowledge-resolution-editor fieldset {
+    grid-template-columns: 1fr;
+  }
+
+  .knowledge-resolution-editor > header {
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .knowledge-resolution-editor > section,
+  .knowledge-resolution-editor > fieldset,
+  .knowledge-resolution-boundary {
+    margin: 12px 14px 0;
+  }
+
+  .knowledge-resolution-editor > footer {
+    flex-wrap: wrap;
+    padding: 12px 14px;
+  }
+
+  .knowledge-resolution-review {
+    width: calc(100vw - 24px);
+  }
+}

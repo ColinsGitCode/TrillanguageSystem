@@ -55,3 +55,32 @@
 .dictionary-form-error { margin: 0 22px 12px; color: var(--color-danger); }
 .dictionary-dialog footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--color-border); }
 .dictionary-dialog footer button:not(.dictionary-primary) { min-height: 34px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg-surface); cursor: pointer; }
+
+@media (max-width: 960px) {
+  .dictionary-workbench { grid-template-columns: 1fr; min-height: 0; }
+  .dictionary-toolbar { grid-template-columns: minmax(0, 1fr) auto; }
+  .dictionary-toolbar > select { grid-column: 1 / -1; min-height: 38px; }
+  .dictionary-table { overflow-x: auto; }
+}
+
+@media (max-width: 760px) {
+  .dictionary-summary { grid-template-columns: 1fr; }
+  .dictionary-summary > div { min-height: 56px; border-right: 0; border-bottom: 1px solid var(--color-border); }
+  .dictionary-summary > div:last-child { border-bottom: 0; }
+  .dictionary-entries > header { flex-wrap: wrap; gap: 8px; }
+  .dictionary-toolbar { grid-template-columns: 1fr; }
+  .dictionary-toolbar label, .dictionary-toolbar > select, .dictionary-primary { min-height: 44px; height: auto; }
+  .dictionary-segments { overflow-x: auto; }
+  .dictionary-segments button { min-height: 38px; flex: 1 0 auto; }
+  .dictionary-table { overflow-x: visible; }
+  .dictionary-table-head { display: none; }
+  .dictionary-table-row { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 14px; align-items: start; }
+  .dictionary-table-row > span:nth-child(1),
+  .dictionary-table-row > span:nth-child(2),
+  .dictionary-table-row > span:nth-child(3) { grid-column: 1 / -1; }
+  .dictionary-row-actions button { width: 44px; height: 44px; }
+  .dictionary-form-grid { grid-template-columns: 1fr; padding: 8px 16px 16px; }
+  .dictionary-dialog form > header { padding: 16px 16px 10px; }
+  .dictionary-dialog footer { flex-wrap: wrap; padding: 12px 16px; }
+  .dictionary-dialog footer button:not(.dictionary-primary) { min-height: 44px; }
+}
