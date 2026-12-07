@@ -48,6 +48,9 @@
 .kind-tag { display: inline-block; margin-right: 6px; padding: 0 7px; color: var(--color-text-secondary); border: 1px solid var(--color-border-strong); border-radius: var(--radius-full); font-size: 12px; font-weight: 650; line-height: 1.5; vertical-align: 1px; white-space: nowrap; }
 .handbook .answer { margin: 0 16px; border-top: 1px solid var(--color-border); padding: 12px 0; }
 .handbook .ja { margin: 0; font: 600 22px/1.55 var(--font-ja); }
+.handbook .ja:has(ruby) { line-height: 2; }
+.handbook .ja rt { font-size: .5em; font-weight: 450; color: var(--color-text-secondary); user-select: none; -webkit-user-select: none; }
+.handbook .lesson-en { margin: 6px 0 0; color: var(--color-text-secondary); font-size: 15px; line-height: 1.5; }
 .handbook .read { margin: 4px 0; }
 .unit-card { margin: 12px; padding: clamp(16px, 3vw, 28px); border: 1px solid var(--color-border); border-inline-start: 4px solid var(--color-lang-ja); border-radius: var(--radius-lg); background: var(--color-bg-canvas); scroll-margin-top: 12px; }
 .unit-card .face-label { display: flex; align-items: center; gap: 12px; color: var(--color-text-secondary); font-size: 13px; margin: 0 0 10px; }

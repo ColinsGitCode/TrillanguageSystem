@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   CalendarCheck2,
   BookType,
   Factory,
@@ -401,7 +402,7 @@ export function ProductShell({ active, title, children, focusMode = false, title
                 <NotebookTabs aria-hidden="true" /><span className="sidebar-nav-label">保育园日语</span>
               </a>
               <a href="/handbook/life/lessons" aria-label="生活日语" title={sidebarCompact ? '生活日语' : undefined}>
-                <BookType aria-hidden="true" /><span className="sidebar-nav-label">生活日语</span>
+                <BookOpen aria-hidden="true" /><span className="sidebar-nav-label">生活日语</span>
               </a>
             </>
           )}

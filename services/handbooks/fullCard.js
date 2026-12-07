@@ -40,7 +40,8 @@ function project({ data, digest }, unit, place = null, mark = null) {
     ...(mark ? { mark } : {}), markdown: [
     '# ' + text(c.title), '## 1. 要点（中文）',
     '- **语法点**: ' + text(c.point), '- **核心结构**: ' + text(c.structure), '- **使用场景**: ' + text(c.scene), '- **怎么用**: ' + text(c.usage),
-    ...(examples.length ? ['## 2. 更多例句', ...examples] : []), '## 3. 常见误用（中文）', ...c.mistakes.map(s => '- ' + text(s)),
+    ...(examples.length ? ['## 2. 更多例句', ...examples] : []),
+    (examples.length ? '## 3. 常见误用（中文）' : '## 2. 常见误用（中文）'), ...c.mistakes.map(s => '- ' + text(s)),
   ].join('\n') };
 }
 
