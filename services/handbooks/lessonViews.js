@@ -1,6 +1,7 @@
 'use strict';
 
-const { home, saved, escape, page, header, chevron } = require('./lessonShell');
+const { nursery, forSlug } = require('./collections');
+const { escape, page, header, chevron } = require('./lessonShell');
 
 // Scene and grammar lessons are numbered separately, so publishing a scene lesson never renumbers a grammar lesson.
 const lessonGroups = [{ key: 'scene', label: '场景与表达', short: '场景' }, { key: 'grammar', label: '语法', short: '语法' }];
@@ -25,14 +26,15 @@ function speakerTag(u) {
 const kindTag = u => (u.kind === '练习' ? '<span class="kind-tag">练习</span>' : '');
 function anchor(slug, id) { return (slug === 'core-30' ? 'nursery-core-' : 'item-') + id; }
 function markButton(slug, id, token = '') {
+  const { saved } = forSlug(slug);
   return '<div class="mark-action"><button type="button" disabled data-mark-url="' + saved + '/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id) +
     '" data-mark-token="' + escape(token) + '" aria-pressed="' + Boolean(token) + '">' + (token ? '已标记 · 取消' : '还想练') +
     '</button><span role="status"></span></div>';
 }
-function unitView(slug, base, u, marked) {
+function unitView(slug, base, u, marked, open) {
   const card = u.studyCard;
   const frontId = 'card-' + u.id;
-  const details = '<details id="' + anchor(slug, u.id) + '" data-clip="' + base + '/' + u.id + '">';
+  const details = '<details' + (open ? ' open' : '') + ' id="' + anchor(slug, u.id) + '" data-clip="' + base + '/' + u.id + '">';
   const answer = '<div class="answer">' + (card ? '<p class="face-label">答案面 · 日本語</p>' : '') +
     '<p class="ja" lang="ja">' + escape(u.ja) + '</p><p class="read" lang="ja">' + escape(u.reading) + '</p>' +
     (card ? '<dl class="card-breakdown"><dt>句型</dt><dd lang="ja">' + escape(card.pattern) +
@@ -54,6 +56,7 @@ function unitView(slug, base, u, marked) {
 // `saved` counts 还想练 marks per lesson (server side, the same on every device). The seen bar is
 // filled in by the catalog script from what this browser has opened, and stays hidden otherwise.
 function courseCard(l, i, saved) {
+  const { home } = forSlug(l.slug);
   const marked = saved?.get(l.slug) || 0;
   return '<a class="course-card surface" aria-labelledby="course-' + l.slug + '" href="' + home + '/' + l.slug + '" data-course="' + l.slug +
     '" data-total="' + l.units.length + '"><span class="course-sequence">第 ' + pad(i + 1) + ' 课</span><span class="course-facts">' +
@@ -62,9 +65,10 @@ function courseCard(l, i, saved) {
     '</p><span class="course-progress" data-course-progress hidden><progress max="' + l.units.length + '" value="0" aria-hidden="true"></progress>' +
     '<span data-course-seen></span></span><span class="course-foot"><span class="course-foot-label">进入课程</span>' + chevron + '</span></a>';
 }
-function catalog(lessons, saved = null) {
+function catalog(lessons, saved = null, scope = nursery) {
+  const { home } = scope;
   const groups = groupLessons(lessons);
-  return page('课程目录', 'catalog', header('学习 / 个人工作区', '保育园日语', '选一课，先看中文回想日语，再展开原句试听。') +
+  return page('课程目录', 'catalog', header('学习 / 个人工作区', scope.title, '选一课，先看中文回想日语，再展开原句试听。') +
     // Filled in by the catalog script from where this browser last read; hidden otherwise.
     '<a class="course-resume surface" data-resume hidden href="' + home + '"><span class="course-resume-label">接着学</span>' +
     '<span class="course-resume-title" data-resume-title></span><span class="course-resume-place" data-resume-place></span>' + chevron + '</a>' +
@@ -74,25 +78,30 @@ function catalog(lessons, saved = null) {
     groups.map(g => '<section class="course-group" id="lessons-' + g.key + '" data-group-short="' + g.short + '" aria-labelledby="group-' + g.key + '"><h3 class="course-group-title" id="group-' +
       g.key + '">' + g.label + ' <small>（' + g.lessons.length + ' 门）</small></h3><div class="course-grid">' + g.lessons.map((l, i) => courseCard(l, i, saved)).join('') +
       '</div></section>').join('') +
-    (!lessons.length ? '<p class="surface handbook-empty">暂无已发布课程。<a href="/handbook/nursery">打开原版 30 句</a></p>' : '') + '</section>');
+    (!lessons.length ? '<p class="surface handbook-empty">暂无已发布课程。' + (scope === nursery ? '<a href="/handbook/nursery">打开原版 30 句</a>' : '') + '</p>' : '') + '</section>', scope);
 }
 function lesson({ data: l, digest }, marked = null, place = null) {
   const groups = [...new Set(l.units.map(u => u.topic))];
+  const scope = forSlug(l.slug);
+  const { home } = scope;
   const base = home + '/' + l.slug + '/audio/' + digest;
-  return page(l.title, 'lesson', header('保育园日语 / ' + (place ? place.groupLabel + ' · 第 ' + pad(place.number) + ' 课' : '课程'), l.title, escape(l.intro)) +
+  return page(l.title, 'lesson', header(scope.title + ' / ' + (place ? place.groupLabel + ' · 第 ' + pad(place.number) + ' 课' : '课程'), l.title, escape(l.intro)) +
+    (l.resources?.length ? '<nav class="topic-links" aria-label="实用链接">' + l.resources.map(r =>
+      '<a href="' + escape(r.url) + '" target="_blank" rel="noopener noreferrer">' + escape(r.label) + '</a>').join('') + '</nav>' : '') +
     '<div class="lesson-facts"><p class="meta" data-lesson="' + l.slug + '">' + l.units.length + ' 句<span data-seen-summary hidden></span>' +
     (marked ? '' : ' · 标记暂不可用，可继续读和听') + '</p>' +
     (l.units.some(u => u.speaker) ? '<p class="speaker-legend">' + speakerTag({ speaker: 'teacher' }) + '听懂就行 · ' +
       speakerTag({ speaker: 'parent' }) + '要会开口</p>' : '') + '</div><nav class="topic-links" aria-label="按主题跳转">' +
     groups.map((t, i) => '<a href="#t' + i + '">' + escape(t) + '</a>').join('') + '</nav>' +
     groups.map((t, i) => '<section class="lesson-group" id="t' + i + '"><h2>' + escape(t) + '</h2><div class="surface">' +
-      l.units.filter(u => u.topic === t).map(u => unitView(l.slug, base, u, marked)).join('') +
+      l.units.filter(u => u.topic === t).map(u => unitView(l.slug, base, u, marked, u.id === l.quickPhraseId)).join('') +
       '</div></section>').join('') + '<nav class="lesson-end" aria-label="本课结束"><a href="#top">回到本课开头</a><a href="' + home + '">选另一课</a>' +
-    (place?.next ? '<a class="lesson-next" href="' + home + '/' + place.next.slug + '">下一课：' + escape(place.next.title) + chevron + '</a>' : '') + '</nav>');
+    (place?.next ? '<a class="lesson-next" href="' + home + '/' + place.next.slug + '">下一课：' + escape(place.next.title) + chevron + '</a>' : '') + '</nav>', scope);
 }
-function savedList(rows, lessons) {
+function savedList(rows, lessons, scope = nursery) {
+  const { home } = scope;
   const courses = new Map(lessons.map(l => [l.slug, l]));
-  return page('还想练清单', 'saved', header('保育园日语 / 个人工作区', '还想练', '<b data-saved-count>' + rows.length +
+  return page('还想练清单', 'saved', header(scope.title + ' / 个人工作区', '还想练', '<b data-saved-count>' + rows.length +
     '</b> 句 · 最近标记的在前') +
     '<p class="surface handbook-empty" data-empty' + (rows.length ? ' hidden' : '') + '>清单还是空的。<a href="' + home + '">选一门课</a>，展开句子并点「还想练」，就能在这里找到。</p>' +
     rows.map(r => {
@@ -101,6 +110,6 @@ function savedList(rows, lessons) {
       return '<article class="saved-entry surface" data-saved-entry><small>' + escape(course?.title || r.slug) + '</small>' +
         (u ? '<p><a href="' + home + '/' + r.slug + '#' + anchor(r.slug, u.id) + '">' + escape(u.cue) + '</a></p>' :
           '<p>此学习项暂不可用。保留标记后，重新发布可找回。</p>') + markButton(r.slug, r.id, r.token) + '</article>';
-    }).join(''));
+    }).join(''), scope);
 }
 module.exports = { catalog, lesson, savedList, groupLessons, lessonPlace };

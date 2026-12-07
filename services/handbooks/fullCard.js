@@ -2,6 +2,8 @@
 
 const { createHash } = require('node:crypto');
 
+const { forSlug } = require('./collections');
+
 const text = value => value.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[ch])
   .replace(/[\r\n]+/g, ' ').replace(/([\\`*_[\]()~|#])/g, '\\$1');
 // `place` is the lesson's group and number in the catalog, or null when the catalog cannot be read.
@@ -12,7 +14,7 @@ function project({ data, digest }, unit, place = null, mark = null) {
   const near = u => (u ? { id: u.id, title: u.fullCard.title } : null);
   const audio = {};
   for (const { id } of c.examples) for (const speed of ['normal', 'slow']) {
-    audio[id + '-' + speed] = '/handbook/nursery/lessons/' + data.slug + '/audio/' + digest + '/' + id + '-' + speed + '.wav';
+    audio[id + '-' + speed] = forSlug(data.slug).home + '/' + data.slug + '/audio/' + digest + '/' + id + '-' + speed + '.wav';
   }
   // The first example is the sentence itself. The reader shows it at the top of the card ("lead"),
   // so the Markdown lists only the further examples.

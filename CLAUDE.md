@@ -225,6 +225,7 @@ Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learn
 Detail: `Docs/Features/Nursery_Handbook.md`; publishing and rollback: `Docs/Operations/Nursery_Lesson_Packs.md`.
 
 - `/handbook/nursery` pages are server-rendered by `routes/nurseryHandbook.js` and `services/handbooks/`, owner workspace only, and off when `NURSERY_HANDBOOK_ENABLED=false`. Their inline scripts are allowed by SHA-256 hashes computed from each script's source at module load, so editing a script updates its hash; a new inline script must export its hash and be added to the route's policy and tests. Never loosen the policy.
+- The owner-only life Japanese catalog at `/handbook/life/lessons` shares the reader and handbook switch, but reserves `life-` slugs and separates its catalog, saved view and browser progress. Private examples stay outside Git.
 - Lessons come from the private library outside Git: `active/<slug>.json` points at a content-addressed release `releases/<slug>/<digest>/` holding a `nursery-lesson/v1` `lesson.json` and audio. Packs are checked, published, activated and withdrawn only with `scripts/handbooks/lessonPack.js`; reads verify the digest and fail closed.
 - Browsing writes nothing and creates no learning records or review tasks. The only server write is an explicit 还想练 mark in `nursery_practice_marks`; reading progress stays in the browser.
 - The lesson card reader `/lesson-card/:slug/:id` reuses CardModal through `LessonCardHost` with a `lessonSource`; only same-origin pages may frame it.

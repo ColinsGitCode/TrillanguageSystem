@@ -403,3 +403,68 @@ test('full card JSON exposes mark state for inline saving and fails closed when 
   assert.match(fullCardScript, /handbook:mark-changed/);
   assert.match(fullCardScript, /dataset\.markToken/);
 });
+
+test('life and nursery share a reader but not catalogs, marks or audio URLs', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'handbook-scopes-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  for (const slug of ['sample', 'life-sample']) {
+    const dir = path.join(root, slug);
+    await fixture(dir, slug, slug, 1);
+    const data = JSON.parse(await fs.readFile(path.join(dir, 'lesson.json')));
+    const unit = data.units[0];
+    unit.fullCard = { title: 'Example', point: 'point', structure: 'pattern', scene: 'scene', usage: 'usage',
+      mistakes: ['contrast'], examples: [{ id: unit.id, zh: 'example' }] };
+    await fs.writeFile(path.join(dir, 'lesson.json'), JSON.stringify(data));
+    await change('publish', root, slug, (await inspect(dir)).digest, dir);
+  }
+  const env = { NURSERY_HANDBOOK_ENABLED: 'true', TEXTBOOK_SOURCE_ROOT: root };
+  const marks = { list: () => ['sample', 'life-sample'].map(slug => ({ slug, id: 'word-031', token: 'fixture' })), forLesson: () => [] };
+  for (const [mode, enabled] of [['owner', true], ['sandbox', true], ['owner', false]]) {
+    const app = express();
+    app.use(createNurseryHandbookRouter({ mode }, { env: { ...env, NURSERY_HANDBOOK_ENABLED: String(enabled) }, marks }));
+    const srv = app.listen(0, '127.0.0.1'); await once(srv, 'listening');
+    t.after(() => new Promise(r => srv.close(r)));
+    const get = path => fetch('http://127.0.0.1:' + srv.address().port + path);
+    for (const [scope, slug, foreign] of [['life', 'life-sample', 'sample'], ['nursery', 'sample', 'life-sample']]) {
+      const base = '/handbook/' + scope;
+      const catalog = await get(base + '/lessons');
+      if (mode !== 'owner' || !enabled) {
+        assert.equal(catalog.status, 404);
+        assert.equal((await get(base + '/lessons/' + slug + '/cards/word-031')).status, 404);
+        continue;
+      }
+      const html = await catalog.text();
+      assert.match(html, new RegExp('data-course="' + slug + '"'));
+      assert.doesNotMatch(html, new RegExp('data-course="' + foreign + '"'));
+      assert.match(html, new RegExp('data-handbook="' + scope + '"'));
+      for (const suffix of ['', '/cards/word-031', '/audio/' + 'a'.repeat(64) + '/word-031-normal.wav'])
+        assert.equal((await get(base + '/lessons/' + foreign + suffix)).status, 404);
+      const saved = await (await get(base + '/saved')).text();
+      assert.ok(saved.includes(base + '/saved/' + slug + '/word-031'));
+      assert.ok(!saved.includes('/saved/' + foreign + '/'));
+      const card = await (await get(base + '/lessons/' + slug + '/cards/word-031')).json();
+      assert.ok(card.mark.url.startsWith(base + '/saved/'));
+      const audio = card.audio[card.lead.normal];
+      assert.ok(audio.startsWith(base + '/lessons/' + slug + '/audio/'));
+      assert.equal((await get(audio)).status, 200);
+    }
+  }
+});
+
+test('lesson quick phrase and optional reference links are validated and escaped', async t => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'life-resource-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  await fixture(dir, 'life-sample', 'Sample', 1);
+  const pack = JSON.parse(await fs.readFile(path.join(dir, 'lesson.json')));
+  const { validateLesson } = require('../../services/handbooks/lessonLibrary');
+  const { lesson } = require('../../services/handbooks/lessonViews');
+  assert.throws(() => validateLesson({ ...pack, quickPhraseId: 'missing' }));
+  for (const url of ['http://example.org', 'data:text/plain,test', 'https://user@example.org']) {
+    assert.throws(() => validateLesson({ ...pack, resources: [{ label: 'Example', url }] }));
+  }
+  const data = validateLesson({ ...pack, quickPhraseId: pack.units[0].id,
+    resources: [{ label: 'Example <one>', url: 'https://example.org/' }] });
+  const html = lesson({ data, digest: 'a'.repeat(64) });
+  assert.match(html, /<details open id="item-word-031"/);
+  assert.match(html, /rel="noopener noreferrer">Example &lt;one&gt;/);
+});

@@ -7,8 +7,6 @@ import { requestJson } from '../../lib/api/client';
 
 
 type LessonSource = NonNullable<CardSelection['lessonSource']>;
-const SEEN_KEY = 'three-lans-nursery-seen-v1';
-const LAST_KEY = 'three-lans-nursery-last-v1';
 const cardQuery = (lesson: string, slug: string, id: string) => ({
   queryKey: ['private-lesson-card', slug, id],
   queryFn: ({ signal }: { signal: AbortSignal }) => requestJson<LessonSource>(lesson + '/cards/' + encodeURIComponent(id), { signal }),
@@ -17,7 +15,10 @@ const cardQuery = (lesson: string, slug: string, id: string) => ({
 
 export default function LessonCardRoute() {
   const { slug = '', id = '' } = useParams();
-  const lesson = '/handbook/nursery/lessons/' + encodeURIComponent(slug);
+  const collection = slug.startsWith('life-') ? 'life' : 'nursery';
+  const lesson = '/handbook/' + collection + '/lessons/' + encodeURIComponent(slug);
+  const seenKey = 'three-lans-' + collection + '-seen-v1';
+  const lastKey = 'three-lans-' + collection + '-last-v1';
   const queryClient = useQueryClient();
   const query = useQuery(cardQuery(lesson, slug, id));
   // Fetch the neighbouring cards ahead of time so paging opens them at once.
@@ -34,17 +35,17 @@ export default function LessonCardRoute() {
   useEffect(() => {
     if (!loaded) return;
     try {
-      localStorage.setItem(LAST_KEY, JSON.stringify({ slug, id, n: position, total, at: Date.now() }));
+      localStorage.setItem(lastKey, JSON.stringify({ slug, id, n: position, total, at: Date.now() }));
     } catch { /* Optional. */ }
     try {
-      const all = JSON.parse(localStorage.getItem(SEEN_KEY) || '{}');
+      const all = JSON.parse(localStorage.getItem(seenKey) || '{}');
       if (!all || typeof all !== 'object' || Array.isArray(all)) return;
       const list: unknown[] = Array.isArray(all[slug]) ? all[slug] : [];
       if (list.includes(id)) return;
       all[slug] = [...list, id].slice(-500);
-      localStorage.setItem(SEEN_KEY, JSON.stringify(all));
+      localStorage.setItem(seenKey, JSON.stringify(all));
     } catch { /* Progress is optional. */ }
-  }, [loaded, slug, id, position, total]);
+  }, [loaded, slug, id, position, total, seenKey, lastKey]);
   const selection = useMemo<CardSelection | null>(() => query.data ? {
     folder: slug, baseName: id, cardType: 'grammar_ja', title: query.data.title, lessonSource: query.data,
   } : null, [query.data, slug, id]);

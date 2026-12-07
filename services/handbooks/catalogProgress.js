@@ -11,7 +11,8 @@ function mountCatalogProgress() {
     try { return JSON.parse(window.localStorage.getItem(key) || 'null'); } catch { return null; }
   };
   const cards = Array.from(document.querySelectorAll('a[data-course]'));
-  const all = read('three-lans-nursery-seen-v1');
+  const life = document.body?.dataset?.handbook === 'life';
+  const all = read(life ? 'three-lans-life-seen-v1' : 'three-lans-nursery-seen-v1');
   if (all && typeof all === 'object' && !Array.isArray(all)) {
     for (const card of cards) {
       const total = Number(card.dataset.total);
@@ -25,7 +26,7 @@ function mountCatalogProgress() {
     }
   }
   // "接着学": back to the lesson and sentence this browser read last, if that lesson is still listed.
-  const last = read('three-lans-nursery-last-v1');
+  const last = read(life ? 'three-lans-life-last-v1' : 'three-lans-nursery-last-v1');
   const box = document.querySelector('[data-resume]');
   if (!box || !last || typeof last.slug !== 'string' || typeof last.id !== 'string' || !/^[a-z0-9-]{1,80}$/.test(last.id)) return;
   const card = cards.find(c => c.dataset.course === last.slug);

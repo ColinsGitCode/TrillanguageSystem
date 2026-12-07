@@ -396,9 +396,14 @@ export function ProductShell({ active, title, children, focusMode = false, title
             <SearchCheck aria-hidden="true" /><span className="sidebar-nav-label">知识点查找</span>
           </Link>
           {workspace?.mode === 'owner' && runtimeQuery.data?.features?.nurseryHandbook && (
-            <a href="/handbook/nursery/lessons" aria-label="保育园日语" title={sidebarCompact ? '保育园日语' : undefined}>
-              <NotebookTabs aria-hidden="true" /><span className="sidebar-nav-label">保育园日语</span>
-            </a>
+            <>
+              <a href="/handbook/nursery/lessons" aria-label="保育园日语" title={sidebarCompact ? '保育园日语' : undefined}>
+                <NotebookTabs aria-hidden="true" /><span className="sidebar-nav-label">保育园日语</span>
+              </a>
+              <a href="/handbook/life/lessons" aria-label="生活日语" title={sidebarCompact ? '生活日语' : undefined}>
+                <BookType aria-hidden="true" /><span className="sidebar-nav-label">生活日语</span>
+              </a>
+            </>
           )}
           <Link className={active === 'dictionary' ? 'active' : ''} to="/dictionary" aria-current={active === 'dictionary' ? 'page' : undefined} title={sidebarCompact ? '本地词典' : undefined}>
             <BookType aria-hidden="true" /><span className="sidebar-nav-label">本地词典</span>

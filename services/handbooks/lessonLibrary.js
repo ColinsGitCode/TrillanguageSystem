@@ -36,6 +36,15 @@ function validateLesson(data) {
       ensure(Number.isSafeInteger(c.bytes) && c.bytes > 0 && c.bytes <= maxClip);
     }
   }
+  ensure(data.quickPhraseId === undefined || seen.has(data.quickPhraseId));
+  if (data.resources !== undefined) {
+    ensure(Array.isArray(data.resources) && data.resources.length <= 5);
+    for (const entry of data.resources) {
+      ensure(entry && textOK(entry.label, 100) && textOK(entry.url, 2048));
+      const url = new URL(entry.url);
+      ensure(url.protocol === 'https:' && !url.username && !url.password);
+    }
+  }
   for (const u of data.units) {
     const c = u.fullCard;
     if (c === undefined) continue;

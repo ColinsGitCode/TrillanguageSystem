@@ -24,7 +24,8 @@ function mountNurseryPlayer() {
 
   // Which sentences this browser has opened, played or read as a full card. Kept on this
   // device only (no request is sent); a missing or blocked storage just shows no progress.
-  const seenKey = 'three-lans-nursery-seen-v1';
+  const life = slug.startsWith('life-');
+  const seenKey = life ? 'three-lans-life-seen-v1' : 'three-lans-nursery-seen-v1';
   const ids = items.map(idOf);
   let seen = new Set();
   function readSeen() {
@@ -50,7 +51,7 @@ function mountNurseryPlayer() {
     if (!slug) return;
     // The catalog offers "接着学" from the last sentence opened, played or read as a card.
     try {
-      window.localStorage.setItem('three-lans-nursery-last-v1',
+      window.localStorage.setItem(life ? 'three-lans-life-last-v1' : 'three-lans-nursery-last-v1',
         JSON.stringify({ slug, id, n: items.indexOf(item) + 1, total: items.length, at: Date.now() }));
     } catch { /* Optional, like the progress below. */ }
     if (seen.has(id)) return;

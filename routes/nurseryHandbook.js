@@ -10,7 +10,7 @@ const fullCard = require('../services/handbooks/fullCard');
 const { markHash, withMarks } = require('../services/handbooks/markControls');
 const { progressHash, withProgress } = require('../services/handbooks/catalogProgress');
 
-const base = '/handbook/nursery';
+const { nursery, life, forSlug } = require('../services/handbooks/collections');
 const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 function shellPolicy(hashes, connect = false) {
   return csp.replace("style-src 'unsafe-inline'", "style-src 'self'") + '; script-src ' +
@@ -36,11 +36,15 @@ function sendAudio(req, res, bytes) {
   return res.status(206).set('Content-Range', 'bytes ' + start + '-' + end + '/' + bytes.length)
     .send(bytes.subarray(start, end + 1));
 }
-function createNurseryHandbookRouter(policy, { env = process.env, readPage = readReviewedPage, readRelease = openRelease, marks = null } = {}) {
+function collectionRouter(scope, policy, { env = process.env, readPage = readReviewedPage, readRelease = openRelease, marks = null } = {}) {
   const router = express.Router();
+  const { base } = scope;
   const source = () => env.TEXTBOOK_SOURCE_ROOT;
+  const belongs = slug => forSlug(slug) === scope;
+  const courses = async () => (await listLessons(source())).filter(l => belongs(l.slug));
+  router.param('slug', (_req, res, next, slug) => belongs(slug) ? next() : res.sendStatus(404));
   // The catalog place is a label only: an unreadable catalog must not hide a readable lesson or card.
-  const placeOf = async slug => views.lessonPlace(await listLessons(source()).catch(() => []), slug);
+  const placeOf = async slug => views.lessonPlace(await courses().catch(() => []), slug);
   async function renderLesson(res, release) {
     let marked = null;
     try { if (marks) marked = new Map(marks.forLesson(release.data.slug).map(m => [m.id, m.token])); }
@@ -48,7 +52,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     const place = await placeOf(release.data.slug);
     return playable(res, views.lesson(release, marked, place), Boolean(marked), true, release.data.units.some(u => u.fullCard));
   }
-  router.use('/lesson-card', (_req, res, next) => {
+  if (scope === nursery) router.use('/lesson-card', (_req, res, next) => {
     res.set({ 'Cache-Control': 'private, no-store', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'" });
     return nurseryEnabled(policy, env) ? next() : res.sendStatus(404);
   });
@@ -57,7 +61,7 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     if (!nurseryEnabled(policy, env)) return res.sendStatus(404);
     return next();
   });
-  router.get(shell.asset, (_req, res) => res.set('Cache-Control', 'private, max-age=31536000, immutable').type('css').send(shell.css));
+  if (scope === nursery) router.get(shell.asset, (_req, res) => res.set('Cache-Control', 'private, max-age=31536000, immutable').type('css').send(shell.css));
   router.get(base + '/lessons/:slug/cards/:id', async (req, res) => {
     const { slug, id } = req.params;
     if (!slugOK(slug) || !slugOK(id)) return res.sendStatus(404);
@@ -80,16 +84,16 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     let saved = null;
     try { if (marks) saved = marks.list().reduce((m, r) => m.set(r.slug, (m.get(r.slug) || 0) + 1), new Map()); }
     catch { /* The counts are a hint: an unreadable mark store must not hide the catalog. */ }
-    try { return res.type('html').send(withProgress(views.catalog(await listLessons(source()), saved))); }
+    try { return res.type('html').send(withProgress(views.catalog(await courses(), saved, scope))); }
     catch { return res.sendStatus(503); }
   });
   router.get(base + '/saved', async (_req, res) => {
     if (!marks) return res.sendStatus(503);
     try {
-      const rows = marks.list();
-      const lessons = rows.length ? await listLessons(source()).catch(() => []) : [];
+      const rows = marks.list().filter(r => belongs(r.slug));
+      const lessons = rows.length ? await courses().catch(() => []) : [];
       res.set('Content-Security-Policy', shellPolicy([markHash], true));
-      return res.type('html').send(withMarks(views.savedList(rows, lessons)));
+      return res.type('html').send(withMarks(views.savedList(rows, lessons, scope)));
     } catch { return res.status(503).type('text').send('暂时无法读取标记，请刷新重试。'); }
   });
   router.route(base + '/saved/:slug/:id')
@@ -134,6 +138,10 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
       return sendAudio(req, res, await release.readClip(name));
     } catch { return res.sendStatus(503); }
   });
+  if (scope === life) {
+    router.get(base, (_req, res) => res.redirect(302, scope.home));
+    return router;
+  }
   router.get(base, async (_req, res) => {
     try {
       const core = await readActive(source(), 'core-30').catch(() => null);
@@ -149,5 +157,8 @@ function createNurseryHandbookRouter(policy, { env = process.env, readPage = rea
     catch { return res.sendStatus(503); }
   });
   return router;
+}
+function createNurseryHandbookRouter(policy, options) {
+  return express.Router().use(collectionRouter(nursery, policy, options), collectionRouter(life, policy, options));
 }
 module.exports = { createNurseryHandbookRouter };
