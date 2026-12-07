@@ -62,12 +62,14 @@ function mountFullCard() {
     frame.src = link.href;
     overlay.append(frame);
     document.body.append(overlay);
-    // The reader may page to other cards of this lesson; closing returns to the last one read.
+    // The reader may page to other cards of this lesson or saved list; closing returns to the last one read.
     let lastId = null;
+    let lastSlug = null;
+    const findEntry = (slug, id) => (slug && document.getElementById('card-' + slug + '-' + id)) || (id && document.getElementById('card-' + id));
     function receive(e) {
       if (e.origin !== window.location.origin || e.source !== frame.contentWindow) return;
       if (e.data?.type === 'handbook:mark-changed' && typeof e.data.id === 'string') {
-        const btn = document.getElementById('card-' + e.data.id)?.querySelector('button[data-mark-url]');
+        const btn = findEntry(typeof e.data.slug === 'string' ? e.data.slug : '', e.data.id)?.querySelector('button[data-mark-url]');
         if (btn) {
           const tok = typeof e.data.token === 'string' ? e.data.token : '';
           btn.dataset.markToken = tok;
@@ -78,12 +80,13 @@ function mountFullCard() {
       }
       if (e.data?.type !== 'handbook:close-card') return;
       lastId = typeof e.data.id === 'string' ? e.data.id : null;
+      lastSlug = typeof e.data.slug === 'string' ? e.data.slug : null;
       overlay.close();
     }
     overlay.addEventListener('close', () => {
       window.removeEventListener('message', receive);
       overlay.remove();
-      const entry = lastId && document.getElementById('card-' + lastId);
+      const entry = findEntry(lastSlug, lastId);
       const target = entry?.querySelector('a[data-lesson-card]') || link;
       if (target !== link) target.scrollIntoView({ block: 'center' });
       target.focus({ preventScroll: true });

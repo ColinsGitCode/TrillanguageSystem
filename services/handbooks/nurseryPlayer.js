@@ -17,10 +17,11 @@ function mountNurseryPlayer() {
   }
   const info = document.querySelector('.meta');
   if (info && !info.hasAttribute('data-lesson')) info.textContent = '30 个核心表达 · 正常 / 慢速日语朗读 · 不记录进度';
+  const isSaved = document.body?.dataset.area === 'saved';
   const slug = info?.dataset.lesson || '';
-  const items = Array.from(document.querySelectorAll('details[data-clip]'));
+  const items = Array.from(document.querySelectorAll(isSaved ? '[data-saved-entry] [data-clip]' : 'details[data-clip]'));
   const idOf = item => item.dataset.clip.slice(item.dataset.clip.lastIndexOf('/') + 1);
-  const entryOf = item => item.closest('.lesson-card-entry') || item;
+  const entryOf = item => item.closest('.lesson-card-entry, [data-saved-entry]') || item;
 
   // Which sentences this browser has opened, played or read as a full card. Kept on this
   // device only (no request is sent); a missing or blocked storage just shows no progress.
@@ -89,16 +90,18 @@ function mountNurseryPlayer() {
     window.addEventListener('storage', e => { if (e.key === seenKey) loadSeen(); });
   }
 
-  // Play every sentence of the lesson in page order with one audio element, so a phone that
+  // Play every sentence of the lesson or saved list in page order with one audio element, so a phone that
   // allowed the first tap keeps playing the rest. A tap on any single clip stops it.
-  if (slug && items.length > 1) {
+  if ((slug || isSaved) && items.length > 1) {
+    const seqLabel = isSaved ? '整单连播' : '整课连播';
+    const liveItems = () => items.filter(el => el.isConnected);
     const bar = document.createElement('div');
     bar.className = 'lesson-sequence';
     bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', '整课连播');
+    bar.setAttribute('aria-label', seqLabel);
     const title = document.createElement('span');
     title.className = 'lesson-sequence-title';
-    title.textContent = '整课连播 ' + items.length + ' 句';
+    title.textContent = seqLabel + ' ' + items.length + ' 句';
     const status = document.createElement('span');
     status.setAttribute('role', 'status');
     bar.append(title);
@@ -106,12 +109,14 @@ function mountNurseryPlayer() {
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = '▶ ' + label;
-      button.setAttribute('aria-label', '整课连播：' + label);
+      button.setAttribute('aria-label', seqLabel + '：' + label);
       button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => {
         const playingThis = current?.button === button;
         stop();
         if (playingThis) return;
+        const list = liveItems();
+        if (!list.length) return;
         const audio = new Audio();
         const run = { audio, button, status, step: null };
         current = run;
@@ -124,16 +129,17 @@ function mountNurseryPlayer() {
         }
         function playAt(i) {
           if (current !== run) return;
-          if (i >= items.length) { stop(); status.textContent = '已播完全部 ' + items.length + ' 句'; return; }
+          const activeList = liveItems();
+          if (i >= activeList.length) { stop(); status.textContent = '已播完全部 ' + activeList.length + ' 句'; return; }
           index = i;
-          const item = items[i];
+          const item = activeList[i];
           run.step?.removeAttribute('data-sequence-current');
           run.step = entryOf(item);
           run.step.setAttribute('data-sequence-current', '');
           const box = run.step.getBoundingClientRect();
           if (box.top < 0 || box.bottom > window.innerHeight) run.step.scrollIntoView({ block: 'center' });
-          const speaker = item.querySelector('.speaker-tag')?.textContent;
-          status.textContent = '第 ' + (i + 1) + ' / ' + items.length + ' 句' + (speaker ? ' · ' + speaker : '');
+          const speaker = run.step.querySelector('.speaker-tag')?.textContent;
+          status.textContent = '第 ' + (i + 1) + ' / ' + activeList.length + ' 句' + (speaker ? ' · ' + speaker : '');
           audio.src = item.dataset.clip + '-' + key + '.wav';
           markSeen(item);
           audio.play().catch(failed);
@@ -151,10 +157,21 @@ function mountNurseryPlayer() {
       bar.append(button);
     }
     bar.append(status);
-    (document.querySelector('.lesson-facts') || info).after(bar);
+    if (isSaved) {
+      const anchor = document.querySelector('.product-page-header');
+      if (anchor) anchor.after(bar);
+      document.addEventListener('handbook:saved-changed', () => {
+        if (current?.step && !current.step.isConnected) stop();
+        const remaining = liveItems().length;
+        title.textContent = seqLabel + ' ' + remaining + ' 句';
+        bar.hidden = remaining < 2;
+      });
+    } else {
+      (document.querySelector('.lesson-facts') || info).after(bar);
+    }
   }
 
-  for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"]')) {
+  for (const card of document.querySelectorAll('details[data-clip], details[id^="nursery-core-"], [data-saved-entry] [data-clip]')) {
     const english = card.querySelector('.lesson-en');
     const reading = english || card.querySelector('.read');
     if (!reading) continue;

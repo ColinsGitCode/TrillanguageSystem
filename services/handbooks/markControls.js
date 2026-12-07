@@ -40,11 +40,12 @@ function mountMarks() {
         status.textContent = result.mark ? '已加入清单' : '已从清单移除';
         const entry = btn.closest('[data-saved-entry]');
         if (entry && !result.mark) {
-          const next = entry.nextElementSibling?.querySelector('button') || entry.previousElementSibling?.querySelector('button');
+          const next = entry.nextElementSibling?.querySelector('button[data-mark-url]') || entry.previousElementSibling?.querySelector('button[data-mark-url]');
           entry.remove();
           const n = document.querySelectorAll('[data-saved-entry]').length;
           document.querySelector('[data-saved-count]').textContent = String(n);
           document.querySelector('[data-empty]').hidden = n !== 0;
+          document.dispatchEvent(new Event('handbook:saved-changed'));
           (next || document.querySelector('[data-return]')).focus();
         }
       } catch {

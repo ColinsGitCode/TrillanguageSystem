@@ -1176,7 +1176,11 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 /* Course cards: the paging bar sits below the scrolling card, always in reach. */
 .react-card-modal[data-lesson-card] { grid-template-rows: auto minmax(0, 1fr) auto; }
 .react-card-modal[data-lesson-card] .card-head-title h1:focus { outline: none; }
-.lesson-card-pagerbar { padding: 10px 28px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--color-bg-elevated); border-top: 1px solid var(--color-border); }
+.lesson-card-pagerbar { position: relative; padding: 10px 28px calc(10px + env(safe-area-inset-bottom, 0px)); background: var(--color-bg-elevated); border-top: 1px solid var(--color-border); }
+.lesson-card-progress { position: absolute; top: -1px; left: 0; right: 0; height: 2px; background: transparent; pointer-events: none; overflow: hidden; }
+.lesson-card-progress span { display: block; height: 100%; background: var(--color-primary); transition: width var(--duration-normal) var(--ease-standard); }
+.lesson-shortcut-bar { max-width: 800px; margin: 6px auto 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 12px; color: var(--color-text-tertiary); font-size: 11px; line-height: 1.4; }
+.lesson-shortcut-bar kbd { display: inline-block; padding: 1px 4px; margin-right: 2px; color: var(--color-text-secondary); background: var(--color-bg-subtle); border: 1px solid var(--color-border); border-radius: 3px; font: 600 10px/1.2 var(--font-mono); }
 .lesson-card-pager { max-width: 800px; margin: 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; }
 .lesson-card-pager > :first-child { justify-self: start; }
 .lesson-card-pager > :last-child { justify-self: end; }
@@ -1215,7 +1219,13 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .lesson-card-lead .audio-btn:hover { border-color: var(--color-primary); }
 .lesson-card-lead .audio-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .lesson-card-lead .audio-btn.is-playing { color: var(--color-text-inverse); background: var(--color-primary); border-color: var(--color-primary); }
+.lesson-card-lead .audio-btn.is-waiting { animation: lesson-shadow-pulse 1.2s ease-in-out infinite; }
+@keyframes lesson-shadow-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 .lesson-card-lead .audio-btn svg { width: 13px; height: 13px; fill: currentColor; }
+.lesson-shadow-btn { height: 36px; padding: 0 11px; display: inline-flex; align-items: center; justify-content: center; gap: 5px; color: var(--color-text-secondary); background: var(--color-bg-surface); border: 1px dashed var(--color-border-strong); border-radius: var(--radius-full); font: 600 12px/1 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.lesson-shadow-btn:hover { color: var(--color-lang-ja); border-color: var(--color-lang-ja); border-style: solid; }
+.lesson-shadow-btn[aria-pressed="true"] { color: var(--color-lang-ja); background: color-mix(in srgb, var(--color-lang-ja) 12%, var(--color-bg-surface)); border-color: var(--color-lang-ja); border-style: solid; }
+.lesson-shadow-btn svg { width: 13px; height: 13px; }
 /* Secondary related examples: softer surface, lighter border, quieter typography than the lead sentence. */
 .lesson-related { display: grid; gap: 12px; }
 .lesson-related h2 { position: relative; margin: 4px 0 2px; font-size: 14px; font-weight: 700; line-height: 20px; color: var(--color-card-grammar-text); }
@@ -1241,10 +1251,16 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .lesson-card-tools svg { width: 16px; height: 16px; flex: none; }
 /* Each view switch says whether it is on. */
 .lesson-tool-state { margin-left: 2px; padding: 3px 7px; color: var(--color-text-secondary); background: var(--color-bg-muted); border-radius: var(--radius-full); font-size: 12px; font-weight: 650; line-height: 1; }
-.lesson-card-tools button[aria-checked="true"] .lesson-tool-state { color: var(--color-text-inverse); background: var(--color-primary); }
+.lesson-card-tools button[aria-checked="true"] .lesson-tool-state,
+.lesson-card-tools button[aria-pressed="true"] .lesson-tool-state { color: var(--color-text-inverse); background: var(--color-primary); }
 .lesson-card-tools-hint { margin: -10px 0 -14px; color: var(--color-text-tertiary); font-size: 12px; }
-/* Covered translations keep their length, so the card does not jump when one is uncovered. */
-.react-card-modal[data-hide-lesson-zh] .lesson-card-zh:not(.is-revealed) { color: transparent; background: var(--color-bg-muted); border-radius: var(--radius-sm); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+/* Covered translations or Japanese keep their length, so the card does not jump when uncovered. */
+.react-card-modal[data-hide-lesson-zh] .lesson-card-zh:not(.is-revealed),
+.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed) { color: transparent; background: var(--color-bg-muted); border-radius: var(--radius-sm); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed) rt { visibility: hidden; }
+@media (max-width: 960px), (pointer: coarse) {
+  .lesson-shortcut-bar { display: none; }
+}
 @media (max-width: 760px), (pointer: coarse) {
   .react-card-modal[data-lesson-card] .card-head-actions .icon-button { width: 44px; height: 44px; }
   .lesson-card-host .lesson-card-audio { display: flex; margin: 8px 0 4px; }
@@ -1252,7 +1268,8 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
   .lesson-card-tools { gap: 6px; }
   .lesson-card-tools button { min-height: 44px; padding: 0 11px; font-size: 13px; }
   .lesson-card-lead .audio-btn,
-  .lesson-card-lead.is-related .audio-btn { height: 44px; min-width: 92px; padding: 0 14px; font-size: 14px; }
+  .lesson-card-lead.is-related .audio-btn,
+  .lesson-shadow-btn { height: 44px; min-width: 84px; padding: 0 14px; font-size: 14px; }
 }
 @media (max-width: 760px) {
   .react-card-modal[data-lesson-card] .react-card-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 10px 12px; padding: 12px 14px; }

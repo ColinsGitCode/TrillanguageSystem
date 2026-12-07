@@ -76,7 +76,32 @@ function collectionRouter(scope, policy, { env = process.env, readPage = readRev
           mark = { url: base + '/saved/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id), token: row?.token || '' };
         } catch { /* Fail closed for marks, keep the card readable. */ }
       }
-      return res.json(fullCard.project(release, unit, await placeOf(slug), mark));
+      const projected = fullCard.project(release, unit, await placeOf(slug), mark);
+      if (req.query.from === 'saved' && marks) {
+        try {
+          const rows = marks.list().filter(r => belongs(r.slug));
+          const uniqueSlugs = [...new Set(rows.map(r => r.slug))];
+          const releases = new Map(await Promise.all(uniqueSlugs.map(async s => [
+            s,
+            s === slug ? release : await readActive(source(), s).catch(() => null),
+          ])));
+          const savedCards = [];
+          for (const r of rows) {
+            const rel = releases.get(r.slug);
+            const u = rel?.data.units.find(item => item.id === r.id);
+            if (u?.fullCard) savedCards.push({ slug: r.slug, id: u.id, title: u.fullCard.title });
+          }
+          const idx = savedCards.findIndex(item => item.slug === slug && item.id === id);
+          if (idx >= 0) {
+            projected.position = idx + 1;
+            projected.total = savedCards.length;
+            projected.prev = savedCards[idx - 1] || null;
+            projected.next = savedCards[idx + 1] || null;
+            projected.fromSaved = true;
+          }
+        } catch { /* Fail closed: keep single-lesson paging. */ }
+      }
+      return res.json(projected);
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons', async (_req, res) => {
@@ -92,8 +117,18 @@ function collectionRouter(scope, policy, { env = process.env, readPage = readRev
     try {
       const rows = marks.list().filter(r => belongs(r.slug));
       const lessons = rows.length ? await courses().catch(() => []) : [];
+      const uniqueSlugs = [...new Set(rows.map(r => r.slug))];
+      const digests = new Map();
+      if (uniqueSlugs.length) {
+        const active = await Promise.all(uniqueSlugs.map(async s => [s, await readActive(source(), s).catch(() => null)]));
+        for (const [s, rel] of active) if (rel?.digest) digests.set(s, rel.digest);
+      }
+      const courseMap = new Map(lessons.map(l => [l.slug, l]));
+      const hasFullCard = rows.some(r => Boolean(courseMap.get(r.slug)?.units.find(item => item.id === r.id)?.fullCard));
+      const html = views.savedList(rows, lessons, scope, digests);
+      if (digests.size || hasFullCard) return playable(res, html, true, true, hasFullCard);
       res.set('Content-Security-Policy', shellPolicy([markHash], true));
-      return res.type('html').send(withMarks(views.savedList(rows, lessons, scope)));
+      return res.type('html').send(withMarks(html));
     } catch { return res.status(503).type('text').send('暂时无法读取标记，请刷新重试。'); }
   });
   router.route(base + '/saved/:slug/:id')

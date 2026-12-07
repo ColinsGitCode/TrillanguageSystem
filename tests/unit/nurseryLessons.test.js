@@ -485,3 +485,61 @@ test('parallel cards require exact Japanese surfaces, kanji-only readings and pi
   assert.throws(() => validateLesson(pack(valid, { ...clip, sha256: 'bad' })));
   assert.throws(() => validateLesson(pack(undefined)));
 });
+
+test('saved list exposes direct audio clips, card overlays and cross-lesson saved paging', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-saved-play-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  const publish = async (slug, title) => {
+    const dir = path.join(tmp, slug);
+    await fixture(dir, slug, title, 1);
+    const file = path.join(dir, 'lesson.json');
+    const data = JSON.parse(await fs.readFile(file));
+    const id = data.units[0].id;
+    data.units[0].fullCard = { title: title + '卡', point: 'P', structure: 'S', scene: 'C', usage: 'U', mistakes: ['M'], examples: [{ id, zh: '译文' }] };
+    await fs.writeFile(file, JSON.stringify(data));
+    const { digest } = await inspect(dir);
+    await change('publish', root, slug, digest, dir);
+    return { digest, id };
+  };
+  const first = await publish('lesson-a', '第一课');
+  const second = await publish('lesson-b', '第二课');
+  const marks = {
+    list: () => [
+      { slug: 'lesson-b', id: second.id, token: 'tok-b' },
+      { slug: 'lesson-a', id: first.id, token: 'tok-a' },
+    ],
+    forLesson: slug => (slug === 'lesson-b' ? [{ slug, id: second.id, token: 'tok-b' }] : [{ slug, id: first.id, token: 'tok-a' }]),
+  };
+  const app = express();
+  app.use(createNurseryHandbookRouter({ mode: 'owner' }, { env: { NURSERY_HANDBOOK_ENABLED: 'true', TEXTBOOK_SOURCE_ROOT: root }, marks }));
+  const srv = app.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => new Promise(r => srv.close(r)));
+  const base = 'http://127.0.0.1:' + srv.address().port + '/handbook/nursery';
+
+  const savedRes = await fetch(base + '/saved');
+  assert.equal(savedRes.status, 200);
+  const cspHeader = savedRes.headers.get('Content-Security-Policy');
+  assert.match(cspHeader, /frame-src 'self'/);
+  assert.match(cspHeader, /media-src 'self'/);
+  const savedHtml = await savedRes.text();
+  assert.match(savedHtml, new RegExp('data-clip="/handbook/nursery/lessons/lesson-b/audio/' + second.digest + '/' + second.id + '"'));
+  assert.match(savedHtml, /data-lesson-card href="\/lesson-card\/lesson-b\/word-031\?from=saved"/);
+  assert.match(savedHtml, /data-lesson-card href="\/lesson-card\/lesson-a\/word-031\?from=saved"/);
+
+  const cardFirst = await (await fetch(base + '/lessons/lesson-b/cards/' + second.id + '?from=saved')).json();
+  assert.equal(cardFirst.fromSaved, true);
+  assert.equal(cardFirst.position, 1);
+  assert.equal(cardFirst.total, 2);
+  assert.equal(cardFirst.prev, null);
+  assert.deepEqual(cardFirst.next, { slug: 'lesson-a', id: first.id, title: '第一课卡' });
+
+  const cardSecond = await (await fetch(base + '/lessons/lesson-a/cards/' + first.id + '?from=saved')).json();
+  assert.equal(cardSecond.fromSaved, true);
+  assert.equal(cardSecond.position, 2);
+  assert.equal(cardSecond.total, 2);
+  assert.deepEqual(cardSecond.prev, { slug: 'lesson-b', id: second.id, title: '第二课卡' });
+  assert.equal(cardSecond.next, null);
+});

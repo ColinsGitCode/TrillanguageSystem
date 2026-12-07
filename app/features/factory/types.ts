@@ -122,7 +122,7 @@ export type LessonSentence = {
   ruby?: (string | { base: string; reading: string })[]; en?: string; enAudio?: string;
 };
 
-export type LessonCardNeighbor = { id: string; title: string };
+export type LessonCardNeighbor = { id: string; title: string; slug?: string };
 
 export type CardSelection = {
   folder: string;
@@ -132,9 +132,10 @@ export type CardSelection = {
   generationId?: number;
   lessonSource?: {
     title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string;
-    // Where the card sits in its lesson, so the reader can page through it.
+    // Where the card sits in its lesson (or saved list), so the reader can page through it.
     slug?: string; lessonLabel?: string | null; position?: number; total?: number; speaker?: 'teacher' | 'parent' | null;
     prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
+    fromSaved?: boolean;
     // The card's own sentence, shown first; normal/slow are keys into `audio`.
     lead?: LessonSentence | null;
     related?: LessonSentence[];

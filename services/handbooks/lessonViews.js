@@ -104,7 +104,7 @@ function lesson({ data: l, digest }, marked = null, place = null) {
       '</div></section>').join('') + '<nav class="lesson-end" aria-label="本课结束"><a href="#top">回到本课开头</a><a href="' + home + '">选另一课</a>' +
     (place?.next ? '<a class="lesson-next" href="' + home + '/' + place.next.slug + '">下一课：' + escape(place.next.title) + chevron + '</a>' : '') + '</nav>', scope);
 }
-function savedList(rows, lessons, scope = nursery) {
+function savedList(rows, lessons, scope = nursery, digests = null) {
   const { home } = scope;
   const courses = new Map(lessons.map(l => [l.slug, l]));
   return page('还想练清单', 'saved', header(scope.title + ' / 个人工作区', '还想练', '<b data-saved-count>' + rows.length +
@@ -113,9 +113,21 @@ function savedList(rows, lessons, scope = nursery) {
     rows.map(r => {
       const course = courses.get(r.slug);
       const u = course?.units.find(item => item.id === r.id);
-      return '<article class="saved-entry surface" data-saved-entry><small>' + escape(course?.title || r.slug) + '</small>' +
-        (u ? '<p><a href="' + home + '/' + r.slug + '#' + anchor(r.slug, u.id) + '">' + escape(u.cue) + '</a></p>' :
-          '<p>此学习项暂不可用。保留标记后，重新发布可找回。</p>') + markButton(r.slug, r.id, r.token) + '</article>';
+      const digest = digests?.get(r.slug) || '';
+      const entryId = 'card-' + r.slug + '-' + r.id;
+      const clipAttr = digest ? ' data-clip="' + home + '/' + r.slug + '/audio/' + digest + '/' + r.id + '"' : '';
+      return '<article class="saved-entry surface" id="' + entryId + '" data-saved-entry data-saved-key="' + escape(r.slug + '/' + r.id) + '">' +
+        '<div class="saved-entry-head"><div class="saved-entry-meta"><small>' + escape(course?.title || r.slug) + '</small>' +
+        (u ? speakerTag(u) + kindTag(u) : '') + '</div>' +
+        (u?.fullCard ? '<a class="lesson-card-open" data-lesson-card href="/lesson-card/' + r.slug + '/' + u.id + '?from=saved" aria-label="打开学习卡：' + escape(u.cue) + '">学习卡' + chevron + '</a>' : '') +
+        '</div>' +
+        (u ? '<p class="saved-entry-cue"><a href="' + home + '/' + r.slug + '#' + anchor(r.slug, u.id) + '">' + escape(u.cue) + '</a></p>' +
+          '<div class="saved-entry-body"' + clipAttr + '>' +
+          '<p class="ja" lang="ja">' + (u.parallel ? rubyText(u.parallel.ruby) : escape(u.ja)) + '</p>' +
+          (u.parallel ? '<p class="lesson-en" lang="en">' + escape(u.parallel.en) + '</p>' : '<p class="read" lang="ja">' + escape(u.reading) + '</p>') +
+          '</div>' :
+          '<p>此学习项暂不可用。保留标记后，重新发布可找回。</p>') +
+        markButton(r.slug, r.id, r.token) + '</article>';
     }).join(''), scope);
 }
 module.exports = { catalog, lesson, savedList, groupLessons, lessonPlace };

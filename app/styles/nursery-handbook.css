@@ -64,7 +64,19 @@
 .card-breakdown { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 14px; margin: 16px 0; }
 .card-breakdown dt { font-weight: 650; color: var(--color-text-secondary); }
 .card-breakdown dd { margin: 0; }
-.saved-entry, .handbook-empty { padding: var(--space-4); margin: 0 0 var(--space-3); }
+.saved-entry, .handbook-empty { padding: var(--space-4); margin: 0 0 var(--space-3); scroll-margin-top: 96px; }
+.saved-entry-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-bottom: 6px; }
+.saved-entry-meta { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.saved-entry-head > a.lesson-card-open { min-height: 36px; padding: 0 8px 0 12px; display: inline-flex; align-items: center; gap: 2px; color: var(--color-primary); background: var(--color-bg-surface); border: 1px solid var(--color-border); border-radius: var(--radius-full); font-size: 13px; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.saved-entry-head > a.lesson-card-open:hover { border-color: var(--color-primary); }
+.saved-entry-head > a.lesson-card-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.saved-entry-cue { margin: 0 0 10px; font-size: 16px; font-weight: 600; }
+.saved-entry-body { padding: 10px 0 2px; border-top: 1px solid var(--color-border); }
+.saved-entry-body .ja { font-size: 20px; }
+.saved-entry .mark-action { margin: 8px 0 0; }
+@media (max-width: 760px), (pointer: coarse) {
+  .saved-entry-head > a.lesson-card-open { min-height: 44px; padding: 0 10px 0 14px; }
+}
 @media (max-width: 760px) {
   .handbook .react-sidebar { position: static; transform: none; width: auto; height: auto; box-shadow: none; border: 0; border-bottom: 1px solid var(--color-border); padding: 12px 16px 8px; gap: 4px; }
   .handbook .react-sidebar .brand-block { padding: 0; }
