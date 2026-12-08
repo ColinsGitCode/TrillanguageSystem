@@ -234,6 +234,11 @@ function createCardGenerationUseCase(customPorts = {}) {
           stateVersion: 'learning-admission-v1',
           disposition: admission.status === 'review-required' ? 'exclude' : 'create-items',
         };
+        dbData.learningAdmission.studyUnits = ports.buildStudyUnits({
+          cardType: dbData.generation.cardType,
+          admissionStatus: dbData.learningAdmission.status,
+          markdown: dbData.generation.markdownContent,
+        });
         generationId = ports.insertGeneration(dbData);
         ports.validatePersistedAdmission({
           generation: ports.getGenerationById(generationId),

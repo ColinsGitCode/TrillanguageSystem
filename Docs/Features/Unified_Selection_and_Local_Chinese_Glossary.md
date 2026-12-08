@@ -91,7 +91,7 @@ Migration `013_local_glossary.sql` 新增：
 - `local_glossary_entries`：人工确认后的活动/归档词条；
 - `local_glossary_proposals`：DeepSeek 候选与人工裁决审计。
 
-Migration `014_local_dictionary.sql` 新增 `local_dictionary_entries`。仓库内的 `services/localGlossary/dictionaries/local-en-ja-zh-v2.json` 是一份原创简明启动词典，不包含第三方词典内容；新启动版本写入后会把同一来源的旧版本标为 `retired`。
+Migration `014_local_dictionary.sql` 新增 `local_dictionary_entries`。仓库内的 `database/seeds/local-en-ja-zh-v2.json` 是一份原创简明启动词典（作为该表的种子数据，与 schema 一起版本化），不包含第三方词典内容；新启动版本写入后会把同一来源的旧版本标为 `retired`。
 
 授权的第三方词典通过 `npm run dictionary:import:open` 导入，默认先 dry-run：
 
@@ -134,7 +134,7 @@ HTTP contract：
 - `services/localGlossary`：规范化、分层查询、人工词条和 AI proposal 工作流；
 - `services/storage/db/localGlossary.js`：SQLite 行映射与原子写入；
 - `services/storage/db/localDictionary.js`：只读词典查询与版本化导入；
-- `services/localGlossary/localDictionaryCatalog.js`：词典目录格式校验与启动词典加载；
+- `services/storage/db/localDictionaryCatalog.js`：启动词典的格式校验与加载（数据库初始化时写入）；
 - `routes/localGlossary.js`：薄 HTTP adapter；
 - `SelectionGlossaryInline.tsx`：选区工具条中的查询、人工编辑和候选确认；
 - `PronunciationCardContent.tsx`：日语 hover 读音与整词选择，不保存中文释义。

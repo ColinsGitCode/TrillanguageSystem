@@ -116,6 +116,7 @@ function createHarness(overrides = {}) {
       { namespace: 'lang', value: 'en', normalizedValue: 'en' },
       { namespace: 'src', value: 'input', normalizedValue: 'input' },
     ],
+    buildStudyUnits: ({ cardType, admissionStatus }) => [`${cardType}:${admissionStatus}`],
     insertGeneration: (data) => {
       calls.persistedData = data;
       return 42;
@@ -191,6 +192,7 @@ test.describe('executeCardGeneration application use case', () => {
       decisionVersion: 'card-admission-v1',
       stateVersion: 'learning-admission-v1',
       disposition: 'create-items',
+      studyUnits: ['trilingual:eligible'],
     });
     assert.deepEqual(calls.marks, ['fileSave', 'audioGenerate']);
     assert.equal(calls.cleanupCalls.length, 0);
@@ -247,6 +249,7 @@ test.describe('executeCardGeneration application use case', () => {
       decisionVersion: 'card-admission-v1',
       stateVersion: 'learning-admission-v1',
       disposition: 'exclude',
+      studyUnits: ['trilingual:unresolved'],
     });
   });
 

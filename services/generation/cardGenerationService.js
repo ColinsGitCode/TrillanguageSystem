@@ -17,7 +17,8 @@ const { enforceJapaneseHeadwordInMarkdown } = require('./japaneseHeadwordGuard')
 const deepseekService = require('../llm/deepseekService');
 const { buildBaseName, ensureTodayDirectory, ensureFolderDirectory } = require('../storage/fileManager');
 const { renderHtmlFromMarkdown, buildAudioTasksFromMarkdown, prepareMarkdownForCard } = require('./htmlRenderer');
-const { TokenCounter, QualityChecker, PromptParser } = require('../observability/observabilityService');
+const { TokenCounter, PromptParser } = require('../observability/observabilityService');
+const { QualityChecker } = require('./qualityChecker');
 
 const {
   DEFAULT_DEEPSEEK_MODEL,

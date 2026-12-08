@@ -27,13 +27,13 @@ const localGlossaryDomain = require('./db/localGlossary');
 const localDictionaryDomain = require('./db/localDictionary');
 const localGlossaryFeedbackDomain = require('./db/localGlossaryFeedback');
 const languageMetadataDomain = require('./db/languageMetadata');
-const { readCatalog } = require('../localGlossary/localDictionaryCatalog');
+const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
 const kgSourceSyncJobsDomain = require('./db/kgSourceSyncJobs');
 const legacySchema = require('./db/legacySchema');
 const statisticsDomain = require('./db/statistics');
 const { runWithSqliteBusyRetry } = require('./sqliteBusyRetry');
-const { normalizeTagValue } = require('../dataPreparation/rules');
+const { normalizeTagValue } = require('../../lib/cardContent');
 const {
   SQLITE_BUSY_TIMEOUT_MS,
   SQLITE_BUSY_RETRY_MAX,

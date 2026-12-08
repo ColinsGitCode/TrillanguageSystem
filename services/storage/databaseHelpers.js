@@ -5,10 +5,10 @@
 
 const crypto = require('crypto');
 const path = require('path');
-const { normalizeAudioExtension } = require('../generation/audioFormat');
+const { normalizeAudioExtension } = require('../../lib/audioFormat');
 const log = require('../../lib/logger').child({ module: 'svc/db-helpers' });
 const { normalizeCardType, RECORDS_TIMEZONE } = require('../../lib/serverConfig');
-const { folderNameToGenerationDate } = require('../dataPreparation/rules');
+const { folderNameToGenerationDate } = require('../../lib/cardContent');
 
 const RECORDS_PATH = process.env.RECORDS_PATH || '/data/trilingual_records';
 const RESOLVED_RECORDS_PATH = path.resolve(RECORDS_PATH);

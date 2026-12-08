@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 require('dotenv').config();
-const { normalizeAudioExtension } = require('./audioFormat');
+const { normalizeAudioExtension } = require('../../lib/audioFormat');
 const { getSharedTtsCoordinator } = require('./ttsRequestCoordinator');
 
 const EN_TTS_ENDPOINT = process.env.TTS_EN_ENDPOINT || process.env.TTS_API_ENDPOINT;

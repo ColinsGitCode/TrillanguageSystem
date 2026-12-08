@@ -7,9 +7,7 @@
 
 const { safeJsonParse } = require('./helpers');
 const cardTags = require('./cardTags');
-const { contentHash } = require('../../dataPreparation/rules');
-const { expandStudyUnits, stableJson } = require('../../learning/application/materializeStudyItems');
-const { getScenarioExpressionCount } = require('../../../lib/scenarioCardContract');
+const { contentHash } = require('../../../lib/cardContent');
 const { enqueueJob: enqueueKgSourceSyncJob } = require('./kgSourceSyncJobs');
 const log = require('../../../lib/logger').child({ module: 'svc/db/generations' });
 const CARDS_FACTORY_SCOPE = `g.card_type <> 'textbook_track'`;
@@ -114,13 +112,12 @@ function insertGeneration(db, data) {
           disposition: admission.disposition,
           timestamp,
         });
-        const units = expandStudyUnits({
-          cardType: genData.cardType,
-          recommendation: { status: admission.status },
-          scenarioExpressionCount: genData.cardType === 'scenario_phrase'
-            ? getScenarioExpressionCount(genData.markdownContent)
-            : undefined,
-        });
+        // The caller computes the units (see buildOnlineStudyUnits); storage only
+        // writes them inside this transaction.
+        const units = admission.studyUnits;
+        if (!Array.isArray(units)) {
+          throw new Error('learning admission must carry the study units computed by the caller');
+        }
         const insertStudyItem = db.prepare(`
           INSERT INTO study_items(
             generation_id, source_generation_id, unit_key, unit_kind, unit_locator_json,
@@ -133,7 +130,7 @@ function insertGeneration(db, data) {
             generationId,
             unit.unitKey,
             unit.unitKind,
-            stableJson(unit.locator),
+            unit.locatorJson,
             persistedContentHash,
             timestamp,
             timestamp

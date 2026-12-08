@@ -20,6 +20,7 @@ const languageMetadataRuntime = require('../languageMetadata/runtime');
 const { prepareInsertData } = require('../storage/databaseHelpers');
 const { buildE2EGenerateResult } = require('../../lib/e2eFixtures');
 const { buildAdmissionTags } = require('../dataPreparation/cardTagging');
+const { buildOnlineStudyUnits } = require('../learning/application/materializeStudyItems');
 const {
   assertDuplicatePolicy,
   validateCardAdmission,
@@ -72,6 +73,7 @@ const cardGenerationPorts = {
   generateAudioBatch,
   buildPersistedAudioTasks,
   buildAdmissionTags,
+  buildStudyUnits: buildOnlineStudyUnits,
   validateCardAdmission,
   validatePersistedAdmission,
   assertDuplicatePolicy,

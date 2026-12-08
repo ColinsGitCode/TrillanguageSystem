@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const dbService = require('../../services/storage/databaseService');
 const { contentHash } = require('../../services/dataPreparation/rules');
+const { buildOnlineStudyUnits } = require('../../services/learning/application/materializeStudyItems');
 
 const recordsRoot = path.resolve(process.env.RECORDS_PATH || '');
 const folderName = 'demo';
@@ -195,6 +196,7 @@ function insertCard(card, index) {
       decisionVersion: 'public-sandbox-seed-v1',
       stateVersion: 'learning-admission-v1',
       disposition: 'create-items',
+      studyUnits: buildOnlineStudyUnits({ cardType: card.cardType, admissionStatus: 'eligible', markdown: card.markdown }),
     },
   });
 }

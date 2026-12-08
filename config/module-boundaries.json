@@ -1,32 +1,40 @@
 {
   "version": 1,
   "description": "Dependency rules checked by scripts/tests/moduleBoundaries.js (npm run check:module-boundaries, and tests/unit/moduleBoundaries.test.js). Known debt may only shrink: remove an entry once it no longer occurs.",
-  "compositionRoots": ["server.mjs", "server.js", "lib/httpRuntime.js"],
+  "compositionRoots": [
+    "server.mjs",
+    "server.js",
+    "lib/httpRuntime.js"
+  ],
   "featurePublicEntries": {
-    "card-modal": ["DeferredCardModal.tsx"],
-    "knowledge": ["knowledge-api.ts", "types.ts"],
-    "learning": ["learning-api.ts", "types.ts"],
-    "manual-tags": ["ManualTagBar.tsx"],
-    "practice": ["PracticeEntry.tsx"]
+    "card-modal": [
+      "DeferredCardModal.tsx"
+    ],
+    "knowledge": [
+      "knowledge-api.ts",
+      "types.ts"
+    ],
+    "learning": [
+      "learning-api.ts",
+      "types.ts"
+    ],
+    "manual-tags": [
+      "ManualTagBar.tsx"
+    ],
+    "practice": [
+      "PracticeEntry.tsx"
+    ]
   },
   "knownDebt": {
     "storageImportsBusiness": [
-      "services/storage/databaseHelpers.js -> services/dataPreparation/rules.js",
-      "services/storage/databaseHelpers.js -> services/generation/audioFormat.js",
-      "services/storage/databaseService.js -> services/dataPreparation/rules.js",
-      "services/storage/databaseService.js -> services/localGlossary/localDictionaryCatalog.js",
-      "services/storage/db/generations.js -> services/dataPreparation/rules.js",
-      "services/storage/db/generations.js -> services/learning/application/materializeStudyItems.js",
       "services/storage/db/textbookOperations.js -> services/textbooks/textbookErrors.js",
       "services/storage/db/textbookWorkflow.js -> services/textbooks/textbookErrors.js",
       "services/storage/db/textbooks.js -> services/textbooks/textbookErrors.js"
     ],
     "mutualServiceDomains": [
-      "services/generation <-> services/observability",
-      "services/generation <-> services/storage",
-      "services/learning <-> services/storage",
       "services/storage <-> services/textbooks"
     ],
     "importCycles": []
-  }
+  },
+  "knownDebtNotes": "The remaining entries exist because textbook workflow rules (publish, verification, review, derivation, operations) still live in services/storage/db/textbook*.js and throw the textbook domain's errors. They go away when that workflow moves into services/textbooks."
 }

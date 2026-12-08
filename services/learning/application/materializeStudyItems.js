@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { LEARNING_P0_TABLES, assertLearningP0Postconditions } = require('../../storage/db/migrationRunner');
 const {
   LEGACY_SCENARIO_EXPRESSION_COUNT,
+  getScenarioExpressionCount,
   isSupportedScenarioExpressionCount,
 } = require('../../../lib/scenarioCardContract');
 
@@ -75,6 +76,23 @@ function expandStudyUnits(card) {
     });
   }
   throw new Error(`Unsupported eligible card type: ${card.cardType}`);
+}
+
+// Study units for a card admitted online. The generation flow computes them
+// and hands them to the generation insert, which stores them in the same
+// transaction without knowing how a card expands into units.
+function buildOnlineStudyUnits({ cardType, admissionStatus, markdown }) {
+  return expandStudyUnits({
+    cardType,
+    recommendation: { status: admissionStatus },
+    scenarioExpressionCount: cardType === 'scenario_phrase'
+      ? getScenarioExpressionCount(markdown)
+      : undefined,
+  }).map((unit) => ({
+    unitKey: unit.unitKey,
+    unitKind: unit.unitKind,
+    locatorJson: stableJson(unit.locator),
+  }));
 }
 
 function validateEligibilityReport(report) {
@@ -294,6 +312,7 @@ module.exports = {
   ADMISSION_STATE_VERSION,
   EXTRACTOR_VERSION,
   buildMaterializationPlan,
+  buildOnlineStudyUnits,
   expandStudyUnits,
   materializeLearningP0,
   stableJson,

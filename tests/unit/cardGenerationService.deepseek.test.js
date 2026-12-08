@@ -83,11 +83,13 @@ async function captureDeepSeekCall(
       estimate,
       calculateCost: (usage, providerName) => ({ usage, providerName }),
     },
-    QualityChecker: {
-      check: () => ({ score: 1 }),
-    },
     PromptParser: {
       parse: () => ({ parsed: true }),
+    },
+  }));
+  restoreFns.push(installStub('../../services/generation/qualityChecker', {
+    QualityChecker: {
+      check: () => ({ score: 1 }),
     },
   }));
 

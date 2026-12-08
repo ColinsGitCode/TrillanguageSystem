@@ -14,6 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { DatabaseService } = require('../../services/storage/databaseService');
+const { buildOnlineStudyUnits } = require('../../services/learning/application/materializeStudyItems');
 
 function freshDb() {
   return new DatabaseService(':memory:');
@@ -151,6 +152,11 @@ test.describe('databaseService — generations CRUD', () => {
         decisionVersion: 'card-admission-v1',
         stateVersion: 'learning-admission-v1',
         disposition: 'create-items',
+        studyUnits: buildOnlineStudyUnits({
+          cardType: fixture.generation.cardType,
+          admissionStatus: 'eligible',
+          markdown: fixture.generation.markdownContent,
+        }),
       };
       fixture.generation.contentHash = fixture.learningAdmission.contentHash;
       const id = db.insertGeneration(fixture);
@@ -211,6 +217,11 @@ test.describe('databaseService — generations CRUD', () => {
         decisionVersion: 'card-admission-v1',
         stateVersion: 'learning-admission-v1',
         disposition: 'create-items',
+        studyUnits: buildOnlineStudyUnits({
+          cardType: fixture.generation.cardType,
+          admissionStatus: 'eligible',
+          markdown: fixture.generation.markdownContent,
+        }),
       };
       fixture.generation.contentHash = fixture.learningAdmission.contentHash;
       const id = db.insertGeneration(fixture);
@@ -234,11 +245,35 @@ test.describe('databaseService — generations CRUD', () => {
         decisionVersion: 'card-admission-v1',
         stateVersion: 'learning-admission-v1',
         disposition: 'create-items',
+        studyUnits: buildOnlineStudyUnits({
+          cardType: fixture.generation.cardType,
+          admissionStatus: 'eligible',
+          markdown: fixture.generation.markdownContent,
+        }),
       };
       assert.throws(() => db.insertGeneration(fixture), /must match generation content hash/u);
       assert.equal(db.getTotalCount(), 0);
       assert.equal(db.db.prepare('SELECT COUNT(*) AS count FROM learning_source_admissions').get().count, 0);
       assert.equal(db.db.prepare('SELECT COUNT(*) AS count FROM study_items').get().count, 0);
+    } finally { db.close(); }
+  });
+
+  test.it('rolls back the generation when the learning admission carries no study units', () => {
+    const db = freshDb();
+    try {
+      const fixture = buildGenerationFixture();
+      fixture.learningAdmission = {
+        status: 'eligible',
+        contentHash: 'c'.repeat(64),
+        reasons: ['online-admission-passed'],
+        decisionVersion: 'card-admission-v1',
+        stateVersion: 'learning-admission-v1',
+        disposition: 'create-items',
+      };
+      fixture.generation.contentHash = fixture.learningAdmission.contentHash;
+      assert.throws(() => db.insertGeneration(fixture), /must carry the study units/u);
+      assert.equal(db.getTotalCount(), 0);
+      assert.equal(db.db.prepare('SELECT COUNT(*) AS count FROM learning_source_admissions').get().count, 0);
     } finally { db.close(); }
   });
 

@@ -108,7 +108,7 @@
 - SBV2 分支可留在代码中作为封存实验路径；只有显式设置 `TTS_JA_TYPE=style_bert_vits2` 且配置 `TTS_JA_SBV2_ENDPOINT` 时才会进入。
 - 每条生成结果继续返回实际 `provider` / `model` / `voice` / `status`，避免数据库误判历史音频来源。
 
-### 6.2 `audioFormat.js`
+### 6.2 `lib/audioFormat.js`
 
 - 英文继续默认 `mp3`。
 - 日文继续默认 `wav`。

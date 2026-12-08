@@ -1,7 +1,13 @@
 'use strict';
 
-const crypto = require('node:crypto');
 const path = require('node:path');
+const {
+  contentHash,
+  folderNameToGenerationDate,
+  normalizeMarkdown,
+  normalizeTagValue,
+  sha256,
+} = require('../../lib/cardContent');
 const { parseTrilingualMarkdown } = require('../generation/markdownParser');
 const { buildAudioTasksFromMarkdown } = require('../generation/htmlRenderer');
 const {
@@ -53,18 +59,6 @@ const TOPIC_RULES = [
   ['net-slang', /摆烂|躺平|内卷|破防|上头|网红|梗|ネットスラング/iu],
 ];
 
-function normalizeMarkdown(markdown) {
-  return String(markdown || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-}
-
-function sha256(value) {
-  return crypto.createHash('sha256').update(value).digest('hex');
-}
-
-function contentHash(markdown) {
-  return sha256(normalizeMarkdown(markdown));
-}
-
 function repairMarkdownStructure(record, markdown, strategy) {
   const normalized = normalizeMarkdown(markdown);
   const lines = normalized.split('\n');
@@ -87,20 +81,6 @@ function repairMarkdownStructure(record, markdown, strategy) {
     return normalizeMarkdown(lines.join('\n'));
   }
   throw new Error(`unsupported repair strategy: ${strategy}`);
-}
-
-function folderNameToGenerationDate(folderName) {
-  const match = String(folderName || '').match(/^(\d{4})(\d{2})(\d{2})$/u);
-  if (!match) return null;
-  const [, year, month, day] = match;
-  const date = new Date(`${year}-${month}-${day}T00:00:00Z`);
-  if (Number.isNaN(date.getTime())) return null;
-  if (date.toISOString().slice(0, 10) !== `${year}-${month}-${day}`) return null;
-  return `${year}-${month}-${day}`;
-}
-
-function normalizeTagValue(value) {
-  return String(value || '').normalize('NFKC').trim().toLocaleLowerCase('und');
 }
 
 function inferLanguage(record) {

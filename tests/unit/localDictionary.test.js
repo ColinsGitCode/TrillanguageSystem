@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const { DatabaseService } = require('../../services/storage/databaseService');
-const { readCatalog } = require('../../services/localGlossary/localDictionaryCatalog');
+const { readCatalog } = require('../../services/storage/db/localDictionaryCatalog');
 const { LocalGlossaryService } = require('../../services/localGlossary/localGlossaryService');
 const localDictionaryDomain = require('../../services/storage/db/localDictionary');
 

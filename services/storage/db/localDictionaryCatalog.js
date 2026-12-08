@@ -3,7 +3,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const CATALOG_PATH = path.join(__dirname, 'dictionaries/local-en-ja-zh-v2.json');
+// The original starter dictionary is seed data of local_dictionary_entries,
+// versioned with the schema like database/schema.sql.
+const CATALOG_PATH = path.join(__dirname, '../../../database/seeds/local-en-ja-zh-v2.json');
 
 function readCatalog(filePath = CATALOG_PATH) {
   const payload = JSON.parse(fs.readFileSync(filePath, 'utf8'));
