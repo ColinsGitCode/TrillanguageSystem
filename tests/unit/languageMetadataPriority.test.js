@@ -33,10 +33,12 @@ function setup() {
   const dbService = {
     db,
     getGenerationById: () => generation,
-    getPronunciationDocument: () => ({ id: 10, revision: 1 }),
-    listPronunciationTokens: () => tokens.map((token) => ({ ...token })),
   };
-  const service = createPronunciationService({ dbService });
+  const documentStore = {
+    getDocument: () => ({ id: 10, revision: 1 }),
+    listTokens: () => tokens.map((token) => ({ ...token })),
+  };
+  const service = createPronunciationService({ dbService, documentStore });
   return { db, service };
 }
 

@@ -36,8 +36,8 @@ function parseRangeHeader(rangeHeader, size) {
   return { start, end: Math.min(end, size - 1) };
 }
 
-async function resolveOfficialAudio({ dbService, sourceRoot, assetId }) {
-  const asset = dbService.getTextbookAsset(assetId);
+async function resolveOfficialAudio({ textbookService, sourceRoot, assetId }) {
+  const asset = textbookService.getAsset(assetId);
   if (!asset) throw textbookError('TEXTBOOK_AUDIO_NOT_FOUND', 404);
   if (asset.kind !== 'official_audio') throw textbookError('TEXTBOOK_AUDIO_NOT_FOUND', 404);
   if (asset.availability !== 'available') throw textbookError('TEXTBOOK_AUDIO_UNAVAILABLE', 409);
@@ -46,13 +46,13 @@ async function resolveOfficialAudio({ dbService, sourceRoot, assetId }) {
   try {
     filePath = contract.resolveAssetPath(sourceRoot, asset.relative_path);
   } catch (error) {
-    dbService.markTextbookAssetAvailability(asset.id, 'missing');
+    textbookService.markAssetAvailability(asset.id, 'missing');
     const code = contract.contractErrorCode(error) || 'TEXTBOOK_AUDIO_NOT_FOUND';
     throw textbookError(code, 404);
   }
   const actualHash = contract.sha256File(filePath);
   if (actualHash !== asset.sha256) {
-    dbService.markTextbookAssetAvailability(asset.id, 'hash-mismatch');
+    textbookService.markAssetAvailability(asset.id, 'hash-mismatch');
     throw textbookError('TEXTBOOK_AUDIO_HASH_MISMATCH', 409);
   }
   const stat = fs.statSync(filePath);
@@ -65,8 +65,8 @@ async function resolveOfficialAudio({ dbService, sourceRoot, assetId }) {
   };
 }
 
-async function streamOfficialAudio({ dbService, sourceRoot, req, res, assetId }) {
-  const resolved = await resolveOfficialAudio({ dbService, sourceRoot, assetId });
+async function streamOfficialAudio({ textbookService, sourceRoot, req, res, assetId }) {
+  const resolved = await resolveOfficialAudio({ textbookService, sourceRoot, assetId });
   const headers = {
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'private, max-age=0, must-revalidate',
@@ -102,8 +102,8 @@ function generatedAudioContentType(audio) {
   return 'audio/wav';
 }
 
-function resolveGeneratedAudio({ dbService, workRoot, audioFileId }) {
-  const audio = dbService.getTextbookAudioFile(audioFileId);
+function resolveGeneratedAudio({ textbookService, workRoot, audioFileId }) {
+  const audio = textbookService.getAudioFile(audioFileId);
   if (!audio || !['generated', 'fallback_generated'].includes(audio.status)) {
     throw textbookError('TEXTBOOK_AUDIO_NOT_FOUND', 404);
   }
@@ -138,8 +138,8 @@ function resolveGeneratedAudio({ dbService, workRoot, audioFileId }) {
   };
 }
 
-async function streamGeneratedAudio({ dbService, workRoot, req, res, audioFileId }) {
-  const resolved = resolveGeneratedAudio({ dbService, workRoot, audioFileId });
+async function streamGeneratedAudio({ textbookService, workRoot, req, res, audioFileId }) {
+  const resolved = resolveGeneratedAudio({ textbookService, workRoot, audioFileId });
   const headers = {
     'Accept-Ranges': 'bytes',
     'Cache-Control': 'private, max-age=0, must-revalidate',

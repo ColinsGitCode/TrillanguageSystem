@@ -13,7 +13,6 @@ class TextbookOperationService {
     this.dbService = options.dbService || defaultDbService;
     this.textbookService = options.textbookService || new TextbookService({ dbService: this.dbService });
     this.executor = options.executor || new TextbookOperationExecutor({
-      dbService: this.dbService,
       textbookService: this.textbookService,
       ttsService: options.ttsService || new TextbookTtsService({
         dbService: this.dbService,
@@ -26,14 +25,14 @@ class TextbookOperationService {
   }
 
   enqueue(trackId, payload) {
-    const existing = this.dbService.getTextbookOperationByIdempotencyKey(payload?.idempotencyKey);
+    const existing = this.textbookService.getOperationByIdempotencyKey(payload?.idempotencyKey);
     if (existing) {
       return this.textbookService.createOperation(trackId, payload);
     }
     if (payload?.kind === 'release') {
-      const track = this.dbService.getTextbookTrack(trackId);
+      const track = this.textbookService.getTrack(trackId);
       if (!track) throw textbookError('TEXTBOOK_TRACK_NOT_FOUND', 404);
-      const review = this.dbService.getTextbookReviewSummary(track.revision_id);
+      const review = this.textbookService.getReviewSummary(track.revision_id);
       if (!review.total || review.confirmed !== review.total) {
         throw textbookError('TEXTBOOK_REVIEW_INCOMPLETE', 409, {
           confirmed: review.confirmed,
@@ -66,7 +65,7 @@ class TextbookOperationService {
   bootstrap() {
     this.accepting = true;
     this.textbookService.recoverOperations();
-    for (const operationId of this.dbService.listQueuedTextbookOperationIds()) {
+    for (const operationId of this.textbookService.listQueuedOperationIds()) {
       this.schedule(operationId);
     }
   }

@@ -3,6 +3,7 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { JSDOM } = require('jsdom');
+const textbookRows = require('../../storage/db/textbooks');
 const { AnnotationService } = require('../annotationService');
 const { annotationError } = require('../annotationErrors');
 const {
@@ -48,7 +49,7 @@ class TextbookAnnotationService {
         enabledConsumer: 'textbook',
       });
     }
-    const track = this.dbService.getTextbookTrack(targetId);
+    const track = textbookRows.getTrack(this.dbService.db, targetId);
     if (!track) throw annotationError('ANNOTATION_TARGET_NOT_FOUND', 404);
     if (track.status !== 'published' || !track.current_revision_id || !track.generation_id) {
       throw annotationError('ANNOTATION_TARGET_REVISION_UNAVAILABLE', 409);

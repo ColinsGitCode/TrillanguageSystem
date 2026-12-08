@@ -74,17 +74,17 @@ function route(handler) {
 router.use('/api/textbooks', requireEnabled);
 
 router.get('/api/textbooks/courses', route((req, res) => send(res, {
-  courses: dbService.listTextbookCourses(req.query.include === 'tracks'),
+  courses: textbookService.listCourses(req.query.include === 'tracks'),
 })));
 
 router.get('/api/textbooks/courses/:id', route((req, res) => {
-  const course = dbService.getTextbookCourse(req.params.id);
+  const course = textbookService.getCourse(req.params.id);
   if (!course) return res.status(404).json({ error: 'Not found', code: 'TEXTBOOK_COURSE_NOT_FOUND' });
   return send(res, { course });
 }));
 
 router.get('/api/textbooks/tracks/:id', route((req, res) => {
-  const track = dbService.getTextbookTrack(req.params.id);
+  const track = textbookService.getTrack(req.params.id);
   if (!track) return res.status(404).json({ error: 'Not found', code: 'TEXTBOOK_TRACK_NOT_FOUND' });
   return send(res, { track });
 }));
@@ -102,7 +102,7 @@ router.get('/api/textbooks/revisions/:id', route((req, res) => {
 
 router.patch('/api/textbooks/revisions/:id', route((req, res) => {
   const result = textbookService.copyRevision(req.params.id, req.body || {});
-  const track = dbService.getTextbookTrack(result.trackId);
+  const track = textbookService.getTrack(result.trackId);
   const workflow = textbookWorkflowService.getWorkflow(result.trackId);
   return send(res, { result, track, workflow });
 }));
@@ -131,15 +131,15 @@ router.post('/api/textbooks/tracks/:id/operations', route((req, res) => {
 }));
 
 router.get('/api/textbooks/operations/:id', route((req, res) => {
-  const operation = dbService.getTextbookOperation(req.params.id);
+  const operation = textbookService.getOperation(req.params.id);
   if (!operation) return res.status(404).json({ error: 'Not found', code: 'TEXTBOOK_OPERATION_NOT_FOUND' });
   return send(res, { operation });
 }));
 
 router.get('/api/textbooks/operations/:id/events', route((req, res) => {
-  const operation = dbService.getTextbookOperation(req.params.id);
+  const operation = textbookService.getOperation(req.params.id);
   if (!operation) return res.status(404).json({ error: 'Not found', code: 'TEXTBOOK_OPERATION_NOT_FOUND' });
-  return send(res, { events: dbService.listTextbookOperationEvents(req.params.id) });
+  return send(res, { events: textbookService.listOperationEvents(req.params.id) });
 }));
 
 router.post('/api/textbooks/operations/:id/retry', route((req, res) => {
@@ -156,7 +156,7 @@ router.get('/api/textbooks/search', route((req, res) => {
   const query = String(req.query.q || '').trim();
   if (!query) return send(res, { results: [] });
   const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
-  return send(res, { results: dbService.searchTextbookExpressions(query, limit) });
+  return send(res, { results: textbookService.searchExpressions(query, limit) });
 }));
 
 router.post('/api/textbooks/imports/dry-run', asyncRoute(async (req, res) => {
@@ -221,7 +221,7 @@ router.post('/api/textbooks/expressions/:id/derivations', route((req, res) => {
 
 router.get('/api/textbooks/assets/:id/content', asyncRoute(async (req, res) => {
   return streamOfficialAudio({
-    dbService,
+    textbookService,
     sourceRoot: TEXTBOOK_SOURCE_ROOT,
     req,
     res,
@@ -231,7 +231,7 @@ router.get('/api/textbooks/assets/:id/content', asyncRoute(async (req, res) => {
 
 router.head('/api/textbooks/assets/:id/content', asyncRoute(async (req, res) => {
   return streamOfficialAudio({
-    dbService,
+    textbookService,
     sourceRoot: TEXTBOOK_SOURCE_ROOT,
     req,
     res,
@@ -241,7 +241,7 @@ router.head('/api/textbooks/assets/:id/content', asyncRoute(async (req, res) => 
 
 router.get('/api/textbooks/audio/:id/content', asyncRoute(async (req, res) => {
   return streamGeneratedAudio({
-    dbService,
+    textbookService,
     workRoot: TEXTBOOK_WORK_PATH,
     req,
     res,
@@ -251,7 +251,7 @@ router.get('/api/textbooks/audio/:id/content', asyncRoute(async (req, res) => {
 
 router.head('/api/textbooks/audio/:id/content', asyncRoute(async (req, res) => {
   return streamGeneratedAudio({
-    dbService,
+    textbookService,
     workRoot: TEXTBOOK_WORK_PATH,
     req,
     res,

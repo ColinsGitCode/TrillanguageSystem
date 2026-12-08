@@ -32,7 +32,7 @@ class TextbookTtsService {
   }
 
   async generateTrack(trackId, { force = false, signal } = {}) {
-    const track = this.dbService.getTextbookTrack(trackId);
+    const track = this.textbookService.getTrack(trackId);
     if (!track) throw textbookError('TEXTBOOK_TRACK_NOT_FOUND', 404);
     if (track.status !== 'published' || !track.generation_id) {
       throw textbookError('TEXTBOOK_TRACK_NOT_PUBLISHED', 409);
@@ -45,7 +45,7 @@ class TextbookTtsService {
     );
     fs.mkdirSync(outputDir, { recursive: true });
     const existing = new Map(
-      this.dbService.listTextbookAudioFiles(track.generation_id)
+      this.textbookService.listAudioFiles(track.generation_id)
         .map((audio) => [audio.filename_suffix, audio])
     );
     const tasks = [];
@@ -102,7 +102,7 @@ class TextbookTtsService {
       };
     });
     if (rows.length) this.textbookService.upsertAudioFiles(track.generation_id, rows);
-    const refreshed = this.dbService.getTextbookTrack(track.id);
+    const refreshed = this.textbookService.getTrack(track.id);
     return {
       track: refreshed,
       summary: {

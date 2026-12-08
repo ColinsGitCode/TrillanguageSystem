@@ -6,6 +6,7 @@ const { parseRuby } = require('./rubyParser');
 const { createDictionaryReader } = require('./pronunciationPorts');
 const { createPronunciationDocumentStore } = require('./application/pronunciationDocuments');
 const languageMetadataRows = require('../storage/db/languageMetadata');
+const textbookRevisions = require('../storage/db/textbookWorkflow');
 
 const ANALYZER_VERSION = 'kuromoji-kuroshiro-v1';
 const PROJECTION_VERSION = 'pronunciation-plain-text-v1';
@@ -420,9 +421,9 @@ function createPronunciationService({
   dictionaryReader = createDictionaryReader(),
   now = () => new Date().toISOString(),
   legacyReaderEnabled = true,
+  documentStore = dbService ? createPronunciationDocumentStore({ dbService }) : null,
 } = {}) {
   if (!dbService) throw new TypeError('PronunciationService requires dbService');
-  const documentStore = createPronunciationDocumentStore({ dbService });
   const acceptedOrigins = new Map(dictionaryReader.entries()
     .filter((entry) => entry.foreignOrigin?.term)
     .map((entry) => [entry.surface, entry.foreignOrigin]));
@@ -550,11 +551,11 @@ function createPronunciationService({
 
   async function readGeneration(generationId, options = {}) {
     const record = generationRecord(generationId);
-    const existing = dbService.getPronunciationDocument('generation', record.id, record.content_hash);
+    const existing = documentStore.getDocument('generation', record.id, record.content_hash);
     if (existing && !options.refresh) {
       return {
         document: existing,
-        tokens: enrichVisibleTokens(dbService.listPronunciationTokens(existing.id), {
+        tokens: enrichVisibleTokens(documentStore.listTokens(existing.id), {
           targetKind: 'generation',
           targetId: record.id,
           sourceContentHash: record.content_hash,
@@ -568,11 +569,11 @@ function createPronunciationService({
 
   async function ensureGeneration(generationId, options = {}) {
     const record = generationRecord(generationId);
-    const existing = dbService.getPronunciationDocument('generation', record.id, record.content_hash);
+    const existing = documentStore.getDocument('generation', record.id, record.content_hash);
     if (existing && !options.force) {
       return {
         document: existing,
-        tokens: enrichVisibleTokens(dbService.listPronunciationTokens(existing.id), {
+        tokens: enrichVisibleTokens(documentStore.listTokens(existing.id), {
           targetKind: 'generation',
           targetId: record.id,
           sourceContentHash: record.content_hash,
@@ -590,7 +591,7 @@ function createPronunciationService({
   }
 
   function textbookExpressionRecord(expressionId) {
-    const record = dbService.getTextbookExpression(Number(expressionId));
+    const record = textbookRevisions.getCurrentExpression(dbService.db, Number(expressionId));
     if (!record) throw targetNotFound('Textbook expression not found');
     return record;
   }
@@ -628,11 +629,11 @@ function createPronunciationService({
   async function readTextbookExpression(expressionId, options = {}) {
     const record = textbookExpressionRecord(expressionId);
     const sourceContentHash = textbookExpressionSourceHash(record);
-    const existing = dbService.getPronunciationDocument('textbook_expression', record.expression_id, sourceContentHash);
+    const existing = documentStore.getDocument('textbook_expression', record.expression_id, sourceContentHash);
     if (existing && !options.refresh) {
       return {
         document: existing,
-        tokens: enrichVisibleTokens(dbService.listPronunciationTokens(existing.id)),
+        tokens: enrichVisibleTokens(documentStore.listTokens(existing.id)),
         plainText: stripMarkdownToJapaneseText(record.ja_ruby_html || record.official_ja_text || ''),
       };
     }
@@ -643,11 +644,11 @@ function createPronunciationService({
   async function ensureTextbookExpression(expressionId, options = {}) {
     const record = textbookExpressionRecord(expressionId);
     const sourceContentHash = textbookExpressionSourceHash(record);
-    const existing = dbService.getPronunciationDocument('textbook_expression', record.expression_id, sourceContentHash);
+    const existing = documentStore.getDocument('textbook_expression', record.expression_id, sourceContentHash);
     if (existing && !options.force) {
       return {
         document: existing,
-        tokens: enrichVisibleTokens(dbService.listPronunciationTokens(existing.id)),
+        tokens: enrichVisibleTokens(documentStore.listTokens(existing.id)),
         plainText: stripMarkdownToJapaneseText(record.ja_ruby_html || record.official_ja_text || ''),
       };
     }
@@ -843,7 +844,7 @@ function createPronunciationService({
 
   async function correct(payload = {}) {
     const targetKind = payload.targetKind || 'generation';
-    const document = dbService.getPronunciationDocument(targetKind, payload.targetId, payload.sourceContentHash || null);
+    const document = documentStore.getDocument(targetKind, payload.targetId, payload.sourceContentHash || null);
     if (!document) {
       const error = new Error('Pronunciation document not found');
       error.code = 'PRONUNCIATION_DOCUMENT_NOT_FOUND';
@@ -852,7 +853,7 @@ function createPronunciationService({
     }
     const payloadJson = JSON.stringify(correctionRequestBody(payload));
     const payloadHash = sha256(payloadJson);
-    const existingEvent = dbService.getPronunciationCorrectionEvent(String(payload.eventKey || ''));
+    const existingEvent = documentStore.getCorrectionEvent(String(payload.eventKey || ''));
     if (existingEvent) {
       if (existingEvent.payloadHash !== payloadHash) {
         throw correctionError('PRONUNCIATION_EVENT_CONFLICT', 'Pronunciation correction event conflicts with existing event', 409);
@@ -866,19 +867,19 @@ function createPronunciationService({
         payloadHash,
         expectedRevision: payload.expectedRevision,
         documentHash: document.documentHash,
-        tokens: dbService.listPronunciationTokens(document.id),
+        tokens: documentStore.listTokens(document.id),
         now: now(),
       });
     }
     const record = targetKind === 'textbook_expression'
-      ? dbService.getTextbookExpression(Number(payload.targetId))
+      ? textbookRevisions.getCurrentExpression(dbService.db, Number(payload.targetId))
       : dbService.getGenerationById(Number(payload.targetId));
     const plainText = payload.plainText || stripMarkdownToJapaneseText(
       targetKind === 'textbook_expression'
         ? record?.ja_ruby_html || record?.official_ja_text || ''
         : record?.markdown_content || ''
     );
-    const tokens = dbService.listPronunciationTokens(document.id);
+    const tokens = documentStore.listTokens(document.id);
     const correction = buildCorrection(tokens, payload, plainText);
     return documentStore.applyCorrection({
       documentId: document.id,

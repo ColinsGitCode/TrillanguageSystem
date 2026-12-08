@@ -21,7 +21,6 @@ function setup() {
     db,
     withBusyRetry: (operation) => operation(),
     getGenerationById: (id) => Number(id) === 7 ? generation : null,
-    getTextbookExpression: () => null,
   };
   return {
     db,

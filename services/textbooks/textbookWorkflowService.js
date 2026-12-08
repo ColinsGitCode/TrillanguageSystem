@@ -55,14 +55,13 @@ function reviewTask(expression, state) {
 
 class TextbookWorkflowService {
   constructor({ dbService, textbookService }) {
-    this.dbService = dbService;
     this.textbookService = textbookService || new TextbookService({ dbService });
   }
 
   getWorkflow(trackId, operationId = null) {
-    const track = this.dbService.getTextbookTrack(trackId);
+    const track = this.textbookService.getTrack(trackId);
     if (!track) throw textbookError('TEXTBOOK_TRACK_NOT_FOUND', 404);
-    const review = this.dbService.getTextbookReviewSummary(track.revision_id);
+    const review = this.textbookService.getReviewSummary(track.revision_id);
     if (review.total !== track.expressions.length) {
       throw textbookError('TEXTBOOK_WORKFLOW_STATE_INCONSISTENT', 409, {
         trackId: Number(track.id),
@@ -73,7 +72,7 @@ class TextbookWorkflowService {
     }
     const stateByExpression = new Map(review.rows.map((row) => [Number(row.expression_id), row]));
     const operation = operationId
-      ? this.dbService.getTextbookOperation(operationId)
+      ? this.textbookService.getOperation(operationId)
       : null;
     if (operation && Number(operation.track_id) !== Number(track.id)) {
       throw textbookError('TEXTBOOK_OPERATION_TRACK_MISMATCH', 409);

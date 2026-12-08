@@ -8,6 +8,7 @@ const test = require('node:test');
 const { JSDOM } = require('jsdom');
 const databaseModule = require('../../services/storage/databaseService');
 const annotationRows = require('../../services/storage/db/annotations');
+const textbookRows = require('../../services/storage/db/textbooks');
 const { DatabaseService } = databaseModule;
 const {
   TextbookAnnotationService,
@@ -135,7 +136,7 @@ test('creates a textbook annotation without writing a legacy Track projection', 
   const dbService = new DatabaseService(':memory:');
   try {
     const trackId = seedPublishedTrack(dbService);
-    const track = dbService.getTextbookTrack(trackId);
+    const track = textbookRows.getTrack(dbService.db, trackId);
     const service = new TextbookAnnotationService({ dbService });
     const result = await service.create(await payload(service, track));
 
@@ -152,7 +153,7 @@ test('soft-delete updates only the canonical textbook annotation', async () => {
   const dbService = new DatabaseService(':memory:');
   try {
     const trackId = seedPublishedTrack(dbService);
-    const track = dbService.getTextbookTrack(trackId);
+    const track = textbookRows.getTrack(dbService.db, trackId);
     const service = new TextbookAnnotationService({ dbService });
     const created = await service.create(await payload(service, track));
     const removed = await service.remove(created.annotation.id, { expectedVersion: 1 });
@@ -169,7 +170,7 @@ test('builds a review expression projection from canonical content and card anno
   const dbService = new DatabaseService(':memory:');
   try {
     const trackId = seedPublishedTrack(dbService);
-    const track = dbService.getTextbookTrack(trackId);
+    const track = textbookRows.getTrack(dbService.db, trackId);
     const service = new TextbookAnnotationService({ dbService });
     await service.create(await payload(service, track));
     const expressionRevisionId = track.expressions[0].id;

@@ -168,8 +168,12 @@ function applyCorrection(db, payload = {}) {
 
 // The writes above on databaseService's connection, each retried on SQLITE_BUSY.
 function createPronunciationDocumentStore({ dbService }) {
+  const read = (query) => (...args) => query(dbService.db, ...args);
   const write = (command) => (payload) => dbService.withBusyRetry(() => command(dbService.db, payload));
   return {
+    getDocument: read(documents.getDocument),
+    getCorrectionEvent: read(documents.getCorrectionEvent),
+    listTokens: read(documents.listTokens),
     createDocument: write(createDocument),
     updateProjection: write(updateProjection),
     applyCorrection: write(applyCorrection),

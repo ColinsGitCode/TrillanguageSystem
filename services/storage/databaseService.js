@@ -17,9 +17,6 @@ const generationsDomain = require('./db/generations');
 const testResetDomain = require('./db/testReset');
 const cardTagsDomain = require('./db/cardTags');
 const textbooksDomain = require('./db/textbooks');
-const textbookWorkflowDomain = require('./db/textbookWorkflow');
-const textbookOperationsDomain = require('./db/textbookOperations');
-const pronunciationDomain = require('./db/pronunciation');
 const localDictionaryDomain = require('./db/localDictionary');
 const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
@@ -130,88 +127,8 @@ class DatabaseService {
     );
   }
 
-  listTextbookCourses(includeTracks = false) {
-    return textbooksDomain.listCourses(this.db, includeTracks);
-  }
-
-  getTextbookCourse(id) {
-    return textbooksDomain.getCourse(this.db, id);
-  }
-
-  getTextbookTrack(id) {
-    return textbooksDomain.getTrack(this.db, id);
-  }
-
-  getTextbookReviewSummary(revisionId) {
-    return textbookWorkflowDomain.reviewSummary(this.db, revisionId);
-  }
-
-  listPendingTextbookReviews(limit = 10) {
-    return textbookWorkflowDomain.listPendingTrackReviews(this.db, limit);
-  }
-
-  getTextbookExpression(expressionId) {
-    return textbookWorkflowDomain.getCurrentExpression(this.db, expressionId);
-  }
-
-  getTextbookOperation(operationId) {
-    return textbookOperationsDomain.getOperation(this.db, operationId);
-  }
-
-  getTextbookOperationByIdempotencyKey(idempotencyKey) {
-    return textbookOperationsDomain.getOperationByIdempotencyKey(this.db, idempotencyKey);
-  }
-
-  listTextbookOperationEvents(operationId) {
-    return textbookOperationsDomain.listEvents(this.db, operationId);
-  }
-
-  isTextbookOperationCancellationRequested(operationId) {
-    return textbookOperationsDomain.isCancellationRequested(this.db, operationId);
-  }
-
-  listQueuedTextbookOperationIds() {
-    return textbookOperationsDomain.listQueued(this.db);
-  }
-
-  listRecentTextbookOperations(limit = 30) {
-    return textbookOperationsDomain.listRecent(this.db, limit);
-  }
-
   syncTextbookDerivationJobStatus(jobId) {
     return this.withBusyRetry(() => textbooksDomain.syncDerivationJobStatus(this.db, jobId));
-  }
-
-  listTextbookAudioFiles(generationId) {
-    return textbooksDomain.listTextbookAudio(this.db, generationId);
-  }
-
-  getTextbookAudioFile(audioFileId) {
-    return textbooksDomain.getTextbookAudioFile(this.db, audioFileId);
-  }
-
-  searchTextbookExpressions(query, limit) {
-    return textbooksDomain.searchExpressions(this.db, query, limit);
-  }
-
-  getTextbookAsset(id) {
-    return textbooksDomain.getAsset(this.db, id);
-  }
-
-  markTextbookAssetAvailability(id, availability) {
-    return textbooksDomain.markAssetAvailability(this.db, id, availability);
-  }
-
-  getPronunciationDocument(targetKind, targetId, sourceContentHash) {
-    return pronunciationDomain.getDocument(this.db, targetKind, targetId, sourceContentHash);
-  }
-
-  getPronunciationCorrectionEvent(eventKey) {
-    return pronunciationDomain.getCorrectionEvent(this.db, eventKey);
-  }
-
-  listPronunciationTokens(documentId) {
-    return pronunciationDomain.listTokens(this.db, documentId);
   }
 
   /**

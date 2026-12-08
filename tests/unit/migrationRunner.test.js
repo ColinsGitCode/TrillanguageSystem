@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const textbookRevisions = require('../../services/storage/db/textbookWorkflow');
 const Database = require('better-sqlite3');
 const databaseModule = require('../../services/storage/databaseService');
 const { DatabaseService } = databaseModule;
@@ -280,7 +281,7 @@ test.describe('versioned migration runner', () => {
 
       const result = runMigrations(service.db);
       assert.deepEqual(result.applied, ['008']);
-      const review = service.getTextbookReviewSummary(imported.revision_id);
+      const review = textbookRevisions.reviewSummary(service.db, imported.revision_id);
       assert.equal(review.total, 1);
       assert.equal(review.confirmed, 1);
       assert.equal(review.rows[0].reviewer, 'workflow-migration-008');

@@ -7,6 +7,7 @@ const {
 } = require('../domain/foreignOriginExtraction');
 const { stripMarkdownToJapaneseText } = require('../../pronunciation/pronunciationService');
 const { createLanguageMetadataStore } = require('../languageMetadataStore');
+const textbookRevisions = require('../../storage/db/textbookWorkflow');
 
 const HUMAN_CORRECTION_VERSION = 'jlm-human-correction-v1';
 const HASH_RE = /^[a-f0-9]{64}$/u;
@@ -29,7 +30,7 @@ function resolveTarget(dbService, targetKind, targetId) {
     };
   }
   if (targetKind === 'textbook_expression') {
-    const row = dbService.getTextbookExpression(targetId);
+    const row = textbookRevisions.getCurrentExpression(dbService.db, targetId);
     if (!row) throw correctionError('textbook expression not found', 'LANGUAGE_METADATA_TARGET_NOT_FOUND', 404);
     return {
       sourceContentHash: row.ja_unit_hash,

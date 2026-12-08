@@ -63,7 +63,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
     });
     const first = original.expressions[0];
     const second = original.expressions[1];
-    const initialReview = service.getTextbookReviewSummary(original.revision_id);
+    const initialReview = textbooks.getReviewSummary(original.revision_id);
     assert.equal(initialReview.pending, 1);
     assert.equal(initialReview.needsAttention, 1);
     textbooks.updateReviewState(original.revision_id, first.expression_id, {
@@ -82,7 +82,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
       expressionId: first.expression_id,
       changes: { jaRubyHtml: '<ruby>日本語<rt>にほんご</rt></ruby>1' },
     });
-    const next = service.getTextbookTrack(original.id);
+    const next = textbooks.getTrack(original.id);
     const edited = next.expressions.find((row) => row.expression_id === first.expression_id);
     const untouched = next.expressions.find((row) => row.expression_id === second.expression_id);
     assert.notEqual(copied.revisionId, original.revision_id);
@@ -91,7 +91,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
     assert.equal(untouched.en_unit_hash, second.en_unit_hash);
     assert.equal(untouched.ja_unit_hash, second.ja_unit_hash);
     assert.equal(textbooks.getRevision(original.revision_id).expressions[0].ja_ruby_html, first.ja_ruby_html);
-    const reviews = service.getTextbookReviewSummary(copied.revisionId);
+    const reviews = textbooks.getReviewSummary(copied.revisionId);
     assert.equal(reviews.rows.find((row) => row.expression_id === first.expression_id).status, 'needs_attention');
     assert.equal(reviews.rows.find((row) => row.expression_id === second.expression_id).status, 'confirmed');
 
@@ -104,7 +104,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
     const cueEdited = cueRevision.expressions.find((row) => row.expression_id === first.expression_id);
     assert.notEqual(cueEdited.en_unit_hash, edited.en_unit_hash);
     assert.notEqual(cueEdited.ja_unit_hash, edited.ja_unit_hash);
-    assert.equal(service.searchTextbookExpressions('English').length, 2);
+    assert.equal(textbooks.searchExpressions('English').length, 2);
 
     assert.throws(
       () => textbooks.copyRevision(original.revision_id, {
@@ -130,7 +130,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
     });
-    const pending = service.listPendingTextbookReviews();
+    const pending = textbooks.listPendingReviews();
     assert.equal(pending.length, 1);
     assert.equal(pending[0].track_id, track.id);
     assert.equal(pending[0].pending, 1);
@@ -144,7 +144,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
       });
     }
     textbooks.verifyRevision(track.revision_id, { expectedTrackStatus: 'draft' });
-    const ready = service.listPendingTextbookReviews();
+    const ready = textbooks.listPendingReviews();
     assert.equal(ready.length, 1);
     assert.equal(ready[0].track_status, 'verified');
 
@@ -153,7 +153,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
       idempotencyKey: 'release-owns-pending-work',
       payload: {},
     });
-    assert.equal(service.listPendingTextbookReviews().length, 0);
+    assert.equal(textbooks.listPendingReviews().length, 0);
   } finally {
     service.close();
   }
@@ -176,8 +176,8 @@ test('operation storage is idempotent, append-only, retryable, and restart-recov
     const created = textbooks.createOperation(track.id, command);
     const reused = textbooks.createOperation(track.id, command);
     assert.equal(reused.id, created.id);
-    assert.equal(service.getTextbookOperationByIdempotencyKey(command.idempotencyKey).id, created.id);
-    const recent = service.listRecentTextbookOperations(5);
+    assert.equal(textbooks.getOperationByIdempotencyKey(command.idempotencyKey).id, created.id);
+    const recent = textbooks.listRecentOperations(5);
     assert.equal(recent.length, 1);
     assert.equal(recent[0].id, created.id);
     assert.equal(recent[0].track_title, 'Workflow Track');
@@ -213,8 +213,8 @@ test('operation storage is idempotent, append-only, retryable, and restart-recov
     assert.equal(retried.status, 'queued');
     textbooks.claimOperation(created.id);
     assert.equal(textbooks.recoverOperations(), 1);
-    assert.equal(service.getTextbookOperation(created.id).status, 'queued');
-    const events = service.listTextbookOperationEvents(created.id);
+    assert.equal(textbooks.getOperation(created.id).status, 'queued');
+    const events = textbooks.listOperationEvents(created.id);
     assert.ok(events.length >= 7);
     assert.throws(
       () => service.db.prepare('UPDATE textbook_operation_events SET event_type = ? WHERE id = ?').run('changed', events[0].id),
@@ -256,10 +256,10 @@ test('operation cancellation preserves completed steps and can resume unfinished
     const cancellationRequested = textbooks.requestOperationCancellation(operation.id);
     assert.equal(cancellationRequested.status, 'running');
     assert.equal(cancellationRequested.result.cancelRequested, true);
-    assert.equal(service.isTextbookOperationCancellationRequested(operation.id), true);
+    assert.equal(textbooks.isOperationCancellationRequested(operation.id), true);
 
     assert.equal(textbooks.recoverOperations(), 1);
-    const recovered = service.getTextbookOperation(operation.id);
+    const recovered = textbooks.getOperation(operation.id);
     assert.equal(recovered.status, 'cancelled');
     assert.match(recovered.public_summary, /停止请求/u);
 
@@ -268,7 +268,7 @@ test('operation cancellation preserves completed steps and can resume unfinished
     assert.equal(continued.result.steps.tts.status, 'queued');
     assert.equal(continued.result.cancelRequested, undefined);
 
-    const eventTypes = service.listTextbookOperationEvents(operation.id)
+    const eventTypes = textbooks.listOperationEvents(operation.id)
       .map((event) => event.event_type);
     assert.ok(eventTypes.includes('cancel_requested'));
     assert.ok(eventTypes.includes('cancelled'));
@@ -301,8 +301,8 @@ test('operation commands refuse a second active operation, an unknown outcome an
       (error) => error.code === 'TEXTBOOK_OPERATION_NOT_FOUND'
     );
     assert.equal(textbooks.claimOperation(999999), null);
-    assert.equal(service.getTextbookOperation(first.id).status, 'queued');
-    assert.deepEqual(service.listTextbookOperationEvents(first.id).map((event) => event.event_type), ['created']);
+    assert.equal(textbooks.getOperation(first.id).status, 'queued');
+    assert.deepEqual(textbooks.listOperationEvents(first.id).map((event) => event.event_type), ['created']);
   } finally {
     service.close();
   }

@@ -26,7 +26,7 @@ function fakeDb() {
   };
   return {
     state,
-    getTextbookOperation: () => structuredClone(state.operation),
+    getOperation: () => structuredClone(state.operation),
     claimOperation: () => {
       if (state.operation.status !== 'queued') return null;
       state.operation.status = 'running';

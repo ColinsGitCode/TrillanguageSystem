@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createPronunciationService } = require('../../services/pronunciation/pronunciationService');
 const { buildManifest } = require('./buildPronunciationMigrationManifest');
+const pronunciationRows = require('../../services/storage/db/pronunciation');
 
 function sha256(value) {
   return crypto.createHash('sha256').update(String(value || '')).digest('hex');
@@ -59,7 +60,7 @@ async function applyManifest({ dbPath, manifest, apply = false }) {
         error.code = 'PRONUNCIATION_SOURCE_HASH_MISMATCH';
         throw error;
       }
-      const existing = dbService.getPronunciationDocument('generation', entry.generationId, entry.contentHash);
+      const existing = pronunciationRows.getDocument(dbService.db, 'generation', entry.generationId, entry.contentHash);
       if (existing && existing.documentHash !== entry.documentHash) {
         const error = new Error(`Generation ${entry.generationId} already has a different pronunciation projection`);
         error.code = 'PRONUNCIATION_EXISTING_PROJECTION_CONFLICT';

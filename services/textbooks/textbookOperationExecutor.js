@@ -12,8 +12,7 @@ function throwIfCancelled(signal) {
 }
 
 class TextbookOperationExecutor {
-  constructor({ dbService, textbookService, ttsService, logger }) {
-    this.dbService = dbService;
+  constructor({ textbookService, ttsService, logger }) {
     this.textbookService = textbookService;
     this.ttsService = ttsService;
     this.logger = logger;
@@ -21,7 +20,7 @@ class TextbookOperationExecutor {
 
   async runStep(operationId, step, handler, signal) {
     throwIfCancelled(signal);
-    const operation = this.dbService.getTextbookOperation(operationId);
+    const operation = this.textbookService.getOperation(operationId);
     if (operation?.result?.steps?.[step]?.status === 'succeeded') {
       return operation.result.steps[step].result || null;
     }
@@ -67,7 +66,7 @@ class TextbookOperationExecutor {
   async execute(operationId, options = {}) {
     const { signal } = options;
     const operation = this.textbookService.claimOperation(operationId);
-    if (!operation) return this.dbService.getTextbookOperation(operationId);
+    if (!operation) return this.textbookService.getOperation(operationId);
     if (operation.result?.cancelRequested || signal?.aborted) {
       return this.textbookService.finishOperation(operationId, 'cancelled', {
         publicSummary: '任务已取消，已完成步骤仍然保留',
@@ -121,7 +120,7 @@ class TextbookOperationExecutor {
       if (
         signal?.aborted
         || error?.name === 'AbortError'
-        || this.dbService.isTextbookOperationCancellationRequested?.(operationId)
+        || this.textbookService.isOperationCancellationRequested?.(operationId)
       ) {
         return this.textbookService.finishOperation(operationId, 'cancelled', {
           publicSummary: '任务已取消，已完成步骤仍然保留',

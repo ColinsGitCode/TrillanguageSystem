@@ -1,10 +1,13 @@
 'use strict';
 
-// Application entry point for the textbook workflow rules. Plain reads stay on
-// databaseService; everything that decides, rejects or writes across tables
-// goes through here, on the same SQLite connection and busy-retry policy.
+// Application entry point for the textbook domain: its reads, and the workflow
+// rules that decide, reject or write across tables, on databaseService's SQLite
+// connection and busy-retry policy.
 
 const { DEFAULT_DEEPSEEK_MODEL } = require('../../../lib/serverConfig');
+const textbooks = require('../../storage/db/textbooks');
+const operations = require('../../storage/db/textbookOperations');
+const revisions = require('../../storage/db/textbookWorkflow');
 const derivationCommands = require('./derivationCommands');
 const operationCommands = require('./operationCommands');
 const reviewCommands = require('./reviewCommands');
@@ -24,6 +27,78 @@ class TextbookService {
 
   write(operation) {
     return this.dbService.withBusyRetry(operation);
+  }
+
+  // ---- Reads ----
+
+  listCourses(includeTracks = false) {
+    return textbooks.listCourses(this.db, includeTracks);
+  }
+
+  getCourse(courseId) {
+    return textbooks.getCourse(this.db, courseId);
+  }
+
+  getTrack(trackId) {
+    return textbooks.getTrack(this.db, trackId);
+  }
+
+  getReviewSummary(revisionId) {
+    return revisions.reviewSummary(this.db, revisionId);
+  }
+
+  listPendingReviews(limit = 10) {
+    return revisions.listPendingTrackReviews(this.db, limit);
+  }
+
+  getExpression(expressionId) {
+    return revisions.getCurrentExpression(this.db, expressionId);
+  }
+
+  searchExpressions(query, limit) {
+    return textbooks.searchExpressions(this.db, query, limit);
+  }
+
+  getAsset(assetId) {
+    return textbooks.getAsset(this.db, assetId);
+  }
+
+  listAudioFiles(generationId) {
+    return textbooks.listTextbookAudio(this.db, generationId);
+  }
+
+  getAudioFile(audioFileId) {
+    return textbooks.getTextbookAudioFile(this.db, audioFileId);
+  }
+
+  getOperation(operationId) {
+    return operations.getOperation(this.db, operationId);
+  }
+
+  getOperationByIdempotencyKey(idempotencyKey) {
+    return operations.getOperationByIdempotencyKey(this.db, idempotencyKey);
+  }
+
+  listOperationEvents(operationId) {
+    return operations.listEvents(this.db, operationId);
+  }
+
+  isOperationCancellationRequested(operationId) {
+    return operations.isCancellationRequested(this.db, operationId);
+  }
+
+  listQueuedOperationIds() {
+    return operations.listQueued(this.db);
+  }
+
+  listRecentOperations(limit = 30) {
+    return operations.listRecent(this.db, limit);
+  }
+
+  // ---- Official media ----
+
+  markAssetAvailability(assetId, availability) {
+    return this.write(() => textbooks.markAssetAvailability(this.db, assetId, availability));
   }
 
   // ---- Track lifecycle ----
