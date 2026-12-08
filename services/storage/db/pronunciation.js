@@ -1,5 +1,9 @@
 'use strict';
 
+// SQL for pronunciation documents, their tokens and the append-only correction
+// events. Revision checks, idempotency and the order of writes are decided in
+// services/pronunciation/application/pronunciationDocuments.js.
+
 function mapDocument(row) {
   if (!row) return null;
   return {
@@ -58,6 +62,7 @@ function mapToken(row) {
   };
 }
 
+// The newest document for a target, optionally for one source text.
 function getDocument(db, targetKind, targetId, sourceContentHash) {
   const row = db.prepare(`
     SELECT * FROM pronunciation_documents
@@ -66,6 +71,64 @@ function getDocument(db, targetKind, targetId, sourceContentHash) {
     ORDER BY revision DESC, id DESC LIMIT 1
   `).get(targetKind, Number(targetId), sourceContentHash || null, sourceContentHash || null);
   return mapDocument(row);
+}
+
+function getDocumentById(db, documentId) {
+  return mapDocument(db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(documentId));
+}
+
+// The document for exactly this target and source text, if one exists.
+function findDocumentForSource(db, targetKind, targetId, sourceContentHash) {
+  return mapDocument(db.prepare(`
+    SELECT * FROM pronunciation_documents
+    WHERE target_kind = ? AND target_id = ? AND source_content_hash = ?
+  `).get(targetKind, targetId, sourceContentHash));
+}
+
+function insertDocument(db, document) {
+  const result = db.prepare(`
+    INSERT INTO pronunciation_documents(
+      target_kind, target_id, source_content_hash, projection_version, status,
+      analyzer_version, dictionary_version, document_hash, revision,
+      created_at_utc, updated_at_utc
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    document.targetKind,
+    document.targetId,
+    document.sourceContentHash,
+    document.projectionVersion,
+    document.status,
+    document.analyzerVersion,
+    document.dictionaryVersion,
+    document.documentHash,
+    document.revision,
+    document.now,
+    document.now,
+  );
+  return Number(result.lastInsertRowid);
+}
+
+function updateDocumentProjection(db, documentId, document) {
+  db.prepare(`
+    UPDATE pronunciation_documents
+    SET projection_version = ?, status = ?, analyzer_version = ?, dictionary_version = ?,
+        document_hash = ?, revision = ?, updated_at_utc = ?
+    WHERE id = ?
+  `).run(
+    document.projectionVersion,
+    document.status,
+    document.analyzerVersion,
+    document.dictionaryVersion,
+    document.documentHash,
+    document.revision,
+    document.now,
+    documentId,
+  );
+}
+
+function setDocumentRevision(db, documentId, { revision, documentHash, status, now }) {
+  db.prepare('UPDATE pronunciation_documents SET revision = ?, document_hash = ?, status = ?, updated_at_utc = ? WHERE id = ?')
+    .run(revision, documentHash, status, now, documentId);
 }
 
 function listTokens(db, documentId) {
@@ -105,202 +168,43 @@ function insertTokens(db, documentId, tokens, now) {
   }
 }
 
-function createDocument(db, payload = {}) {
-  const now = payload.now || new Date().toISOString();
-  const transaction = db.transaction(() => {
-    const existing = db.prepare(`
-      SELECT * FROM pronunciation_documents
-      WHERE target_kind = ? AND target_id = ? AND source_content_hash = ?
-    `).get(payload.targetKind, payload.targetId, payload.sourceContentHash);
-    if (existing && existing.document_hash === payload.documentHash) {
-      return { document: mapDocument(existing), created: false, tokens: listTokens(db, existing.id) };
-    }
-    if (existing) {
-      if (Number(payload.expectedRevision || 0) !== existing.revision) {
-        const error = new Error('Pronunciation document revision is stale');
-        error.code = 'PRONUNCIATION_REVISION_STALE';
-        error.status = 409;
-        throw error;
-      }
-      db.prepare(`
-        UPDATE pronunciation_documents
-        SET projection_version = ?, status = ?, analyzer_version = ?, dictionary_version = ?,
-            document_hash = ?, revision = ?, updated_at_utc = ?
-        WHERE id = ?
-      `).run(
-        payload.projectionVersion || existing.projection_version,
-        payload.status || 'ready',
-        payload.analyzerVersion || existing.analyzer_version,
-        payload.dictionaryVersion || existing.dictionary_version,
-        payload.documentHash,
-        existing.revision + 1,
-        now,
-        existing.id,
-      );
-      db.prepare('DELETE FROM pronunciation_tokens WHERE document_id = ?').run(existing.id);
-      insertTokens(db, existing.id, payload.tokens || [], now);
-      return {
-        document: mapDocument(db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(existing.id)),
-        created: false,
-        tokens: listTokens(db, existing.id),
-      };
-    }
-    const result = db.prepare(`
-      INSERT INTO pronunciation_documents(
-        target_kind, target_id, source_content_hash, projection_version, status,
-        analyzer_version, dictionary_version, document_hash, revision,
-        created_at_utc, updated_at_utc
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      payload.targetKind,
-      payload.targetId,
-      payload.sourceContentHash,
-      payload.projectionVersion || 'pronunciation-plain-text-v1',
-      payload.status || 'ready',
-      payload.analyzerVersion || 'unknown',
-      payload.dictionaryVersion || 'ja-pronunciation-v1',
-      payload.documentHash,
-      Number(payload.revision || 1),
-      now,
-      now,
-    );
-    const id = Number(result.lastInsertRowid);
-    insertTokens(db, id, payload.tokens || [], now);
-    return { document: mapDocument(db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(id)), created: true, tokens: listTokens(db, id) };
-  });
-  return transaction();
+function replaceTokens(db, documentId, tokens, now) {
+  db.prepare('DELETE FROM pronunciation_tokens WHERE document_id = ?').run(documentId);
+  insertTokens(db, documentId, tokens, now);
 }
 
-function updateProjection(db, payload = {}) {
-  const now = payload.now || new Date().toISOString();
-  const transaction = db.transaction(() => {
-    const current = db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(payload.documentId);
-    if (!current) {
-      const error = new Error('Pronunciation document not found');
-      error.code = 'PRONUNCIATION_DOCUMENT_NOT_FOUND';
-      throw error;
-    }
-    if (Number(payload.expectedRevision) !== current.revision) {
-      const error = new Error('Pronunciation document revision is stale');
-      error.code = 'PRONUNCIATION_REVISION_STALE';
-      error.status = 409;
-      throw error;
-    }
-    db.prepare('UPDATE pronunciation_documents SET revision = ?, document_hash = ?, status = ?, updated_at_utc = ? WHERE id = ?')
-      .run(current.revision + 1, payload.documentHash, payload.status || current.status, now, current.id);
-    db.prepare('DELETE FROM pronunciation_tokens WHERE document_id = ?').run(current.id);
-    insertTokens(db, current.id, payload.tokens || [], now);
-    return { document: mapDocument(db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(current.id)), tokens: listTokens(db, current.id) };
-  });
-  return transaction();
-}
-
-function appendCorrection(db, payload = {}) {
-  const body = String(payload.payloadJson || '{}');
-  const existing = db.prepare('SELECT * FROM pronunciation_correction_events WHERE event_key = ?').get(payload.eventKey);
-  if (existing) {
-    if (existing.payload_hash !== payload.payloadHash) {
-      const error = new Error('Pronunciation correction event conflicts with existing event');
-      error.code = 'PRONUNCIATION_EVENT_CONFLICT';
-      error.status = 409;
-      throw error;
-    }
-    return { id: existing.id, eventKey: existing.event_key, idempotent: true };
-  }
-  const current = db.prepare('SELECT revision FROM pronunciation_documents WHERE id = ?').get(payload.documentId);
-  if (!current) {
-    const error = new Error('Pronunciation document not found');
-    error.code = 'PRONUNCIATION_DOCUMENT_NOT_FOUND';
-    throw error;
-  }
-  if (Number(payload.expectedRevision) !== current.revision) {
-    const error = new Error('Pronunciation document revision is stale');
-    error.code = 'PRONUNCIATION_REVISION_STALE';
-    error.status = 409;
-    throw error;
-  }
+function insertCorrectionEvent(db, event) {
   const result = db.prepare(`
     INSERT INTO pronunciation_correction_events(
       event_key, document_id, token_key, event_type, payload_hash, payload_json,
       expected_revision, resulting_revision, created_at_utc
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `).run(
-    payload.eventKey,
-    payload.documentId,
-    payload.tokenKey,
-    payload.eventType,
-    payload.payloadHash,
-    body,
-    current.revision,
-    current.revision + 1,
-    payload.now || new Date().toISOString(),
+    event.eventKey,
+    event.documentId,
+    event.tokenKey,
+    event.eventType,
+    event.payloadHash,
+    event.payloadJson,
+    event.expectedRevision,
+    event.resultingRevision,
+    event.now,
   );
-  return { id: Number(result.lastInsertRowid), eventKey: payload.eventKey, idempotent: false };
-}
-
-function applyCorrection(db, payload = {}) {
-  const now = payload.now || new Date().toISOString();
-  const transaction = db.transaction(() => {
-    const current = db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(payload.documentId);
-    if (!current) {
-      const error = new Error('Pronunciation document not found');
-      error.code = 'PRONUNCIATION_DOCUMENT_NOT_FOUND';
-      throw error;
-    }
-    const existing = db.prepare('SELECT * FROM pronunciation_correction_events WHERE event_key = ?').get(payload.eventKey);
-    if (existing) {
-      if (existing.payload_hash !== payload.payloadHash) {
-        const error = new Error('Pronunciation correction event conflicts with existing event');
-        error.code = 'PRONUNCIATION_EVENT_CONFLICT';
-        error.status = 409;
-        throw error;
-      }
-      return { event: { id: existing.id, eventKey: existing.event_key }, document: mapDocument(current), tokens: listTokens(db, current.id), idempotent: true };
-    }
-    if (Number(payload.expectedRevision) !== current.revision) {
-      const error = new Error('Pronunciation document revision is stale');
-      error.code = 'PRONUNCIATION_REVISION_STALE';
-      error.status = 409;
-      throw error;
-    }
-    const event = db.prepare(`
-      INSERT INTO pronunciation_correction_events(
-        event_key, document_id, token_key, event_type, payload_hash, payload_json,
-        expected_revision, resulting_revision, created_at_utc
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
-      payload.eventKey,
-      current.id,
-      payload.tokenKey,
-      payload.eventType,
-      payload.payloadHash,
-      payload.payloadJson,
-      current.revision,
-      current.revision + 1,
-      now,
-    );
-    db.prepare('UPDATE pronunciation_documents SET revision = ?, document_hash = ?, status = ?, updated_at_utc = ? WHERE id = ?')
-      .run(current.revision + 1, payload.documentHash, payload.status || current.status, now, current.id);
-    db.prepare('DELETE FROM pronunciation_tokens WHERE document_id = ?').run(current.id);
-    insertTokens(db, current.id, payload.tokens || [], now);
-    return {
-      event: { id: Number(event.lastInsertRowid), eventKey: payload.eventKey },
-      document: mapDocument(db.prepare('SELECT * FROM pronunciation_documents WHERE id = ?').get(current.id)),
-      tokens: listTokens(db, current.id),
-      idempotent: false,
-    };
-  });
-  return transaction();
+  return Number(result.lastInsertRowid);
 }
 
 module.exports = {
-  getDocument,
+  findDocumentForSource,
   getCorrectionEvent,
+  getDocument,
+  getDocumentById,
+  insertCorrectionEvent,
+  insertDocument,
+  insertTokens,
   listTokens,
-  createDocument,
-  updateProjection,
-  appendCorrection,
-  applyCorrection,
   mapDocument,
   mapToken,
+  replaceTokens,
+  setDocumentRevision,
+  updateDocumentProjection,
 };

@@ -143,7 +143,7 @@ One directory per domain; files inside are the source of truth for names.
       learning/           Learning Assistance 2.0 application, domain, planning, scheduling (ts-fsrs), time
       kg/                 Knowledge Graph 2.0 application, domain, storage, source sync
       textbooks/          Manifest contract/validator, import, media, workflow, operations, highlights, TTS
-      pronunciation/      reading overlay, ruby parser, dictionaries, telemetry
+      pronunciation/      reading overlay, document revision and correction rules (application/), ruby parser, dictionaries, telemetry
       selectionTts/       selection TTS service and its ephemeral cache
       localGlossary/      layered gloss lookup, glossary, imported dictionaries, evaluation
       languageMetadata/   JLM proposals, extraction, corrections

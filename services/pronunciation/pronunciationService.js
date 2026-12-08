@@ -4,6 +4,7 @@ const crypto = require('node:crypto');
 const { analyzeJapaneseTokens } = require('../japaneseText/japaneseFurigana');
 const { parseRuby } = require('./rubyParser');
 const { createDictionaryReader } = require('./pronunciationPorts');
+const { createPronunciationDocumentStore } = require('./application/pronunciationDocuments');
 
 const ANALYZER_VERSION = 'kuromoji-kuroshiro-v1';
 const PROJECTION_VERSION = 'pronunciation-plain-text-v1';
@@ -420,6 +421,7 @@ function createPronunciationService({
   legacyReaderEnabled = true,
 } = {}) {
   if (!dbService) throw new TypeError('PronunciationService requires dbService');
+  const documentStore = createPronunciationDocumentStore({ dbService });
   const acceptedOrigins = new Map(dictionaryReader.entries()
     .filter((entry) => entry.foreignOrigin?.term)
     .map((entry) => [entry.surface, entry.foreignOrigin]));
@@ -578,8 +580,8 @@ function createPronunciationService({
       };
     }
     const { payload } = await buildGenerationProjection(generationId, record);
-    if (existing) return dbService.updatePronunciationProjection({ ...payload, documentId: existing.id, expectedRevision: existing.revision });
-    return dbService.createPronunciationDocument(payload);
+    if (existing) return documentStore.updateProjection({ ...payload, documentId: existing.id, expectedRevision: existing.revision });
+    return documentStore.createDocument(payload);
   }
 
   async function getGeneration(generationId, options = {}) {
@@ -649,8 +651,8 @@ function createPronunciationService({
       };
     }
     const { payload } = await buildTextbookExpressionProjection(expressionId, record);
-    if (existing) return dbService.updatePronunciationProjection({ ...payload, documentId: existing.id, expectedRevision: existing.revision });
-    return dbService.createPronunciationDocument(payload);
+    if (existing) return documentStore.updateProjection({ ...payload, documentId: existing.id, expectedRevision: existing.revision });
+    return documentStore.createDocument(payload);
   }
 
   function correctionError(code, message, status = 422) {
@@ -854,7 +856,7 @@ function createPronunciationService({
       if (existingEvent.payloadHash !== payloadHash) {
         throw correctionError('PRONUNCIATION_EVENT_CONFLICT', 'Pronunciation correction event conflicts with existing event', 409);
       }
-      return dbService.applyPronunciationCorrection({
+      return documentStore.applyCorrection({
         documentId: document.id,
         tokenKey: payload.tokenKey,
         eventKey: String(payload.eventKey || ''),
@@ -877,7 +879,7 @@ function createPronunciationService({
     );
     const tokens = dbService.listPronunciationTokens(document.id);
     const correction = buildCorrection(tokens, payload, plainText);
-    return dbService.applyPronunciationCorrection({
+    return documentStore.applyCorrection({
       documentId: document.id,
       tokenKey: payload.tokenKey,
       eventKey: String(payload.eventKey || ''),

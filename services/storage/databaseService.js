@@ -310,22 +310,6 @@ class DatabaseService {
     return pronunciationDomain.listTokens(this.db, documentId);
   }
 
-  createPronunciationDocument(payload) {
-    return this.withBusyRetry(() => pronunciationDomain.createDocument(this.db, payload));
-  }
-
-  appendPronunciationCorrection(payload) {
-    return this.withBusyRetry(() => pronunciationDomain.appendCorrection(this.db, payload));
-  }
-
-  updatePronunciationProjection(payload) {
-    return this.withBusyRetry(() => pronunciationDomain.updateProjection(this.db, payload));
-  }
-
-  applyPronunciationCorrection(payload) {
-    return this.withBusyRetry(() => pronunciationDomain.applyCorrection(this.db, payload));
-  }
-
   /**
    * 统计分析（增强版）
    */
