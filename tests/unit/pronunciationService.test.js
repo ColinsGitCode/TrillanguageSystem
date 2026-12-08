@@ -314,3 +314,80 @@ test('split and merge corrections change token boundaries only after validating 
     dbService.close();
   }
 });
+
+function withTokenInsertFailure(db, run) {
+  db.exec(`
+    CREATE TEMP TRIGGER inject_pronunciation_failure BEFORE INSERT ON main.pronunciation_tokens
+    BEGIN SELECT RAISE(ABORT, 'injected pronunciation failure'); END;
+  `);
+  return Promise.resolve()
+    .then(run)
+    .finally(() => db.exec('DROP TRIGGER IF EXISTS temp.inject_pronunciation_failure'));
+}
+
+function pronunciationRows(db) {
+  return {
+    documents: db.prepare('SELECT id, revision, document_hash, status FROM pronunciation_documents ORDER BY id').all(),
+    tokens: db.prepare('SELECT document_id, token_key, reading_hiragana FROM pronunciation_tokens ORDER BY id').all(),
+    events: db.prepare('SELECT COUNT(*) AS count FROM pronunciation_correction_events').get().count,
+  };
+}
+
+test('a failed projection write leaves no document and keeps an existing one unchanged', async () => {
+  const dbService = new DatabaseService(':memory:');
+  try {
+    const generationId = insertGeneration(dbService.db);
+    const service = createPronunciationService({ dbService, now: () => '2026-08-03T00:00:00.000Z' });
+    await withTokenInsertFailure(dbService.db, () => assert.rejects(
+      () => service.ensureGeneration(generationId),
+      /injected pronunciation failure/u
+    ));
+    assert.deepEqual(pronunciationRows(dbService.db), { documents: [], tokens: [], events: 0 });
+
+    await service.ensureGeneration(generationId);
+    const before = pronunciationRows(dbService.db);
+    await withTokenInsertFailure(dbService.db, () => assert.rejects(
+      () => service.ensureGeneration(generationId, { force: true }),
+      /injected pronunciation failure/u
+    ));
+    assert.deepEqual(pronunciationRows(dbService.db), before);
+  } finally {
+    dbService.close();
+  }
+});
+
+test('a failed correction writes no event and keeps the document revision and tokens', async () => {
+  const dbService = new DatabaseService(':memory:');
+  try {
+    const generationId = insertGeneration(dbService.db);
+    const service = createPronunciationService({ dbService, now: () => '2026-08-03T00:00:00.000Z' });
+    const first = await service.ensureGeneration(generationId);
+    const before = pronunciationRows(dbService.db);
+    await withTokenInsertFailure(dbService.db, () => assert.rejects(
+      () => service.correct({
+        targetId: generationId,
+        tokenKey: first.tokens[0].tokenKey,
+        eventKey: 'pron-rollback-001',
+        eventType: 'reading',
+        expectedRevision: first.document.revision,
+        readingRaw: 'キンムヒョウ',
+        readingHiragana: 'きんむひょう',
+      }),
+      /injected pronunciation failure/u
+    ));
+    assert.deepEqual(pronunciationRows(dbService.db), before);
+    const corrected = await service.correct({
+      targetId: generationId,
+      tokenKey: first.tokens[0].tokenKey,
+      eventKey: 'pron-rollback-001',
+      eventType: 'reading',
+      expectedRevision: first.document.revision,
+      readingRaw: 'キンムヒョウ',
+      readingHiragana: 'きんむひょう',
+    });
+    assert.equal(corrected.idempotent, false);
+    assert.equal(corrected.document.revision, first.document.revision + 1);
+  } finally {
+    dbService.close();
+  }
+});
