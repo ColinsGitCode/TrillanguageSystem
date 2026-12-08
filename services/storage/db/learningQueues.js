@@ -202,9 +202,87 @@ function insertManualIntent(db, intent) {
   return Number(result.lastInsertRowid);
 }
 
+// The next entry a session may show: waiting, already available, in queue order.
+function nextAvailableEntry(db, queueId, nowUtc) {
+  return db.prepare(`
+    SELECT * FROM learning_queue_entries
+    WHERE queue_id = ? AND status IN ('pending', 'deferred')
+      AND (available_at_utc IS NULL OR available_at_utc <= ?)
+    ORDER BY bucket, COALESCE(available_at_utc, ''), COALESCE(due_at_utc, ''),
+             COALESCE(provider_score, 0) DESC, study_item_id
+    LIMIT 1
+  `).get(queueId, nowUtc);
+}
+
+function nextAvailableAt(db, queueId) {
+  return db.prepare(`
+    SELECT MIN(available_at_utc) AS value FROM learning_queue_entries
+    WHERE queue_id = ? AND status IN ('pending', 'deferred')
+  `).get(queueId).value;
+}
+
+function setEntryStatus(db, entryId, status, nowUtc) {
+  db.prepare('UPDATE learning_queue_entries SET status = ?, updated_at_utc = ? WHERE id = ?')
+    .run(status, nowUtc, entryId);
+}
+
+// Entries a session left active or skipped wait again when the session starts or ends.
+function returnSessionEntriesToPending(db, queueId, nowUtc) {
+  db.prepare(`
+    UPDATE learning_queue_entries SET status = 'pending', updated_at_utc = ?
+    WHERE queue_id = ? AND status IN ('skipped', 'active')
+  `).run(nowUtc, queueId);
+}
+
+function countUnfinishedEntries(db, queueId) {
+  return Number(db.prepare(`
+    SELECT COUNT(*) AS count FROM learning_queue_entries
+    WHERE queue_id = ? AND status IN ('pending', 'deferred', 'skipped', 'active')
+  `).get(queueId).count);
+}
+
+function countWaitingEntries(db, queueId) {
+  return Number(db.prepare(`
+    SELECT COUNT(*) AS count FROM learning_queue_entries
+    WHERE queue_id = ? AND status IN ('pending', 'deferred')
+  `).get(queueId).count);
+}
+
+function recordEntryReview(db, entryId, review) {
+  db.prepare(`
+    UPDATE learning_queue_entries SET
+      reason = ?, bucket = ?, provider_score = ?, explanation_json = ?,
+      available_at_utc = ?, due_at_utc = ?, status = ?,
+      attempts = attempts + 1, last_event_id = ?, updated_at_utc = ?
+    WHERE id = ?
+  `).run(
+    review.reason,
+    review.bucket,
+    review.providerScore,
+    review.explanationJson,
+    review.availableAtUtc,
+    review.dueAtUtc,
+    review.status,
+    review.eventId,
+    review.nowUtc,
+    entryId
+  );
+}
+
+function completeManualIntentsForEntry(db, { entryId, studyItemId, eventId, nowUtc }) {
+  db.prepare(`
+    UPDATE learning_manual_queue_intents
+    SET status = 'completed', completion_review_event_id = ?, completed_at_utc = ?, updated_at_utc = ?
+    WHERE queue_entry_id = ? AND study_item_id = ? AND status = 'active'
+  `).run(eventId, nowUtc, nowUtc, entryId, studyItemId);
+}
+
 module.exports = {
+  completeManualIntentsForEntry,
   countEntriesByStatus,
   countManualIntentsForDay,
+  countUnfinishedEntries,
+  countWaitingEntries,
   expireManualIntentsBefore,
   findEntryForItem,
   findLatestQueueForRevision,
@@ -221,6 +299,11 @@ module.exports = {
   insertQueueEntries,
   listManualIntentsForDay,
   listQueueEntries,
+  nextAvailableAt,
+  nextAvailableEntry,
+  recordEntryReview,
+  returnSessionEntriesToPending,
+  setEntryStatus,
   setQueueStatus,
   supersedeReadyQueues,
   supersedeReadyQueuesForDay,

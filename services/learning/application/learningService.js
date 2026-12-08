@@ -5,6 +5,7 @@ const candidateRows = require('../../storage/db/learningCandidates');
 const planRows = require('../../storage/db/learningPlans');
 const queueRows = require('../../storage/db/learningQueues');
 const reviewRows = require('../../storage/db/learningReviews');
+const studyItemRows = require('../../storage/db/studyItems');
 const { TsFsrsScheduler, stableJson } = require('../scheduling/tsFsrsScheduler');
 const { DEFAULT_TIME_ZONE, dayBounds, learningDay, validateTimeZone } = require('../time/learningTime');
 const { learningError } = require('../domain/learningErrors');
@@ -690,27 +691,17 @@ class LearningService {
   }
 
   _nextEntry(queueId, nowUtc) {
-    return this.db.prepare(`
-      SELECT * FROM learning_queue_entries
-      WHERE queue_id = ? AND status IN ('pending', 'deferred')
-        AND (available_at_utc IS NULL OR available_at_utc <= ?)
-      ORDER BY bucket, COALESCE(available_at_utc, ''), COALESCE(due_at_utc, ''),
-               COALESCE(provider_score, 0) DESC, study_item_id
-      LIMIT 1
-    `).get(queueId, nowUtc) || null;
+    return queueRows.nextAvailableEntry(this.db, queueId, nowUtc) || null;
   }
 
   _nextAvailableAt(queueId) {
-    return this.db.prepare(`
-      SELECT MIN(available_at_utc) AS value FROM learning_queue_entries
-      WHERE queue_id = ? AND status IN ('pending', 'deferred')
-    `).get(queueId).value || null;
+    return queueRows.nextAvailableAt(this.db, queueId) || null;
   }
 
   _sessionDto(row) {
     if (!row) return null;
     const current = row.current_entry_id
-      ? this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?').get(row.current_entry_id)
+      ? queueRows.getEntry(this.db, row.current_entry_id)
       : null;
     return {
       id: Number(row.id),
@@ -729,12 +720,7 @@ class LearningService {
   }
 
   _sessionReviewSummary(sessionId) {
-    const rows = this.db.prepare(`
-      SELECT rating, COUNT(*) AS count
-      FROM learning_review_events
-      WHERE session_id = ?
-      GROUP BY rating
-    `).all(sessionId);
+    const rows = reviewRows.countSessionReviewsByRating(this.db, sessionId);
     const byRating = { 1: 0, 2: 0, 3: 0, 4: 0 };
     for (const row of rows) byRating[Number(row.rating)] = Number(row.count);
     return {
@@ -746,20 +732,11 @@ class LearningService {
   _activateNext(sessionId, queueId, nowUtc) {
     const next = this._nextEntry(queueId, nowUtc);
     if (next) {
-      this.db.prepare(`UPDATE learning_queue_entries SET status = 'active', updated_at_utc = ? WHERE id = ?`)
-        .run(nowUtc, next.id);
-      this.db.prepare(`
-        UPDATE learning_sessions
-        SET current_entry_id = ?, revealed_entry_id = NULL, revealed_at_utc = NULL,
-            last_activity_at_utc = ? WHERE id = ?
-      `).run(next.id, nowUtc, sessionId);
-      return this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?').get(next.id);
+      queueRows.setEntryStatus(this.db, next.id, 'active', nowUtc);
+      reviewRows.setSessionCurrentEntry(this.db, sessionId, next.id, nowUtc);
+      return queueRows.getEntry(this.db, next.id);
     }
-    this.db.prepare(`
-      UPDATE learning_sessions
-      SET current_entry_id = NULL, revealed_entry_id = NULL, revealed_at_utc = NULL,
-          last_activity_at_utc = ? WHERE id = ?
-    `).run(nowUtc, sessionId);
+    reviewRows.setSessionCurrentEntry(this.db, sessionId, null, nowUtc);
     return null;
   }
 
@@ -783,53 +760,36 @@ class LearningService {
       let queue;
       if (input.queueId !== undefined) {
         const queueId = integer(input.queueId, 'queueId', { min: 1 });
-        queue = this.db.prepare('SELECT * FROM learning_daily_queues WHERE id = ?').get(queueId);
+        queue = queueRows.getQueue(this.db, queueId);
       } else {
-        const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
-        const profile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+        const plan = planRows.getPlan(this.db);
+        const profile = planRows.getProfile(this.db);
         if (plan && profile) {
           const day = learningDay(nowUtc, profile.time_zone);
-          queue = this.db.prepare(`
-            SELECT * FROM learning_daily_queues
-            WHERE plan_id = 1 AND learning_day = ? AND plan_revision = ? AND profile_revision = ?
-            ORDER BY id DESC LIMIT 1
-          `).get(day, plan.revision, profile.revision);
+          queue = queueRows.findLatestQueueForRevision(this.db, day, plan.revision, profile.revision);
         }
       }
       if (!queue) throw learningError('LEARNING_QUEUE_NOT_FOUND', 'Ensure today\'s queue before starting a session', 404);
       if (!['ready', 'active'].includes(queue.status)) {
         throw learningError('LEARNING_QUEUE_NOT_AVAILABLE', 'The selected queue is not available', 409);
       }
-      const unfinished = Number(this.db.prepare(`
-        SELECT COUNT(*) AS count FROM learning_queue_entries
-        WHERE queue_id = ? AND status IN ('pending', 'deferred', 'skipped', 'active')
-      `).get(queue.id).count);
+      const unfinished = queueRows.countUnfinishedEntries(this.db, queue.id);
       if (unfinished === 0) {
-        this.db.prepare(`UPDATE learning_daily_queues SET status = 'completed', updated_at_utc = ? WHERE id = ?`)
-          .run(nowUtc, queue.id);
+        queueRows.setQueueStatus(this.db, queue.id, 'completed', nowUtc);
         return;
       }
-      this.db.prepare(`
-        UPDATE learning_queue_entries SET status = 'pending', updated_at_utc = ?
-        WHERE queue_id = ? AND status IN ('skipped', 'active')
-      `).run(nowUtc, queue.id);
-      const inserted = this.db.prepare(`
-        INSERT INTO learning_sessions(
-          queue_id, status, current_entry_id, started_at_utc, last_activity_at_utc
-        ) VALUES (?, 'active', NULL, ?, ?)
-      `).run(queue.id, nowUtc, nowUtc);
-      sessionId = Number(inserted.lastInsertRowid);
-      this.db.prepare(`UPDATE learning_daily_queues SET status = 'active', updated_at_utc = ? WHERE id = ?`)
-        .run(nowUtc, queue.id);
+      queueRows.returnSessionEntriesToPending(this.db, queue.id, nowUtc);
+      sessionId = reviewRows.insertSession(this.db, queue.id, nowUtc);
+      queueRows.setQueueStatus(this.db, queue.id, 'active', nowUtc);
       this._activateNext(sessionId, Number(queue.id), nowUtc);
     });
-    const row = sessionId ? this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(sessionId) : null;
+    const row = sessionId ? reviewRows.getSession(this.db, sessionId) : null;
     return { session: this._sessionDto(row), resumed, empty: !row };
   }
 
   _requireActiveSession(sessionId) {
     const id = integer(sessionId, 'sessionId', { min: 1 });
-    const row = this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(id);
+    const row = reviewRows.getSession(this.db, id);
     if (!row || row.status !== 'active') {
       throw learningError('LEARNING_SESSION_NOT_ACTIVE', 'The learning session is not active', 409, { sessionId: id });
     }
@@ -844,13 +804,9 @@ class LearningService {
       if (Number(session.current_entry_id) !== queueEntryId) {
         throw learningError('LEARNING_SESSION_NOT_ACTIVE', 'The queue entry is not current in this session', 409);
       }
-      this.db.prepare(`
-        UPDATE learning_sessions
-        SET revealed_entry_id = ?, revealed_at_utc = ?, last_activity_at_utc = ?
-        WHERE id = ?
-      `).run(queueEntryId, nowUtc, nowUtc, session.id);
+      reviewRows.revealSessionEntry(this.db, session.id, queueEntryId, nowUtc);
     });
-    return { session: this._sessionDto(this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(sessionId)) };
+    return { session: this._sessionDto(reviewRows.getSession(this.db, sessionId)) };
   }
 
   skip(sessionId, input = {}) {
@@ -861,37 +817,24 @@ class LearningService {
       if (Number(session.current_entry_id) !== queueEntryId) {
         throw learningError('LEARNING_SESSION_NOT_ACTIVE', 'The queue entry is not current in this session', 409);
       }
-      this.db.prepare(`UPDATE learning_queue_entries SET status = 'skipped', updated_at_utc = ? WHERE id = ?`)
-        .run(nowUtc, queueEntryId);
+      queueRows.setEntryStatus(this.db, queueEntryId, 'skipped', nowUtc);
       this._activateNext(Number(session.id), Number(session.queue_id), nowUtc);
     });
-    return { session: this._sessionDto(this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(sessionId)) };
+    return { session: this._sessionDto(reviewRows.getSession(this.db, sessionId)) };
   }
 
   endSession(sessionId) {
     const nowUtc = this._now();
     this._write(() => {
       const session = this._requireActiveSession(sessionId);
-      this.db.prepare(`
-        UPDATE learning_queue_entries SET status = 'pending', updated_at_utc = ?
-        WHERE queue_id = ? AND status IN ('active', 'skipped')
-      `).run(nowUtc, session.queue_id);
-      const remaining = Number(this.db.prepare(`
-        SELECT COUNT(*) AS count FROM learning_queue_entries
-        WHERE queue_id = ? AND status IN ('pending', 'deferred')
-      `).get(session.queue_id).count);
+      queueRows.returnSessionEntriesToPending(this.db, session.queue_id, nowUtc);
+      const remaining = queueRows.countWaitingEntries(this.db, session.queue_id);
       const sessionStatus = remaining === 0 ? 'completed' : 'ended';
       const queueStatus = remaining === 0 ? 'completed' : 'ready';
-      this.db.prepare(`
-        UPDATE learning_sessions
-        SET status = ?, current_entry_id = NULL, revealed_entry_id = NULL,
-            revealed_at_utc = NULL, last_activity_at_utc = ?, ended_at_utc = ?
-        WHERE id = ?
-      `).run(sessionStatus, nowUtc, nowUtc, session.id);
-      this.db.prepare(`UPDATE learning_daily_queues SET status = ?, updated_at_utc = ? WHERE id = ?`)
-        .run(queueStatus, nowUtc, session.queue_id);
+      reviewRows.closeSession(this.db, session.id, sessionStatus, nowUtc);
+      queueRows.setQueueStatus(this.db, session.queue_id, queueStatus, nowUtc);
     });
-    return { session: this._sessionDto(this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(sessionId)) };
+    return { session: this._sessionDto(reviewRows.getSession(this.db, sessionId)) };
   }
 
   _requestHash(sessionId, input) {
@@ -950,14 +893,9 @@ class LearningService {
   }
 
   _reviewResponse(eventRow, { idempotent = false } = {}) {
-    const scheduleRow = this.db.prepare(`
-      SELECT *, version AS schedule_version, last_event_id AS schedule_last_event_id,
-        algorithm_id AS schedule_algorithm_id, algorithm_version AS schedule_algorithm_version,
-        parameters_hash AS schedule_parameters_hash, updated_at_utc AS schedule_updated_at_utc
-      FROM learning_schedule_states WHERE study_item_id = ?
-    `).get(eventRow.study_item_id);
+    const scheduleRow = reviewRows.getScheduleState(this.db, eventRow.study_item_id);
     const event = this._eventDto(eventRow);
-    const session = this.db.prepare('SELECT * FROM learning_sessions WHERE id = ?').get(eventRow.session_id);
+    const session = reviewRows.getSession(this.db, eventRow.session_id);
     return {
       idempotent,
       reviewEvent: event,
@@ -967,7 +905,7 @@ class LearningService {
       publicExplanation: event.publicExplanation,
       queueProgress: this._queueProgress(Number(session.queue_id)),
       nextEntry: session.current_entry_id
-        ? this._entryDto(this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?').get(session.current_entry_id))
+        ? this._entryDto(queueRows.getEntry(this.db, session.current_entry_id))
         : null,
       session: this._sessionDto(session),
     };
@@ -980,7 +918,7 @@ class LearningService {
     const nowUtc = this._now();
 
     this._write(() => {
-      const existingEvent = this.db.prepare('SELECT * FROM learning_review_events WHERE event_key = ?').get(validated.input.eventKey);
+      const existingEvent = reviewRows.getReviewEventByKey(this.db, validated.input.eventKey);
       if (existingEvent) {
         if (existingEvent.request_hash !== validated.requestHash) {
           throw learningError(
@@ -995,7 +933,7 @@ class LearningService {
       }
 
       const session = this._requireActiveSession(validated.sessionId);
-      const entry = this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?').get(validated.input.queueEntryId);
+      const entry = queueRows.getEntry(this.db, validated.input.queueEntryId);
       if (!entry || Number(entry.queue_id) !== Number(session.queue_id)
         || Number(entry.study_item_id) !== validated.input.studyItemId
         || Number(session.current_entry_id) !== Number(entry.id)) {
@@ -1004,18 +942,13 @@ class LearningService {
       if (Number(session.revealed_entry_id) !== Number(entry.id)) {
         throw learningError('LEARNING_ANSWER_NOT_REVEALED', 'Reveal the answer before rating this item', 409);
       }
-      const item = this.db.prepare('SELECT * FROM study_items WHERE id = ?').get(validated.input.studyItemId);
+      const item = studyItemRows.getStudyItem(this.db, validated.input.studyItemId);
       if (!item) throw learningError('LEARNING_SOURCE_INELIGIBLE', 'The Study Item no longer exists', 409);
       if (item.lifecycle === 'archived') throw learningError('LEARNING_ITEM_ARCHIVED', 'The Study Item is archived', 409);
       if (item.lifecycle !== 'active' || !item.generation_id) {
         throw learningError('LEARNING_SOURCE_INELIGIBLE', 'The Study Item is not eligible for learning', 409);
       }
-      const scheduleRow = this.db.prepare(`
-        SELECT *, version AS schedule_version, last_event_id AS schedule_last_event_id,
-          algorithm_id AS schedule_algorithm_id, algorithm_version AS schedule_algorithm_version,
-          parameters_hash AS schedule_parameters_hash, updated_at_utc AS schedule_updated_at_utc
-        FROM learning_schedule_states WHERE study_item_id = ?
-      `).get(item.id);
+      const scheduleRow = reviewRows.getScheduleState(this.db, item.id);
       const before = mapSchedule(scheduleRow ? { ...scheduleRow, study_item_id: item.id } : null);
       const actualVersion = before ? before.version : 0;
       if (actualVersion !== validated.input.expectedScheduleVersion) {
@@ -1026,7 +959,7 @@ class LearningService {
           { expectedVersion: validated.input.expectedScheduleVersion, actualVersion }
         );
       }
-      const queue = this.db.prepare('SELECT * FROM learning_daily_queues WHERE id = ?').get(session.queue_id);
+      const queue = queueRows.getQueue(this.db, session.queue_id);
       const result = this.scheduler.schedule({
         state: schedulerState(before),
         rating: validated.input.rating,
@@ -1034,116 +967,72 @@ class LearningService {
       });
       const day = learningDay(nowUtc, queue.time_zone);
       const nextVersion = actualVersion + 1;
-      const eventInsert = this.db.prepare(`
-        INSERT INTO learning_review_events(
-          event_key, request_hash, study_item_id, session_id, queue_entry_id,
-          rating, response_ms, occurred_at_utc, learning_day, time_zone, content_hash,
-          before_state_json, after_state_json, algorithm_id, algorithm_version,
-          parameters_hash, public_explanation_json, created_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
-        validated.input.eventKey,
-        validated.requestHash,
-        item.id,
-        session.id,
-        entry.id,
-        validated.input.rating,
-        validated.input.responseMs,
-        nowUtc,
-        day,
-        queue.time_zone,
-        item.content_hash,
-        stableJson(before),
-        stableJson({ ...result.afterState, version: nextVersion }),
-        result.algorithm.algorithmId,
-        result.algorithm.algorithmVersion,
-        result.algorithm.parametersHash,
-        stableJson(result.publicExplanation),
-        nowUtc
-      );
-      eventId = Number(eventInsert.lastInsertRowid);
+      eventId = reviewRows.insertReviewEvent(this.db, {
+        eventKey: validated.input.eventKey,
+        requestHash: validated.requestHash,
+        studyItemId: item.id,
+        sessionId: session.id,
+        queueEntryId: entry.id,
+        rating: validated.input.rating,
+        responseMs: validated.input.responseMs,
+        occurredAtUtc: nowUtc,
+        learningDay: day,
+        timeZone: queue.time_zone,
+        contentHash: item.content_hash,
+        beforeStateJson: stableJson(before),
+        afterStateJson: stableJson({ ...result.afterState, version: nextVersion }),
+        algorithmId: result.algorithm.algorithmId,
+        algorithmVersion: result.algorithm.algorithmVersion,
+        parametersHash: result.algorithm.parametersHash,
+        publicExplanationJson: stableJson(result.publicExplanation),
+        createdAtUtc: nowUtc,
+      });
       const after = result.afterState;
+      const schedule = { studyItemId: item.id, state: after, eventId, algorithm: result.algorithm, nowUtc };
       if (before) {
-        const updated = this.db.prepare(`
-          UPDATE learning_schedule_states SET
-            fsrs_state = ?, due_at_utc = ?, last_reviewed_at_utc = ?, stability = ?, difficulty = ?,
-            elapsed_days = ?, scheduled_days = ?, reps = ?, lapses = ?, step = ?, version = ?,
-            last_event_id = ?, algorithm_id = ?, algorithm_version = ?, parameters_hash = ?, updated_at_utc = ?
-          WHERE study_item_id = ? AND version = ?
-        `).run(
-          after.fsrsState, after.dueAtUtc, after.lastReviewedAtUtc, after.stability, after.difficulty,
-          after.elapsedDays, after.scheduledDays, after.reps, after.lapses, after.step, nextVersion,
-          eventId, result.algorithm.algorithmId, result.algorithm.algorithmVersion,
-          result.algorithm.parametersHash, nowUtc, item.id, actualVersion
-        );
-        if (updated.changes !== 1) {
+        const changes = reviewRows.updateScheduleState(this.db, {
+          ...schedule,
+          expectedVersion: actualVersion,
+          version: nextVersion,
+        });
+        if (changes !== 1) {
           throw learningError('LEARNING_SCHEDULE_CONFLICT', 'The schedule changed during review submission', 409);
         }
       } else {
-        this.db.prepare(`
-          INSERT INTO learning_schedule_states(
-            study_item_id, fsrs_state, due_at_utc, last_reviewed_at_utc, stability, difficulty,
-            elapsed_days, scheduled_days, reps, lapses, step, version, last_event_id,
-            algorithm_id, algorithm_version, parameters_hash, updated_at_utc
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)
-        `).run(
-          item.id, after.fsrsState, after.dueAtUtc, after.lastReviewedAtUtc, after.stability, after.difficulty,
-          after.elapsedDays, after.scheduledDays, after.reps, after.lapses, after.step,
-          eventId, result.algorithm.algorithmId, result.algorithm.algorithmVersion,
-          result.algorithm.parametersHash, nowUtc
-        );
+        reviewRows.insertScheduleState(this.db, schedule);
       }
       const shortTerm = Boolean(result.publicExplanation.shortTerm);
-      this.db.prepare(`
-        UPDATE learning_queue_entries SET
-          reason = ?, bucket = ?, provider_score = ?, explanation_json = ?,
-          available_at_utc = ?, due_at_utc = ?, status = ?,
-          attempts = attempts + 1, last_event_id = ?, updated_at_utc = ?
-        WHERE id = ?
-      `).run(
-        shortTerm ? 'difficult-reappearance' : entry.reason,
-        shortTerm ? 5 : entry.bucket,
-        shortTerm ? null : entry.provider_score,
-        shortTerm ? stableJson({
+      queueRows.recordEntryReview(this.db, entry.id, {
+        reason: shortTerm ? 'difficult-reappearance' : entry.reason,
+        bucket: shortTerm ? 5 : entry.bucket,
+        providerScore: shortTerm ? null : entry.provider_score,
+        explanationJson: shortTerm ? stableJson({
           code: 'difficult-reappearance',
           label: '本日再次练习',
           provider: { id: 'base-policy', version: '1', score: null },
         }) : entry.explanation_json,
-        shortTerm ? after.dueAtUtc : null,
-        after.dueAtUtc,
-        shortTerm ? 'deferred' : 'completed',
+        availableAtUtc: shortTerm ? after.dueAtUtc : null,
+        dueAtUtc: after.dueAtUtc,
+        status: shortTerm ? 'deferred' : 'completed',
         eventId,
         nowUtc,
-        entry.id
-      );
-      this.db.prepare(`
-        UPDATE learning_manual_queue_intents
-        SET status = 'completed', completion_review_event_id = ?, completed_at_utc = ?, updated_at_utc = ?
-        WHERE queue_entry_id = ? AND study_item_id = ? AND status = 'active'
-      `).run(eventId, nowUtc, nowUtc, entry.id, item.id);
+      });
+      queueRows.completeManualIntentsForEntry(this.db, { entryId: entry.id, studyItemId: item.id, eventId, nowUtc });
       this._activateNext(Number(session.id), Number(session.queue_id), nowUtc);
-      const remaining = Number(this.db.prepare(`
-        SELECT COUNT(*) AS count FROM learning_queue_entries
-        WHERE queue_id = ? AND status IN ('pending', 'deferred', 'active', 'skipped')
-      `).get(session.queue_id).count);
+      const remaining = queueRows.countUnfinishedEntries(this.db, session.queue_id);
       if (remaining === 0) {
-        this.db.prepare(`
-          UPDATE learning_sessions SET status = 'completed', current_entry_id = NULL,
-            revealed_entry_id = NULL, revealed_at_utc = NULL, last_activity_at_utc = ?, ended_at_utc = ?
-          WHERE id = ?
-        `).run(nowUtc, nowUtc, session.id);
-        this.db.prepare(`UPDATE learning_daily_queues SET status = 'completed', updated_at_utc = ? WHERE id = ?`)
-          .run(nowUtc, session.queue_id);
+        reviewRows.closeSession(this.db, session.id, 'completed', nowUtc);
+        queueRows.setQueueStatus(this.db, session.queue_id, 'completed', nowUtc);
       }
     });
 
-    const event = this.db.prepare('SELECT * FROM learning_review_events WHERE id = ?').get(eventId);
+    const event = reviewRows.getReviewEvent(this.db, eventId);
     return this._reviewResponse(event, { idempotent });
   }
 
   getReviewByKey(eventKey) {
     const key = String(eventKey || '').trim();
-    const event = this.db.prepare('SELECT * FROM learning_review_events WHERE event_key = ?').get(key);
+    const event = reviewRows.getReviewEventByKey(this.db, key);
     if (!event) throw learningError('LEARNING_REVIEW_NOT_FOUND', 'No review exists for this event key', 404);
     return this._reviewResponse(event, { idempotent: true });
   }
