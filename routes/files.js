@@ -2,11 +2,8 @@
 
 const express = require('express');
 const path = require('path');
-const {
-  deleteCard,
-  deleteRecordFiles,
-} = require('./_shared');
-const { dbService } = require('./_shared');
+const { deleteRecordFiles } = require('./_shared');
+const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/files' });
 
 const router = express.Router();
@@ -92,13 +89,13 @@ router.get('/api/records/by-file', (req, res) => {
         const baseCandidates = Array.from(new Set([baseRaw, baseTrimmed].filter(Boolean)));
         let record = null;
         for (const candidate of baseCandidates) {
-            record = dbService.getGenerationByFile(folder, candidate);
+            record = cardLibrary.getCardByFile(folder, candidate);
             if (record) break;
         }
         if (!record) {
             return res.status(404).json({ error: 'Record not found' });
         }
-        const fullRecord = dbService.getGenerationById(record.id);
+        const fullRecord = cardLibrary.getCard(record.id);
         res.json({ record: fullRecord || record });
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -124,11 +121,11 @@ router.delete('/api/records/by-file', (req, res) => {
         let cleanupErrors = [];
         let annotationsDeleted = 0;
         for (const candidate of baseCandidates) {
-            record = dbService.getGenerationByFile(folder, candidate);
+            record = cardLibrary.getCardByFile(folder, candidate);
             if (record) break;
         }
         if (record) {
-            const result = deleteCard(record.id);
+            const result = cardLibrary.deleteCard(record.id);
             for (const filePath of result?.deletedPaths || []) deletedPaths.add(filePath);
             archivedStudyItems = result?.database?.archivedStudyItems || 0;
             cleanupErrors = result?.cleanupErrors || [];

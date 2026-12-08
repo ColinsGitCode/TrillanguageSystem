@@ -1,9 +1,7 @@
 'use strict';
 
 const express = require('express');
-const {
-  deleteCard,
-} = require('./_shared');
+const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/misc' });
 
 const router = express.Router();
@@ -13,7 +11,7 @@ router.delete('/api/records/:id', async (req, res) => {
     try {
         const recordId = Number(req.params.id);
 
-        const result = deleteCard(recordId);
+        const result = cardLibrary.deleteCard(recordId);
         if (!result) {
             return res.status(404).json({ error: 'Record not found' });
         }

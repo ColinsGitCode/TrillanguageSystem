@@ -1,10 +1,8 @@
 'use strict';
 
 const express = require('express');
-const {
-  dbService,
-  normalizeCardType,
-} = require('./_shared');
+const { normalizeCardType } = require('./_shared');
+const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/history' });
 
 const router = express.Router();
@@ -22,7 +20,7 @@ router.get('/api/history', (req, res) => {
         } = req.query;
         const cardTypeFilter = card_type ? normalizeCardType(card_type) : null;
 
-        const records = dbService.queryGenerations({
+        const records = cardLibrary.listCards({
             page: Number(page),
             limit: Number(limit),
             search,
@@ -32,7 +30,7 @@ router.get('/api/history', (req, res) => {
             dateTo
         });
 
-        const total = dbService.getTotalCount({
+        const total = cardLibrary.countCards({
             search,
             provider,
             cardType: cardTypeFilter,
@@ -61,7 +59,7 @@ router.get('/api/history', (req, res) => {
 // 获取单条记录详情
 router.get('/api/history/:id', (req, res) => {
     try {
-        const record = dbService.getGenerationById(Number(req.params.id));
+        const record = cardLibrary.getCard(Number(req.params.id));
 
         if (!record) {
             return res.status(404).json({ error: 'Record not found' });
@@ -86,7 +84,7 @@ router.get('/api/statistics', (req, res) => {
             dateTo = new Date().toISOString().split('T')[0]
         } = req.query;
 
-        const stats = dbService.getStatistics({
+        const stats = cardLibrary.getStatistics({
             provider,
             dateFrom,
             dateTo
@@ -112,7 +110,7 @@ router.get('/api/search', (req, res) => {
             return res.status(400).json({ error: 'Query parameter "q" is required' });
         }
 
-        const results = dbService.fullTextSearch(q, Number(limit));
+        const results = cardLibrary.searchCards(q, Number(limit));
 
         res.json({
             success: true,
@@ -130,7 +128,7 @@ router.get('/api/search', (req, res) => {
 router.get('/api/recent', (req, res) => {
     try {
         const { limit = 10 } = req.query;
-        const records = dbService.getRecentGenerations(Number(limit));
+        const records = cardLibrary.listRecentCards(Number(limit));
 
         res.json({
             success: true,

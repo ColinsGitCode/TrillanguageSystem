@@ -14,6 +14,7 @@ const { LearningService } = require('../services/learning/application/learningSe
 const { createPronunciationService } = require('../services/pronunciation/pronunciationService');
 const { createDefaultPlanningSignalProvider } = require('../services/learning/planning/defaultPlanningSignalProvider');
 const cardEngagementService = require('../services/cardEngagement/cardEngagementService');
+const { cardLibrary } = require('../services/application/cardLibrary');
 const {
   annotationService,
   textbookAnnotationService,
@@ -67,7 +68,7 @@ router.get('/api/learning/queues/today', route((_req, res) => send(res, service.
 router.post('/api/learning/manual-queue-intents', route((req, res) => send(res, service.addManualQueueIntent(req.body))));
 router.get('/api/learning/manual-queue-intents/today', route((_req, res) => send(res, service.getTodayManualQueueIntents())));
 router.post('/api/learning/generations/:id/add-to-today', route((req, res) => {
-  const generation = dbService.getGenerationById(req.params.id);
+  const generation = cardLibrary.getCard(req.params.id);
   if (!generation) {
     const error = new Error('Generation not found');
     error.code = 'CARD_ENGAGEMENT_GENERATION_NOT_FOUND';

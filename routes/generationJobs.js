@@ -4,8 +4,8 @@ const express = require('express');
 const crypto = require('node:crypto');
 const generationJobService = require('../services/generation/generationJobService');
 const cardEngagementService = require('../services/cardEngagement/cardEngagementService');
-const dbService = require('../services/storage/databaseService');
 const { assertDuplicatePolicy, normalizeDuplicatePolicy } = require('../services/application/cardAdmission');
+const { cardLibrary } = require('../services/application/cardLibrary');
 const { resolveGenerationOrigin } = require('../services/application/generationOrigin');
 const { DEFAULT_DEEPSEEK_MODEL, normalizeCardType, normalizeSourceMode } = require('../lib/serverConfig');
 
@@ -32,7 +32,7 @@ function duplicateSummary(item, cardType) {
 }
 
 function findExistingWork(phrase, jobType) {
-  const duplicates = dbService.findDuplicateGenerations(phrase, jobType);
+  const duplicates = cardLibrary.findDuplicates(phrase, jobType);
   const activeJob = generationJobService.listJobs(100).find((job) => (
     (job.status === 'queued' || job.status === 'running')
     && job.jobType === jobType
@@ -130,7 +130,7 @@ router.post('/api/generation-jobs', async (req, res) => {
         metadata: { sourceMode, duplicatePolicy },
       });
     }
-    const duplicates = dbService.findDuplicateGenerations(phrase, jobType);
+    const duplicates = cardLibrary.findDuplicates(phrase, jobType);
     if (!preflightRecorded && duplicates.length && duplicatePolicy !== 'create-version') {
       cardEngagementService.record({
         eventKey: `${requestInteractionKey}:duplicate`,
