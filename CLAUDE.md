@@ -214,6 +214,16 @@ Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learn
 
 `marked`, DOMPurify, React Query and Lucide are production dependencies bundled into hashed local assets.
 
+**Module boundaries.** `npm run check:module-boundaries` (also run by `npm test` through `tests/unit/moduleBoundaries.test.js`) checks the import graph against `config/module-boundaries.json`:
+
+- `app/lib` imports no UI, route or feature code, and `app/components` imports no feature or route code;
+- a feature imports another feature only through that feature's declared public entries (for example `card-modal/DeferredCardModal`);
+- the frontend imports no backend code, and backend code loads only isomorphic `app/lib/**/*.mjs` modules;
+- only composition roots (`server.mjs`, `server.js`, `lib/httpRuntime.js`) import routes, and services never import them;
+- `services/storage` imports no business service, service domains do not depend on each other in both directions, and there are no runtime import cycles.
+
+Existing exceptions are listed there as known debt that may only shrink: an entry that no longer occurs fails the check until it is removed. Do not add a new exception to make a change pass; move the shared code instead.
+
 `app/lib/audio/exclusive-audio.ts` is the single browser playback owner shared by CardModal, Textbook Courses and the review session. Starting managed audio stops the previous one; selection change, navigation and unmount must abort unfinished selection synthesis, stop playback and revoke Blob URLs. Selection TTS keyboard handling closes its language confirmation before the surrounding toolbar and restores focus.
 
 **CardModal reading layout.** One 64px header row (title, type chip, inline tags, tabs, reading toggle, highlight, a "⋯" menu holding delete, close). `card-layout.mjs` decorates the rendered card on both the Markdown and Card Reader v3 paths (section labels, `data-card-field` on "label: value" items, a hidden `.card-field-sep`, glued trailing play buttons, scenario blocks). Decoration may only add attributes and wrap nodes; it must never add, remove or reorder visible text, because annotations are anchored to the visible-text projection (`tests/unit/cardLayout.test.js` enforces this). The trilingual summary strip, the grammar summary (语法点 and 核心结构) and the scenario outline (`CardReadingAids`, deferred) read the Markdown and sit outside the content root; the body lines they repeat are hidden by CSS except a line holding a highlight. Older cards' loanword notes render as a quiet footnote; notes that only say 无 are marked `data-loanword-empty` and hidden; loanword blocks are outside the anchored text. The summary voices English and Japanese through selection TTS. The study record lives in 生成信息; the open event is recorded once per modal by `CardOpenRecorder`.

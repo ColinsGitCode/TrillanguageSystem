@@ -15,6 +15,7 @@
     "deploy:viewer": "node scripts/build/rebuildViewer.js",
     "typecheck:react": "react-router typegen && tsc --noEmit",
     "check:frontend-budget": "node scripts/tests/frontendAssetBudget.js",
+    "check:module-boundaries": "node scripts/tests/moduleBoundaries.js",
     "test:frontend-budget": "npm run build:react && npm run check:frontend-budget",
     "test:architecture": "npm run build:react && npm run check:frontend-budget && node scripts/tests/architectureCompletion.js && node scripts/tests/pronunciationArchitecture.js && node scripts/tests/reactRootOwnership.js",
     "test:public-sandbox": "node scripts/tests/publicSandboxAcceptance.js",
