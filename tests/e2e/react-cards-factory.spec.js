@@ -825,15 +825,21 @@ test.describe.serial('React Cards Factory P3 + P4 + CA-P5', () => {
     await expect.poll(() => requests.length).toBe(1);
     expect(requests[0]).toMatchObject({ text: 'A deterministic English equivalent for the input expression', language: 'en' });
 
-    // A translation line holding a highlight stays in view.
-    await translations.first().evaluate((line) => {
+    // A translation line holding a highlight stays in view. The body is rendered
+    // again when the pronunciation overlay and the card reader answer, which can
+    // happen after the summary shows; a mark added by hand would then be dropped
+    // with the old line. Find, mark and read the line in one step instead.
+    const highlighted = await page.evaluate(() => {
+      const line = document.querySelector('[data-testid="react-card-content"] li[data-card-field="translation"]');
+      const hiddenBefore = !line.checkVisibility();
       const body = line.querySelector('.card-field-body');
       const mark = document.createElement('mark');
       mark.className = 'card-annotation-highlight study-highlight-red';
       mark.append(...body.childNodes);
       body.append(mark);
+      return { hiddenBefore, shownWithHighlight: line.checkVisibility() };
     });
-    await expect(translations.first()).toBeVisible();
+    expect(highlighted).toEqual({ hiddenBefore: true, shownWithHighlight: true });
   });
 
   test('a grammar card opens on its grammar point and structure', async ({ page }) => {
@@ -1794,6 +1800,12 @@ test.describe.serial('React Cards Factory P3 + P4 + CA-P5', () => {
   });
 
   test('P4 sanitizer blocks script, style and event attributes while preserving readable Japanese text', async ({ page }) => {
+    // Earlier tests opened cards today, which adds today to the date list; when
+    // that answer came first the library settled on today and never showed the
+    // mock date. Keep today empty so the mock date is the only one.
+    await page.route('**/api/card-engagement/today', (route) => route.fulfill({ json: {
+      success: true, learningDay: '2026-06-03', timeZone: 'Asia/Tokyo', cards: [],
+    } }));
     await page.route('**/api/folders', (route) => route.fulfill({ json: { folders: ['mock'] } }));
     await page.route('**/api/folders/mock/files', (route) => route.fulfill({ json: {
       files: [{ file: 'hostile.html', title: 'hostile', cardType: 'trilingual' }],
