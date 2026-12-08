@@ -2,26 +2,26 @@ import { useQuery } from '@tanstack/react-query';
 import { Component, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { ApiError } from '../../lib/api/client';
-import { factoryApi } from '../factory/factory-api';
-import { reportPronunciationTelemetry } from './pronunciation-telemetry';
+import { cardsApi } from '../../lib/cards/cards-api';
+import { reportPronunciationTelemetry } from '../../lib/pronunciation/pronunciation-telemetry';
 import {
   enhancePronunciationHtml,
   movePronunciationFocus,
   pronunciationTokenFromElement,
   pronunciationTokenRect,
   selectPronunciationToken,
-} from './pronunciation-overlay';
-import type { PronunciationToken } from './pronunciation-overlay';
+} from '../../lib/pronunciation/pronunciation-overlay';
+import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
 import {
   isKatakanaLoanwordCandidate,
   pronunciationBasicForm,
   pronunciationForeignOrigin,
   ORIGIN_TIER_LABEL,
-} from './pronunciation-token-details';
-import { languageMetadataApi } from './language-metadata';
-import type { CardDocument } from './card-document';
-import type { CardAnnotation } from '../factory/factory-api';
-import type { CardType } from '../factory/types';
+} from '../../lib/pronunciation/pronunciation-token-details';
+import { languageMetadataApi } from '../../lib/pronunciation/language-metadata';
+import type { CardDocument } from '../../lib/cards/card-document';
+import type { CardAnnotation } from '../../lib/cards/cards-api';
+import type { CardType } from '../../lib/cards/types';
 import { CardReaderV3 } from './CardReaderV3';
 
 type Props = {
@@ -39,7 +39,7 @@ type Props = {
   onContextMenuCapture: (event: MouseEvent<HTMLDivElement>) => void;
   requestedDetailTokenKey: string | null;
   onDetailRequestHandled: () => void;
-  onCorrectionSaved: (result: Awaited<ReturnType<typeof factoryApi.correctPronunciation>>) => void;
+  onCorrectionSaved: (result: Awaited<ReturnType<typeof cardsApi.correctPronunciation>>) => void;
   onToast: (message: string) => void;
 };
 
@@ -92,7 +92,7 @@ export function PronunciationCardContent({
 }: Props) {
   const pronunciationQuery = useQuery({
     queryKey: ['pronunciation', 'generation', generationId],
-    queryFn: () => factoryApi.pronunciation('generation', Number(generationId)),
+    queryFn: () => cardsApi.pronunciation('generation', Number(generationId)),
     enabled: Boolean(generationId),
     retry: false,
   });
@@ -272,7 +272,7 @@ export function PronunciationCardContent({
     setCorrectionBusy(true);
     reportPronunciationTelemetry({ eventType: 'action', uiSurface: 'card-modal', action: 'correction', outcome: 'started' });
     try {
-      const result = await factoryApi.correctPronunciation({
+      const result = await cardsApi.correctPronunciation({
         targetId: generationId,
         tokenKey: token.tokenKey,
         eventKey: `pronunciation:${document.id}:${document.revision}:${token.tokenKey}:${crypto.randomUUID()}`,

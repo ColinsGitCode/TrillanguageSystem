@@ -38,8 +38,8 @@
 | CA-I1 后，选区工具条支持四色标记、取消标记、复制、知识点查询与生成三类卡片；下拉与右键菜单由 Radix 接管 | `app/features/card-modal/CardModal.tsx` |
 | 阅读区已有 `onContextMenuCapture` 边界：有有效选区才打开应用菜单，无选区放行浏览器原生菜单 | 同上 |
 | CA-P8 前标红把**整份渲染 HTML 连 mark 一起存**；该旧 repository/HTTP 链路现已删除 | 冻结表 `card_highlights` |
-| 标记支持 red / yellow / green / blue 四种语义颜色；历史标记可点击改色或软删除 | `app/styles/card-modal.css`、`factory-api.ts` |
-| 净化器已允许 `mark` 标签与 `class` 属性 | `app/features/card-modal/markdown.ts` |
+| 标记支持 red / yellow / green / blue 四种语义颜色；历史标记可点击改色或软删除 | `app/styles/card-modal.css`、`app/lib/cards/cards-api.ts` |
+| 净化器已允许 `mark` 标签与 `class` 属性 | `app/lib/cards/markdown.ts` |
 | 已有 **ruby-aware 选区提取**(剔除 `rt/rp`、音频按钮、外来语标签),但**只作用于当前选中片段,不产出整卡线性文本** | `app/features/card-modal/selection.ts:91` |
 | **不存在任何修改卡片内容的 API**;卡片事实上不可变 | `routes/*.js` |
 | 不可变是**有下游原因**的:`content_hash` 钉进 `study_items` 与 `learning_review_events`,物化对 hash 漂移直接 `throw` | `materializeStudyItems.js` |
@@ -125,7 +125,7 @@ LingQ「点词 → 词状态 + 查词」几乎是本项目 KG 知识点的现成
 
 | 领域 | 消费点 | 用途 | 迁移影响 |
 |---|---|---|---|
-| Cards Factory | `CardModal.tsx`、`highlight.ts`、`factory-api.ts`、`routes/files.js` | 普通卡读写标红 | 主改造面 |
+| Cards Factory | `CardModal.tsx`、`highlight.ts`、`app/lib/cards/cards-api.ts`、`routes/files.js` | 普通卡读写标红 | 主改造面 |
 | Textbook Courses | `textbookHighlightService.js`(`get/upsert/deleteCardHighlightByFile`)、`TextbookCoursesPage.tsx`、`TextbookPublishedBrowser.tsx`、`textbook-api.ts`、`textbook-highlight.ts`、`routes/textbooks.js` | 整轨标红存**同一张表** | 必须同步迁移,否则教材标红断裂 |
 | Review Session | `learningService.js:1870`(教材答案面**解析 HTML** 还原 EN/JA/ZH)、`:1947`(普通卡返回 highlightReference) | 复习内容恢复 | **最硬依赖**:迁移不能破坏答案面 |
 | 删除卡片 | `services/application/deleteCard.js` | 删卡联动标红 | FK 级联 + 路径键双重清理需保序 |

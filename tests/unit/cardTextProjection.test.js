@@ -4,7 +4,7 @@ const { pathToFileURL } = require('node:url');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
 
-const projectionUrl = pathToFileURL(path.resolve(__dirname, '../../app/features/card-modal/text-projection.mjs')).href;
+const projectionUrl = pathToFileURL(path.resolve(__dirname, '../../app/lib/annotations/text-projection.mjs')).href;
 
 test('visible text projection matches card reading text and keeps only study highlights', async () => {
   const { buildVisibleTextProjection } = await import(projectionUrl);

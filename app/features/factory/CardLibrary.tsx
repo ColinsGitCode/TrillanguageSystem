@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { CalendarDays, LayoutGrid, List, Search, X } from 'lucide-react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { DataRefreshStatus, PageState } from '../../components/states';
-import { factoryApi } from './factory-api';
+import { cardsApi } from '../../lib/cards/cards-api';
 import {
   CARD_CONFIG,
   createInteractionKey,
@@ -12,7 +12,7 @@ import {
   type CardSort,
   type LibraryMode,
 } from './cards-factory-model';
-import type { CardSelection, CardType, FolderFile, GenerationJob } from './types';
+import type { CardSelection, CardType, FolderFile, GenerationJob } from '../../lib/cards/types';
 
 type CardLibraryProps = {
   hydrated: boolean;
@@ -24,9 +24,9 @@ type CardLibraryProps = {
   todayFolder: string;
   files: FolderFile[];
   pendingSessionJobs: GenerationJob[];
-  foldersQuery: UseQueryResult<Awaited<ReturnType<typeof factoryApi.folders>>>;
-  todayCardsQuery: UseQueryResult<Awaited<ReturnType<typeof factoryApi.todayCards>>>;
-  filesQuery: UseQueryResult<Awaited<ReturnType<typeof factoryApi.files>>>;
+  foldersQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.folders>>>;
+  todayCardsQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.todayCards>>>;
+  filesQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.files>>>;
   openFile: (file: FolderFile) => void;
   onOpenCard: (card: CardSelection) => void;
 };
@@ -59,7 +59,7 @@ export function CardLibrary({
 
   const historyQuery = useQuery({
     queryKey: ['history', historyTerm, historyPage],
-    queryFn: ({ signal }) => factoryApi.history(historyTerm, historyPage, signal),
+    queryFn: ({ signal }) => cardsApi.history(historyTerm, historyPage, signal),
     enabled: hydrated && libraryMode === 'history' && !searchPending,
   });
 
@@ -131,7 +131,7 @@ export function CardLibrary({
             onKeyDown={(event) => {
               if (event.key !== 'Enter' || event.nativeEvent.isComposing || composing || !cardSearch.trim()) return;
               setHistoryTerm(cardSearch.trim()); setHistoryPage(1);
-              void factoryApi.recordEngagement({
+              void cardsApi.recordEngagement({
                 eventKey: createInteractionKey('library-search'),
                 phrase: cardSearch.trim(),
                 cardType,

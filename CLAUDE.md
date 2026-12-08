@@ -210,7 +210,7 @@ Detail: `Docs/Features/Unified_Selection_and_Local_Chinese_Glossary.md` and `Doc
 
 ## Frontend
 
-Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learning`, `textbooks`, `knowledge`, `dictionary`, `manual-tags`, `practice`), route modules in `app/routes/` (registered in `app/routes.ts`), the shell in `app/components/`, shared clients in `app/lib/`, and styles in `app/styles/`. The shell has Cards Factory (which includes the card library) and the Learning Workbench. User-visible learning routes are `/learn`, `/learn/plan`, `/learn/session` and `/learn/history`; the review session is entered from today's learning, not the sidebar.
+Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learning`, `textbooks`, `knowledge`, `dictionary`, `manual-tags`, `practice`), route modules in `app/routes/` (registered in `app/routes.ts`), the shell and shared UI in `app/components/`, shared clients and logic in `app/lib/`, and styles in `app/styles/`. Code used by more than one feature lives in `app/lib/` or `app/components/`: card types, the `cardsApi` client, Markdown rendering and `card-layout.mjs` in `app/lib/cards/`; annotation anchoring in `app/lib/annotations/`; the reading overlay in `app/lib/pronunciation/`; selection TTS in `app/lib/selection-tts/`; `PronunciationText` in `app/components/pronunciation/`. The shell has Cards Factory (which includes the card library) and the Learning Workbench. User-visible learning routes are `/learn`, `/learn/plan`, `/learn/session` and `/learn/history`; the review session is entered from today's learning, not the sidebar.
 
 `marked`, DOMPurify, React Query and Lucide are production dependencies bundled into hashed local assets.
 

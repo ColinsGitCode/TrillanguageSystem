@@ -1,11 +1,11 @@
 import { memo, useLayoutEffect, useRef } from 'react';
-import type { CardType } from '../factory/types';
-import type { CardAnnotation } from '../factory/factory-api';
-import { applyAnnotations } from './annotation-render.mjs';
-import { decorateCardRoot } from './card-layout.mjs';
-import { enhancePronunciationRoot } from './pronunciation-overlay';
-import type { PronunciationToken } from './pronunciation-overlay';
-import type { CardBlock, CardDocument, CardInline } from './card-document';
+import type { CardType } from '../../lib/cards/types';
+import type { CardAnnotation } from '../../lib/cards/cards-api';
+import { applyAnnotations } from '../../lib/annotations/annotation-render.mjs';
+import { decorateCardRoot } from '../../lib/cards/card-layout.mjs';
+import { enhancePronunciationRoot } from '../../lib/pronunciation/pronunciation-overlay';
+import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
+import type { CardBlock, CardDocument, CardInline } from '../../lib/cards/card-document';
 
 const SPAN_CLASS: Record<Extract<CardInline, { kind: 'span' }>['role'], string> = {
   explanation: 'explanation-text',

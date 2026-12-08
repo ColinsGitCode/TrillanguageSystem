@@ -1,23 +1,23 @@
 import { Copy, LoaderCircle, Volume2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
-import { selectionTtsApi } from './selection-tts';
-import { reportPronunciationTelemetry } from './pronunciation-telemetry';
+import { selectionTtsApi } from '../../lib/selection-tts/selection-tts';
+import { reportPronunciationTelemetry } from '../../lib/pronunciation/pronunciation-telemetry';
 import {
   enhancePronunciationHtml,
   movePronunciationFocus,
   pronunciationTokenFromElement,
   pronunciationTokenRect,
   selectPronunciationToken,
-} from './pronunciation-overlay';
-import type { PronunciationToken } from './pronunciation-overlay';
+} from '../../lib/pronunciation/pronunciation-overlay';
+import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
 import {
   ORIGIN_TIER_LABEL,
   isKatakanaLoanwordCandidate,
   pronunciationBasicForm,
   pronunciationForeignOrigin,
-} from './pronunciation-token-details';
-import { languageMetadataApi } from './language-metadata';
+} from '../../lib/pronunciation/pronunciation-token-details';
+import { languageMetadataApi } from '../../lib/pronunciation/language-metadata';
 
 type Props = {
   html: string;

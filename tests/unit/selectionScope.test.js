@@ -5,7 +5,7 @@ const { JSDOM } = require('jsdom');
 
 test('selection scopes retain the actual repeated occurrence and exclude ruby/audio text', async () => {
   const { resizeSelectionRange } = await import('../../app/features/card-modal/selection-scope.mjs');
-  const { canonicalRangeText } = await import('../../app/features/card-modal/annotation-anchor.mjs');
+  const { canonicalRangeText } = await import('../../app/lib/annotations/annotation-anchor.mjs');
   const dom = new JSDOM('<div id="root"><h1>ユーザー</h1><p>以前の文。システムにおいて、<span>ユーザー</span>アカウントを<ruby>管理<rt>かんり</rt></ruby>します。<button>再生</button>次の文。</p></div>');
   try {
     const root = dom.window.document.getElementById('root');

@@ -59,7 +59,7 @@
 
 slug 以 `grammar-` 开头为语法课，其余为场景课。目录分两组，各按 `order`、`slug` 排序并各从第 01 课编号（`lessonViews.groupLessons`、`lessonPlace`）。
 
-学习卡「核心结构」由 `app/features/card-modal/card-layout.mjs` 的 `structurePatterns()` 识别，`CardReadingAids.tsx` 的 `GrammarSummaryStrip` 显示（课程卡传 `segmented`）：
+学习卡「核心结构」由 `app/lib/cards/card-layout.mjs` 的 `structurePatterns()` 识别，`CardReadingAids.tsx` 的 `GrammarSummaryStrip` 显示（课程卡传 `segmented`）：
 
 - 场景课写 1–2 个可复用句型 `「句型」：中文意思`，用 `；` 连接；动词、形容词空位写 `～`，名词空位写中文标签并用 `＋` 连接，如 `「～てもいいですか」：可以……吗；「东西＋をください」：请给我……`。整串都符合时，一行一个句型和意思。
 - 语法课保持 `A ＋ B → C`。有一段不符合上面的格式，`structurePatterns()` 就返回 null，界面按 `＋` 切成不断行的小块。

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { factoryApi } from '../factory/factory-api';
-import type { CardType } from '../factory/types';
+import { cardsApi } from '../../lib/cards/cards-api';
+import type { CardType } from '../../lib/cards/types';
 
 type RecorderProps = {
   generationId: number | null;
@@ -26,7 +26,7 @@ export function CardOpenRecorder({ generationId, openEventKey, phrase, cardType,
   useEffect(() => {
     if (!generationId || recordedRef.current.has(generationId)) return;
     recordedRef.current.add(generationId);
-    void factoryApi.recordEngagement({
+    void cardsApi.recordEngagement({
       eventKey: `${openEventKey}:${generationId}`,
       generationId,
       phrase,
@@ -44,7 +44,7 @@ export function CardOpenRecorder({ generationId, openEventKey, phrase, cardType,
 export function CardEngagementSummary({ generationId }: { generationId: number | null }) {
   const statsQuery = useQuery({
     queryKey: statsKey(generationId),
-    queryFn: () => factoryApi.cardStats(generationId!),
+    queryFn: () => cardsApi.cardStats(generationId!),
     enabled: Boolean(generationId),
   });
   const stats = statsQuery.data?.stats;

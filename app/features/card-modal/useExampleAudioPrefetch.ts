@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import type { CardSelection } from '../factory/types';
+import type { CardSelection } from '../../lib/cards/types';
 
 export function useExampleAudioPrefetch(selection: CardSelection) {
   // Example audio fetched while the pointer rests on its button, kept as Blob

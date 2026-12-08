@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { factoryApi } from '../factory/factory-api';
-import type { CardType } from '../factory/types';
+import { cardsApi } from '../../lib/cards/cards-api';
+import type { CardType } from '../../lib/cards/types';
 
 /**
  * Card Reader v3: the read-only shadow comparison runs when the server enables
@@ -10,13 +10,13 @@ import type { CardType } from '../factory/types';
 export function useCardReaderCanary(generationId: number | null, cardType: CardType) {
   const cardReaderShadowConfig = useQuery({
     queryKey: ['card-reader-shadow', 'config'],
-    queryFn: factoryApi.cardReaderShadowConfig,
+    queryFn: cardsApi.cardReaderShadowConfig,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });
   useQuery({
     queryKey: ['card-reader-shadow', generationId],
-    queryFn: () => factoryApi.cardReaderShadow(Number(generationId)),
+    queryFn: () => cardsApi.cardReaderShadow(Number(generationId)),
     enabled: Boolean(generationId) && cardReaderShadowConfig.data?.enabled === true,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
@@ -29,7 +29,7 @@ export function useCardReaderCanary(generationId: number | null, cardType: CardT
   );
   const cardReaderCanary = useQuery({
     queryKey: ['card-reader-canary', generationId],
-    queryFn: () => factoryApi.cardReaderCanary(Number(generationId)),
+    queryFn: () => cardsApi.cardReaderCanary(Number(generationId)),
     enabled: canaryEligible,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,

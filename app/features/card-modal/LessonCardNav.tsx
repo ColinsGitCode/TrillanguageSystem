@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronLeft, ChevronRight, Play, Repeat } from 'lucide-react';
-import type { CardSelection } from '../factory/types';
+import type { CardSelection } from '../../lib/cards/types';
 
 // Course (lesson) cards inside the card reader: the title split for narrow
 // screens, the pager between one lesson's cards, and the lead sentence block.

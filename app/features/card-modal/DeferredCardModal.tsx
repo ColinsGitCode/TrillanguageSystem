@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { DialogSurface } from '../../components/overlays';
 import { PageState } from '../../components/states';
 import { markUiInteractionStart } from '../../lib/performance';
-import type { CardSelection } from '../factory/types';
+import type { CardSelection } from '../../lib/cards/types';
 
 const NativeCardOverlayBoundary = lazy(() => import('../../components/overlays/CardOverlayBoundary').then(m => ({default:m.CardOverlayBoundary})));
 

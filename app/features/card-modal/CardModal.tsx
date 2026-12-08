@@ -22,22 +22,22 @@ import {
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { knowledgeApi } from '../knowledge/knowledge-api';
-import { factoryApi } from '../factory/factory-api';
+import { cardsApi } from '../../lib/cards/cards-api';
 import { PracticeEntry } from '../practice/PracticeEntry';
-import { rememberSubmittedJob } from '../factory/queue-cache';
+import { rememberSubmittedJob } from '../../lib/cards/queue-cache';
 import type {
   AnnotationColor,
   AnnotationTarget,
   CardAnnotation,
-} from '../factory/factory-api';
-import type { CardSelection, CardType } from '../factory/types';
+} from '../../lib/cards/cards-api';
+import type { CardSelection, CardType } from '../../lib/cards/types';
 import { ApiError } from '../../lib/api/client';
 import { DialogSurface } from '../../components/overlays';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { markUiInteractionEnd } from '../../lib/performance';
-import { createAnchor, resolveAnchor } from './annotation-anchor.mjs';
-import { applyAnnotations } from './annotation-render.mjs';
-import type { CardAnnotationSelector } from './annotation-render.mjs';
+import { createAnchor, resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
+import { applyAnnotations } from '../../lib/annotations/annotation-render.mjs';
+import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
 import {
   buildSelectionCandidate,
   buildWordRangeAtPoint,
@@ -46,8 +46,8 @@ import {
 import {
   extractMarkdownTitle,
   renderCardMarkdown,
-} from './markdown';
-import { extractGrammarSummary, extractScenarioOutline, extractTrilingualSummary } from './card-layout.mjs';
+} from '../../lib/cards/markdown';
+import { extractGrammarSummary, extractScenarioOutline, extractTrilingualSummary } from '../../lib/cards/card-layout.mjs';
 import { CardMoreMenu } from './CardMoreMenu';
 import {
   inferLookupKind,
@@ -61,7 +61,7 @@ import {
   pronunciationTokenForRange,
   rangeIntersectsPronunciationToken,
   selectPronunciationToken,
-} from './pronunciation-overlay';
+} from '../../lib/pronunciation/pronunciation-overlay';
 import type { NoteDraft } from './SelectionNoteEditor';
 import {
   CARD_TYPE_LABEL,
@@ -234,7 +234,7 @@ export function CardModal({
   } | null>(null);
   const cardQuery = useQuery({
     queryKey: selection.lessonSource ? ['handbook-modal', selection.folder, selection.baseName, selection.lessonSource.digest] : ['card', selection.folder, selection.baseName],
-    queryFn: () => selection.lessonSource ? Promise.resolve({ markdown: selection.lessonSource.markdown, record: null }) : factoryApi.card(selection),
+    queryFn: () => selection.lessonSource ? Promise.resolve({ markdown: selection.lessonSource.markdown, record: null }) : cardsApi.card(selection),
   });
   const generationId = cardQuery.data?.record?.id || selection.generationId || null;
   const legacyRubyCard = LEGACY_RUBY_PATTERN.test(cardQuery.data?.markdown || '');
@@ -362,7 +362,7 @@ export function CardModal({
     if (!generationId) {
       setAnnotationMode('unavailable');
     } else {
-      factoryApi.annotations('generation', generationId)
+      cardsApi.annotations('generation', generationId)
         .then((result) => {
           if (cancelled) return;
           annotationStateRef.current = {
@@ -405,7 +405,7 @@ export function CardModal({
   };
 
   const deleteMutation = useMutation({
-    mutationFn: () => factoryApi.deleteRecord(cardQuery.data?.record || null, selection),
+    mutationFn: () => cardsApi.deleteRecord(cardQuery.data?.record || null, selection),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['folders'] });
       await queryClient.invalidateQueries({ queryKey: ['files'] });
@@ -438,7 +438,7 @@ export function CardModal({
   }, [toolbar?.annotationId, toolbar?.phrase]);
 
   const generateMutation = useMutation({
-    mutationFn: (vars: { phrase: string; cardType: CardType }) => factoryApi.enqueue({
+    mutationFn: (vars: { phrase: string; cardType: CardType }) => cardsApi.enqueue({
       phrase: vars.phrase,
       cardType: vars.cardType,
       sourceMode: 'selection',
@@ -534,7 +534,7 @@ export function CardModal({
       if (currentId) {
         const current = state.annotations.find((annotation) => annotation.id === currentId);
         if (!current) throw new Error('Selected annotation is no longer available');
-        const result = await factoryApi.updateAnnotation(current.id, {
+        const result = await cardsApi.updateAnnotation(current.id, {
           expectedVersion: current.version,
           color,
         });
@@ -547,7 +547,7 @@ export function CardModal({
       }
 
       if (!selectedRangeRef.current) return;
-      const result = await factoryApi.createAnnotation({
+      const result = await cardsApi.createAnnotation({
         id: crypto.randomUUID(),
         targetKind: 'generation',
         targetId: generationId,
@@ -581,7 +581,7 @@ export function CardModal({
     if (!current) return;
     setIsSavingAnnotation(true);
     try {
-      await factoryApi.deleteAnnotation(current.id, current.version);
+      await cardsApi.deleteAnnotation(current.id, current.version);
       replaceAnnotationSnapshot(state.annotations.filter((annotation) => annotation.id !== current.id));
       if (noteDraft?.annotationId === currentId) setNoteDraft(null);
       clearSelectionActions();
@@ -864,7 +864,7 @@ export function CardModal({
     if (marker?.dataset.annotationId) activateAnnotation(marker.dataset.annotationId);
   };
 
-  const handlePronunciationCorrectionSaved = (result: Awaited<ReturnType<typeof factoryApi.correctPronunciation>>) => {
+  const handlePronunciationCorrectionSaved = (result: Awaited<ReturnType<typeof cardsApi.correctPronunciation>>) => {
     if (!generationId) return;
     queryClient.setQueryData(['pronunciation', 'generation', generationId], (current: {
       document: unknown;

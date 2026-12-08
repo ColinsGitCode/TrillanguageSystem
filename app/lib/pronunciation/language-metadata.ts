@@ -1,4 +1,4 @@
-import { requestJson } from '../../lib/api/client';
+import { requestJson } from '../api/client';
 
 // JLM-A1 adjudication. There is deliberately no "create candidate" call here:
 // candidates come from the shadow extraction stage, the reader only judges them.

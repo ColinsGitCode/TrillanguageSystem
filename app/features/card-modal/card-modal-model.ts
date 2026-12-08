@@ -1,6 +1,6 @@
 import { ApiError } from '../../lib/api/client';
-import type { AnnotationColor } from '../factory/factory-api';
-import type { CardType } from '../factory/types';
+import type { AnnotationColor } from '../../lib/cards/cards-api';
+import type { CardType } from '../../lib/cards/types';
 
 // Labels and messages shared by the card reader and its selection toolbar.
 

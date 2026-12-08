@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const MODULE = '../../app/features/card-modal/card-title.mjs';
+const MODULE = '../../app/lib/cards/card-title.mjs';
 
 test('card title strips ruby markup instead of rendering the raw tags', async () => {
   const { extractCardTitle } = await import(MODULE);

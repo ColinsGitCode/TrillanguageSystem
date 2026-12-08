@@ -6,7 +6,7 @@
 // adds attributes and inline wrappers to the rendered card: it never adds,
 // removes or reorders a character of that text. Hiding is done with CSS.
 
-import { showsReadingAbove } from './reading-layer.mjs';
+import { showsReadingAbove } from '../pronunciation/reading-layer.mjs';
 
 const SECTION_LANGS = [
   [/^(英文|英语|English)$/iu, 'en'],

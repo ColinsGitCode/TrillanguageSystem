@@ -60,7 +60,7 @@ test.describe('japaneseHeadwordGuard', () => {
   });
 
   test.it('enforces exact Japanese kanji headword and guarantees accurate reading instead of a synonym', async () => {
-    const { readingFromTokens } = await import('../../app/features/card-modal/card-layout.mjs');
+    const { readingFromTokens } = await import('../../app/lib/cards/card-layout.mjs');
 
     const regressions = [
       {

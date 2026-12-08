@@ -9,7 +9,7 @@ import {
   selectionTtsApi,
   type SelectionTtsLanguage,
   type SelectionTtsSpeed,
-} from './selection-tts';
+} from '../../lib/selection-tts/selection-tts';
 
 type PlaybackState = 'idle' | 'loading' | 'playing' | 'ready' | 'error';
 

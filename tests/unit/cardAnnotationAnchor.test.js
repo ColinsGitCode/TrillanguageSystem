@@ -6,7 +6,7 @@ const { JSDOM } = require('jsdom');
 
 test('card annotation anchors use DOM-compatible UTF-16 offsets', async () => {
   const { createAnchor, resolveAnchor } = await import(
-    '../../app/features/card-modal/annotation-anchor.mjs'
+    '../../app/lib/annotations/annotation-anchor.mjs'
   );
   const dom = new JSDOM('<div id="root"><p>A😀B <ruby>食<rt>た</rt></ruby>べる</p></div>');
   try {
@@ -34,7 +34,7 @@ test('card annotation anchors use DOM-compatible UTF-16 offsets', async () => {
 
 test('legacy loanword blocks do not change anchors used by A2 cards', async () => {
   const { createAnchor, resolveAnchor } = await import(
-    '../../app/features/card-modal/annotation-anchor.mjs'
+    '../../app/lib/annotations/annotation-anchor.mjs'
   );
   const dom = new JSDOM('<div></div>');
   try {

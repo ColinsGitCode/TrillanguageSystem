@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const MODULE = '../../app/features/card-modal/reading-layer.mjs';
+const MODULE = '../../app/lib/pronunciation/reading-layer.mjs';
 
 test('words with kanji show their reading above them', async () => {
   const { showsReadingAbove } = await import(MODULE);

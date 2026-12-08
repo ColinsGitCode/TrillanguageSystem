@@ -1,4 +1,4 @@
-import { buildCanonicalDomMap, createAnchor, resolveAnchor } from './annotation-anchor.mjs';
+import { buildCanonicalDomMap, createAnchor, resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
 
 // Work in the annotation projection so ruby readings and audio controls never
 // become part of a selected word, clause or sentence.

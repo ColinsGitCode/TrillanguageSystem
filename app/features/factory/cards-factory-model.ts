@@ -1,5 +1,5 @@
 import type { ShellActivityStatus } from '../../components/shell';
-import type { CardType, FolderFile, GenerationJob } from './types';
+import type { CardType, FolderFile, GenerationJob } from '../../lib/cards/types';
 
 // Pure helpers for the Cards Factory page: card-type labels, date archive
 // grouping, the library's filter and sort, and queue/activity wording.

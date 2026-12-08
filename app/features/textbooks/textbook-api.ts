@@ -1,6 +1,6 @@
 import { requestJson } from '../../lib/api/client';
-import type { CardAnnotationSelector } from '../card-modal/annotation-render.mjs';
-import type { AnnotationTarget, CardAnnotation } from '../factory/factory-api';
+import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
+import type { AnnotationTarget, CardAnnotation } from '../../lib/cards/cards-api';
 import type {
   TextbookCourse,
   TextbookDerivationPreview,

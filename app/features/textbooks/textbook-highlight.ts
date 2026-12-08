@@ -2,9 +2,9 @@ import createDOMPurify from 'dompurify';
 import {
   buildTextbookTrackDocument,
   escapeTextbookText,
-} from './textbook-render.mjs';
-import { applyAnnotations } from '../card-modal/annotation-render.mjs';
-import type { RenderableCardAnnotation } from '../card-modal/annotation-render.mjs';
+} from '../../lib/textbooks/textbook-render.mjs';
+import { applyAnnotations } from '../../lib/annotations/annotation-render.mjs';
+import type { RenderableCardAnnotation } from '../../lib/annotations/annotation-render.mjs';
 import type { TextbookTrack } from './types';
 
 const ALLOWED_TAGS = ['div', 'section', 'span', 'ruby', 'rt', 'rp', 'mark'];

@@ -2,8 +2,8 @@ import { BookOpenCheck, Highlighter, Languages, Play, Sparkles } from 'lucide-re
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { DesktopVirtualList } from '../../../components/virtual';
-import { createAnchor, resolveAnchor } from '../../card-modal/annotation-anchor.mjs';
-import type { CardAnnotationSelector } from '../../card-modal/annotation-render.mjs';
+import { createAnchor, resolveAnchor } from '../../../lib/annotations/annotation-anchor.mjs';
+import type { CardAnnotationSelector } from '../../../lib/annotations/annotation-render.mjs';
 import {
   buildTextbookHighlightDocument,
   escapeTextbookText,
@@ -11,14 +11,14 @@ import {
   highlightedExpressionIds,
 } from '../textbook-highlight';
 import type { TextbookAudio, TextbookTrack } from '../types';
-import { factoryApi } from '../../factory/factory-api';
+import { cardsApi } from '../../../lib/cards/cards-api';
 
 const DeferredManualTagBar = lazy(async () => {
   const module = await import('../../manual-tags/ManualTagBar');
   return { default: module.ManualTagBar };
 });
 const DeferredPronunciationText = lazy(async () => {
-  const module = await import('../../card-modal/PronunciationText');
+  const module = await import('../../../components/pronunciation/PronunciationText');
   return { default: module.PronunciationText };
 });
 
@@ -84,7 +84,7 @@ export function TextbookPublishedBrowser({
   }, [expression?.id]);
   const pronunciationQuery = useQuery({
     queryKey: ['pronunciation', 'textbook_expression', expression?.expression_id || null],
-    queryFn: () => factoryApi.pronunciation('textbook_expression', Number(expression?.expression_id)),
+    queryFn: () => cardsApi.pronunciation('textbook_expression', Number(expression?.expression_id)),
     enabled: Boolean(expression?.expression_id),
     retry: false,
   });

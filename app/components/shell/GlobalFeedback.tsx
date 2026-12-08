@@ -1,5 +1,5 @@
 import { AlertCircle, CheckCircle2, Info, TriangleAlert, X } from 'lucide-react';
-import type { ShellFeedbackCommand } from './shell-events';
+import type { ShellFeedbackCommand } from '../../lib/shell/shell-events';
 
 function FeedbackIcon({ tone }: { tone: ShellFeedbackCommand['tone'] }) {
   if (tone === 'success') return <CheckCircle2 aria-hidden="true" />;

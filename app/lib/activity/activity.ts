@@ -1,5 +1,5 @@
 import { requestJson } from '../api/client';
-import type { ShellActivityCommand } from '../../components/shell/shell-events';
+import type { ShellActivityCommand } from '../shell/shell-events';
 
 export type ActivitySource = {
   id: 'generation' | 'textbooks' | 'learning' | 'knowledge';

@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router';
 import { DeferredCardModal } from './DeferredCardModal';
-import type { CardSelection } from '../factory/types';
+import type { CardSelection } from '../../lib/cards/types';
 import { requestJson } from '../../lib/api/client';
 
 

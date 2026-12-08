@@ -7,12 +7,12 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 function moduleUrl(file) {
-  return pathToFileURL(path.resolve(__dirname, '..', '..', 'app', 'features', 'card-modal', file)).href;
+  return pathToFileURL(path.resolve(__dirname, '..', '..', 'app', 'lib', file)).href;
 }
 
 test('renders a ruby-spanning annotation without marking furigana', async () => {
-  const anchor = await import(moduleUrl('annotation-anchor.mjs'));
-  const renderer = await import(moduleUrl('annotation-render.mjs'));
+  const anchor = await import(moduleUrl('annotations/annotation-anchor.mjs'));
+  const renderer = await import(moduleUrl('annotations/annotation-render.mjs'));
   const dom = new JSDOM(`
     <div id="root">
       <p><ruby>朝食<rt>ちょうしょく</rt></ruby>にはパンを食べます。</p>
@@ -49,7 +49,7 @@ test('renders a ruby-spanning annotation without marking furigana', async () => 
 });
 
 test('keeps unresolved annotations out of rendered content', async () => {
-  const renderer = await import(moduleUrl('annotation-render.mjs'));
+  const renderer = await import(moduleUrl('annotations/annotation-render.mjs'));
   const dom = new JSDOM('<div id="root"><p>current text</p></div>');
   try {
     const root = dom.window.document.getElementById('root');
@@ -82,8 +82,8 @@ test('keeps unresolved annotations out of rendered content', async () => {
 });
 
 test('maps every supported annotation color to a controlled marker class', async () => {
-  const anchor = await import(moduleUrl('annotation-anchor.mjs'));
-  const renderer = await import(moduleUrl('annotation-render.mjs'));
+  const anchor = await import(moduleUrl('annotations/annotation-anchor.mjs'));
+  const renderer = await import(moduleUrl('annotations/annotation-render.mjs'));
   const colors = ['red', 'yellow', 'green', 'blue'];
 
   for (const [index, color] of colors.entries()) {

@@ -3,8 +3,8 @@ import { ArrowUpRight, RotateCcw, Trash2, X } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DialogSurface } from '../../components/overlays';
 import { publishShellFeedback } from '../../components/shell';
-import { factoryApi } from './factory-api';
-import type { GenerationJob, QueueSummary } from './types';
+import { cardsApi } from '../../lib/cards/cards-api';
+import type { GenerationJob, QueueSummary } from '../../lib/cards/types';
 
 const STATUS_LABEL: Record<string, string> = {
   queued: '等待中', running: '生成中', success: '已完成', failed: '失败', cancelled: '已取消',
@@ -50,7 +50,7 @@ export function QueuePanel({
   const selected = jobs.find((job) => job.id === selectedId) || jobs[0] || null;
   const eventsQuery = useQuery({
     queryKey: ['queue-events', selected?.id],
-    queryFn: () => factoryApi.events(selected!.id),
+    queryFn: () => cardsApi.events(selected!.id),
     enabled: open && Boolean(selected),
     refetchInterval: open && selected?.status === 'running' ? 1500 : false,
   });
@@ -61,7 +61,7 @@ export function QueuePanel({
   const retryMutation = useMutation({
     mutationFn: async () => {
       const failed = jobs.filter((job) => job.status === 'failed');
-      await Promise.all(failed.map((job) => factoryApi.retry(job.id)));
+      await Promise.all(failed.map((job) => cardsApi.retry(job.id)));
       return failed.length;
     },
     onSuccess: async (count) => {
@@ -71,7 +71,7 @@ export function QueuePanel({
     onError: (error) => publishShellFeedback({ tone: 'error', message: `重试失败：${error.message}` }),
   });
   const clearMutation = useMutation({
-    mutationFn: factoryApi.clearDone,
+    mutationFn: cardsApi.clearDone,
     onSuccess: async () => {
       publishShellFeedback({ tone: 'success', message: '已清理完成任务' });
       await refresh();
@@ -79,7 +79,7 @@ export function QueuePanel({
     onError: (error) => publishShellFeedback({ tone: 'error', message: `清理失败：${error.message}` }),
   });
   const cancelMutation = useMutation({
-    mutationFn: factoryApi.cancel,
+    mutationFn: cardsApi.cancel,
     onSuccess: async (_, jobId) => {
       publishShellFeedback({ tone: 'warning', message: `任务 #${jobId} 已取消` });
       await refresh();

@@ -1,4 +1,4 @@
-import type { CardType } from '../factory/types';
+import type { CardType } from '../../lib/cards/types';
 
 export type LearningScope = {
   version: 1 | 2;
@@ -197,7 +197,7 @@ export type StudyItem = {
     persisted: boolean;
     documentRevision: number;
     plainText: string;
-    tokens: import('../card-modal/pronunciation-overlay').PronunciationToken[];
+    tokens: import('../../lib/pronunciation/pronunciation-overlay').PronunciationToken[];
   } | null;
 };
 

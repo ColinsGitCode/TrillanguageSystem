@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import type { HealthResponse, HealthService } from '../../features/factory/types';
+import type { HealthResponse, HealthService } from '../../lib/cards/types';
 import type { RuntimeDescriptor } from '../../lib/runtime/workspace';
 import type { ProductArea } from '../ProductShell';
 import { useModalDrawer } from './useModalDrawer';

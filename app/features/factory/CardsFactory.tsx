@@ -9,8 +9,8 @@ import {
 } from '../../components/shell';
 import { ApiError } from '../../lib/api/client';
 import { DeferredCardModal } from '../card-modal/DeferredCardModal';
-import { factoryApi } from './factory-api';
-import { rememberSubmittedJob } from './queue-cache';
+import { cardsApi } from '../../lib/cards/cards-api';
+import { rememberSubmittedJob } from '../../lib/cards/queue-cache';
 import type { ComposerSubmitResult } from './QuickComposer';
 import { CardLibrary } from './CardLibrary';
 import { DateRail } from './DateRail';
@@ -23,7 +23,7 @@ import {
   shellStatusForJob,
   type LibraryMode,
 } from './cards-factory-model';
-import type { CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from './types';
+import type { CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from '../../lib/cards/types';
 
 const QuickComposer = lazy(() => import('./QuickComposer').then(module => ({ default: module.QuickComposer })));
 const QueuePanel = lazy(() => import('./QueuePanel').then(module => ({ default: module.QueuePanel })));
@@ -58,27 +58,27 @@ export function CardsFactory() {
   const publishedJobStatusRef = useRef<Map<number, GenerationJob['status']>>(new Map());
 
   const healthQuery = useQuery({
-    queryKey: ['health'], queryFn: factoryApi.health, enabled: hydrated, refetchInterval: 15_000,
+    queryKey: ['health'], queryFn: cardsApi.health, enabled: hydrated, refetchInterval: 15_000,
   });
   const foldersQuery = useQuery({
-    queryKey: ['folders'], queryFn: factoryApi.folders, enabled: hydrated, refetchInterval: 60_000,
+    queryKey: ['folders'], queryFn: cardsApi.folders, enabled: hydrated, refetchInterval: 60_000,
   });
   const todayCardsQuery = useQuery({
-    queryKey: ['card-engagement', 'today'], queryFn: factoryApi.todayCards, enabled: hydrated,
+    queryKey: ['card-engagement', 'today'], queryFn: cardsApi.todayCards, enabled: hydrated,
   });
   const filesQuery = useQuery({
     queryKey: ['files', selectedFolder],
-    queryFn: () => factoryApi.files(selectedFolder),
+    queryFn: () => cardsApi.files(selectedFolder),
     enabled: hydrated && Boolean(selectedFolder),
   });
   const summaryQuery = useQuery({
-    queryKey: ['queue', 'summary'], queryFn: factoryApi.queueSummary, enabled: hydrated,
+    queryKey: ['queue', 'summary'], queryFn: cardsApi.queueSummary, enabled: hydrated,
     refetchOnWindowFocus: 'always',
     refetchInterval: ({ state }) => queueOpen || state.data?.summary.running || state.data?.summary.queued ? 1500 : 30_000,
   });
   const summaryActive = Boolean(summaryQuery.data?.summary.running || summaryQuery.data?.summary.queued);
   const jobsQuery = useQuery({
-    queryKey: ['queue', 'jobs'], queryFn: factoryApi.jobs,
+    queryKey: ['queue', 'jobs'], queryFn: cardsApi.jobs,
     enabled: (query) => hydrated && (queueOpen || summaryActive || summaryQuery.isError
       || Boolean(query.state.data?.jobs.some(job => job.status === 'running' || job.status === 'queued'))),
     refetchInterval: 1500,
@@ -326,12 +326,12 @@ export function CardsFactory() {
           // Preflight is still the authority: the composer's inline check is
           // read-only advice, and a card created in between is caught here.
           const interactionKey = createInteractionKey('generation');
-          const preflight = await factoryApi.preflight({ phrase: value, cardType, interactionKey });
+          const preflight = await cardsApi.preflight({ phrase: value, cardType, interactionKey });
           if (preflight.duplicates.length || preflight.activeJob) {
             skipped.push(value);
             continue;
           }
-          const { job } = await factoryApi.enqueue({
+          const { job } = await cardsApi.enqueue({
             phrase: value,
             cardType,
             sourceMode,
@@ -368,7 +368,7 @@ export function CardsFactory() {
     setSubmitting(true);
     setNotice('');
     try {
-      const { job } = await factoryApi.enqueue({
+      const { job } = await cardsApi.enqueue({
         phrase: value,
         cardType,
         sourceMode,
@@ -390,7 +390,7 @@ export function CardsFactory() {
 
   const retryJob = async (job: GenerationJob) => {
     try {
-      await factoryApi.retry(job.id);
+      await cardsApi.retry(job.id);
       await queryClient.invalidateQueries({ queryKey: ['queue'] });
     } catch (error) {
       setNotice(`重试失败：${error instanceof Error ? error.message : String(error)}`);
@@ -398,7 +398,7 @@ export function CardsFactory() {
   };
 
   const addToTodayMutation = useMutation({
-    mutationFn: (card: DuplicateCardSummary) => factoryApi.addToToday(
+    mutationFn: (card: DuplicateCardSummary) => cardsApi.addToToday(
       card.generationId,
       createInteractionKey('add-today')
     ),

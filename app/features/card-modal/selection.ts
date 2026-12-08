@@ -1,4 +1,4 @@
-import { buildVisibleTextProjection, normalizeProjectionText } from './text-projection.mjs';
+import { buildVisibleTextProjection, normalizeProjectionText } from '../../lib/annotations/text-projection.mjs';
 
 // Ruby-aware 选区文本提取使用与整卡注解锚定相同的可见基文投影。这样选区生成与
 // 后续 annotation selector 对 ruby、音频和外来语标签保持同一文本口径。

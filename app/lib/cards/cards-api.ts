@@ -1,4 +1,4 @@
-import { requestJson, requestText } from '../../lib/api/client';
+import { requestJson, requestText } from '../api/client';
 import type {
   CardSelection,
   CardType,
@@ -15,9 +15,9 @@ import type {
 import type {
   CardAnnotationSelector,
   RenderableCardAnnotation,
-} from '../card-modal/annotation-render.mjs';
-import type { PronunciationToken } from '../card-modal/pronunciation-overlay';
-import type { CardDocument } from '../card-modal/card-document';
+} from '../annotations/annotation-render.mjs';
+import type { PronunciationToken } from '../pronunciation/pronunciation-overlay';
+import type { CardDocument } from './card-document';
 
 export type CardAnnotation = RenderableCardAnnotation & {
   targetKind: 'generation' | 'textbook_track' | 'textbook_expression';
@@ -71,7 +71,7 @@ export type CardReaderShadowReport = {
   durationMs: number;
 };
 
-export const factoryApi = {
+export const cardsApi = {
   health: () => requestJson<HealthResponse>('/api/health'),
   folders: () => requestJson<{ folders: string[] }>('/api/folders'),
   files: (folder: string) => requestJson<{ files: FolderFile[] }>(

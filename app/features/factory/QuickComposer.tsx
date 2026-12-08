@@ -6,10 +6,10 @@ import {
   BookOpen, CalendarPlus, Check, CircleAlert, Clock, ExternalLink, Image as ImageIcon,
   Languages, MessagesSquare, RefreshCw, RotateCcw, X,
 } from 'lucide-react';
-import { factoryApi } from './factory-api';
+import { cardsApi } from '../../lib/cards/cards-api';
 import { fileToDataUrl, normalizeOcrText } from './ocr';
 import { composerLines, describeJob, detectLineLanguage, estimateDuration } from './composer-model.mjs';
-import type { CardType, DuplicateCardSummary, GenerationJob, SourceMode } from './types';
+import type { CardType, DuplicateCardSummary, GenerationJob, SourceMode } from '../../lib/cards/types';
 
 export type ComposerSubmitResult = {
   /** Lines that were handed to the queue. */
@@ -157,7 +157,7 @@ export function QuickComposer({
   const lookups = useQueries({
     queries: lookupLines.map((line) => ({
       queryKey: ['composer-duplicates', cardType, line],
-      queryFn: ({ signal }: { signal: AbortSignal }) => factoryApi.duplicates(line, cardType, signal),
+      queryFn: ({ signal }: { signal: AbortSignal }) => cardsApi.duplicates(line, cardType, signal),
       staleTime: 30_000,
       retry: false,
     })),
@@ -205,7 +205,7 @@ export function QuickComposer({
   };
 
   const ocrMutation = useMutation({
-    mutationFn: factoryApi.ocr,
+    mutationFn: cardsApi.ocr,
     onSuccess: (data) => {
       const normalized = normalizeOcrText(data.text);
       setOcr({ raw: normalized.raw, clean: normalized.clean });

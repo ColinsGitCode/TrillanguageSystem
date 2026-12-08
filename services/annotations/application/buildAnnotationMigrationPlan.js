@@ -36,10 +36,10 @@ function moduleUrl(relativePath) {
 function loadSharedModules() {
   if (!sharedModulesPromise) {
     sharedModulesPromise = Promise.all([
-      import(moduleUrl('app/features/card-modal/card-render-transforms.mjs')),
-      import(moduleUrl('app/features/card-modal/text-projection.mjs')),
-      import(moduleUrl('app/features/card-modal/annotation-anchor.mjs')),
-      import(moduleUrl('app/features/card-modal/annotation-render.mjs')),
+      import(moduleUrl('app/lib/cards/card-render-transforms.mjs')),
+      import(moduleUrl('app/lib/annotations/text-projection.mjs')),
+      import(moduleUrl('app/lib/annotations/annotation-anchor.mjs')),
+      import(moduleUrl('app/lib/annotations/annotation-render.mjs')),
     ]).then(([transforms, projection, anchor, annotationRender]) => ({
       transforms,
       projection,

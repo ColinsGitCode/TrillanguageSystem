@@ -5,7 +5,7 @@ import {
   type MouseEvent as ReactMouseEvent,
   type SetStateAction,
 } from 'react';
-import type { PronunciationToken } from './pronunciation-overlay';
+import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
 import type { CardLookupLanguage } from './selection-actions';
 
 // The floating selection toolbar's position and keyboard behaviour.

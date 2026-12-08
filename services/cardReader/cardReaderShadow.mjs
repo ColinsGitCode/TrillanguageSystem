@@ -6,11 +6,11 @@ import {
   CARD_RENDER_ALLOWED_ATTR,
   CARD_RENDER_ALLOWED_TAGS,
   normalizeLoanwordAnnotations,
-} from '../../app/features/card-modal/card-render-transforms.mjs';
+} from '../../app/lib/cards/card-render-transforms.mjs';
 import {
   buildVisibleTextProjection,
   normalizeProjectionText,
-} from '../../app/features/card-modal/text-projection.mjs';
+} from '../../app/lib/annotations/text-projection.mjs';
 import {
   cardDocumentInlineText,
   cardLanguage,

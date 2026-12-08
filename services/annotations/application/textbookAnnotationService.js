@@ -23,7 +23,7 @@ function loadTextbookSharedModules() {
       loadSharedModules(),
       import(pathToFileURL(path.join(
         ROOT,
-        'app/features/textbooks/textbook-render.mjs'
+        'app/lib/textbooks/textbook-render.mjs'
       )).href),
     ]).then(([shared, textbookRender]) => ({ ...shared, textbookRender }));
   }

@@ -9,15 +9,15 @@ import { ErrorSummary, SaveStatus, type WorkflowError } from '../../components/w
 import { ApiError } from '../../lib/api/client';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { DeferredCardModal } from '../card-modal/DeferredCardModal';
-import { renderCardMarkdown } from '../card-modal/markdown';
-import type { CardSelection } from '../factory/types';
+import { renderCardMarkdown } from '../../lib/cards/markdown';
+import type { CardSelection } from '../../lib/cards/types';
 import { learningApi } from './learning-api';
 import { itemPresentation, RATING_OPTIONS, reasonLabel, relativeDue } from './learning-format';
 import { splitReviewAnswerMarkdown } from './review-answer-layering.mjs';
 import type { LearningSession, ReviewResponse, StudyItem } from './types';
 
 const DeferredPronunciationText = lazy(async () => {
-  const module = await import('../card-modal/PronunciationText');
+  const module = await import('../../components/pronunciation/PronunciationText');
   return { default: module.PronunciationText };
 });
 

@@ -283,7 +283,7 @@ export function TextbookCoursesPage() {
     onError: (error) => setErrors([messageFor(error)]),
   });
   const highlightMutation = useMutation({
-    mutationFn: async (payload: { selector: import('../card-modal/annotation-render.mjs').CardAnnotationSelector }) => {
+    mutationFn: async (payload: { selector: import('../../lib/annotations/annotation-render.mjs').CardAnnotationSelector }) => {
       if (!highlightQuery.data?.target) throw new Error('Textbook annotation target is unavailable');
       return textbookApi.createAnnotation({
         id: crypto.randomUUID(),

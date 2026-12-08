@@ -1,5 +1,5 @@
 import { AlertTriangle, ArrowRight, Gauge, ListTodo, PlayCircle, RotateCcw } from 'lucide-react';
-import type { ShellActivityCommand } from './shell-events';
+import type { ShellActivityCommand } from '../../lib/shell/shell-events';
 
 export function RecoveryBanner({ item, count, onViewAll }: {
   item: ShellActivityCommand;

@@ -1,4 +1,4 @@
-import type { CardType, GenerationJob } from './types';
+import type { CardType, GenerationJob } from '../../lib/cards/types';
 
 export const BATCH_CARD_TYPES: Set<CardType>;
 export const MEDIAN_SECONDS: Record<CardType, number>;

@@ -2,8 +2,8 @@ import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown, Highlighter, Palette, Sparkles } from 'lucide-react';
 import type { Ref } from 'react';
-import type { AnnotationColor } from '../factory/factory-api';
-import type { CardType } from '../factory/types';
+import type { AnnotationColor } from '../../lib/cards/cards-api';
+import type { CardType } from '../../lib/cards/types';
 
 export function SelectionHighlightAction({ colorMenuOpen, setColorMenuOpen, toolbarFirstActionRef, annotationMode, isSavingAnnotation, annotationId, colors, saveHighlight }: {
   colorMenuOpen: boolean; setColorMenuOpen: (v: boolean) => void; toolbarFirstActionRef: Ref<HTMLButtonElement>;

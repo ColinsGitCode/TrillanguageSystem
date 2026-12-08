@@ -3,7 +3,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const test = require('node:test');
 
-const transformsUrl = pathToFileURL(path.resolve(__dirname, '../../app/features/card-modal/card-render-transforms.mjs')).href;
+const transformsUrl = pathToFileURL(path.resolve(__dirname, '../../app/lib/cards/card-render-transforms.mjs')).href;
 
 test('card render transforms keep loanword conversion and audio adaptation reusable', async () => {
   const { adaptAudioToButtons, normalizeLoanwordAnnotations } = await import(transformsUrl);

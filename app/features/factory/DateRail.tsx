@@ -2,13 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { DataRefreshStatus, PageState } from '../../components/states';
-import type { factoryApi } from './factory-api';
+import type { cardsApi } from '../../lib/cards/cards-api';
 import { dateParts, groupFoldersByMonth, type LibraryMode } from './cards-factory-model';
 
 type DateRailProps = {
   hydrated: boolean;
-  foldersQuery: UseQueryResult<Awaited<ReturnType<typeof factoryApi.folders>>>;
-  todayCardsQuery: UseQueryResult<Awaited<ReturnType<typeof factoryApi.todayCards>>>;
+  foldersQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.folders>>>;
+  todayCardsQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.todayCards>>>;
   folders: string[];
   libraryMode: LibraryMode;
   setLibraryMode: (mode: LibraryMode) => void;

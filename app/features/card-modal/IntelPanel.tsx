@@ -1,4 +1,4 @@
-import type { GenerationRecord } from '../factory/types';
+import type { GenerationRecord } from '../../lib/cards/types';
 
 function parseObject(value: unknown): Record<string, number> {
   if (value && typeof value === 'object') return value as Record<string, number>;

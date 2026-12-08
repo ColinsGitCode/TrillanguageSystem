@@ -1,8 +1,8 @@
 import { useId, useState } from 'react';
 import { ApiError } from '../../lib/api/client';
-import { factoryApi } from '../factory/factory-api';
-import type { CardAnnotation, AnnotationTarget } from '../factory/factory-api';
-import type { CardAnnotationSelector } from './annotation-render.mjs';
+import { cardsApi } from '../../lib/cards/cards-api';
+import type { CardAnnotation, AnnotationTarget } from '../../lib/cards/cards-api';
+import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
 
 export type NoteDraft = {
   initialText: string;
@@ -35,8 +35,8 @@ export function SelectionNoteEditor({ draft, onChange, onBusyChange, onClose, on
     try {
       const current = state.annotations.find((item) => item.id === annotationId);
       const result = current
-        ? await factoryApi.updateAnnotation(current.id, { expectedVersion: current.version, noteText: text.trim() })
-        : await factoryApi.createAnnotation({ id: crypto.randomUUID(), targetKind: 'generation', targetId: generationId,
+        ? await cardsApi.updateAnnotation(current.id, { expectedVersion: current.version, noteText: text.trim() })
+        : await cardsApi.createAnnotation({ id: crypto.randomUUID(), targetKind: 'generation', targetId: generationId,
           expectedTargetRevision: state.target.targetRevision, selector, annotationKind: 'note', color: 'yellow', noteText: text.trim() });
       onSaved(result.annotation);
       onToast('笔记已保存，再次点击标记可查看');

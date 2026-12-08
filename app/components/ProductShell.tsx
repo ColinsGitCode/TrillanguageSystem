@@ -20,7 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { factoryApi } from '../features/factory/factory-api';
+import { cardsApi } from '../lib/cards/cards-api';
 import { activityApi } from '../lib/activity/activity';
 import {
   SANDBOX_LIMIT_EVENT,
@@ -58,7 +58,7 @@ type Props = {
   titleActions?: React.ReactNode;
 };
 
-function isHealthUnhealthy(data: Awaited<ReturnType<typeof factoryApi.health>> | undefined, isError: boolean) {
+function isHealthUnhealthy(data: Awaited<ReturnType<typeof cardsApi.health>> | undefined, isError: boolean) {
   const services = Array.isArray(data?.services) ? data.services : Object.values(data?.services || {});
   const deepSeekOffline = services.some((service) => (
     /deepseek/i.test(String(service.name || ''))
@@ -67,7 +67,7 @@ function isHealthUnhealthy(data: Awaited<ReturnType<typeof factoryApi.health>> |
   return isError || data?.status === 'unhealthy' || data?.system?.criticalOnline === false || deepSeekOffline;
 }
 
-function healthDegradation(data: Awaited<ReturnType<typeof factoryApi.health>> | undefined, isError: boolean) {
+function healthDegradation(data: Awaited<ReturnType<typeof cardsApi.health>> | undefined, isError: boolean) {
   if (isError) {
     return {
       critical: false,
@@ -143,7 +143,7 @@ export function ProductShell({ active, title, children, focusMode = false, title
   const infoButtonRef = useRef<HTMLButtonElement>(null);
   const healthQuery = useQuery({
     queryKey: ['health'],
-    queryFn: factoryApi.health,
+    queryFn: cardsApi.health,
     refetchInterval: 15_000,
   });
   const runtimeQuery = useQuery({

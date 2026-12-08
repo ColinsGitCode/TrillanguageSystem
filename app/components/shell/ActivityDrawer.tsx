@@ -1,6 +1,6 @@
 import { Activity, ArrowRight, History, ListTodo, LoaderCircle, X } from 'lucide-react';
 import { Link } from 'react-router';
-import type { ShellActivityCommand } from './shell-events';
+import type { ShellActivityCommand } from '../../lib/shell/shell-events';
 import { useModalDrawer } from './useModalDrawer';
 
 const STATUS_LABEL: Record<ShellActivityCommand['status'], string> = {

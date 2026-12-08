@@ -7,7 +7,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 function moduleUrl(file) {
-  return pathToFileURL(path.resolve(__dirname, '..', '..', 'app', 'features', 'card-modal', file)).href;
+  return pathToFileURL(path.resolve(__dirname, '..', '..', 'app', 'lib', file)).href;
 }
 
 const TRILINGUAL = `# 没关系
@@ -73,7 +73,7 @@ async function renderCard(markdown, cardType) {
 }
 
 test('section headings lose their number, colon and language note', async () => {
-  const { sectionInfo } = await import(moduleUrl('card-layout.mjs'));
+  const { sectionInfo } = await import(moduleUrl('cards/card-layout.mjs'));
   assert.deepEqual(sectionInfo('1. 英文:'), { label: '英文', lang: 'en' });
   assert.deepEqual(sectionInfo('2. 日本語：'), { label: '日本語', lang: 'ja' });
   assert.deepEqual(sectionInfo('3. 中文:'), { label: '中文', lang: 'zh' });
@@ -82,7 +82,7 @@ test('section headings lose their number, colon and language note', async () => 
 });
 
 test('the summary takes each language\'s translation line, without markup', async () => {
-  const { extractTrilingualSummary } = await import(moduleUrl('card-layout.mjs'));
+  const { extractTrilingualSummary } = await import(moduleUrl('cards/card-layout.mjs'));
   assert.deepEqual(extractTrilingualSummary(TRILINGUAL), {
     en: "It's no big deal.",
     ja: '大丈夫だよ。',
@@ -97,7 +97,7 @@ test('the summary takes each language\'s translation line, without markup', asyn
 });
 
 test('the Japanese reading comes from the pronunciation tokens after 翻訳', async () => {
-  const { readingFromTokens } = await import(moduleUrl('card-layout.mjs'));
+  const { readingFromTokens } = await import(moduleUrl('cards/card-layout.mjs'));
   const plainText = '没关系 1. 英文: 翻译: It\'s no big deal. 2. 日本語: 翻訳: 大丈夫だよ。 例句1: 遅れてごめんね。ううん、大丈夫だよ。';
   const start = Array.from(plainText).indexOf('大', Array.from(plainText).indexOf('翻'));
   const at = Array.from(plainText).join('').indexOf('翻訳: 大丈夫') + 4;
@@ -113,7 +113,7 @@ test('the Japanese reading comes from the pronunciation tokens after 翻訳', as
 });
 
 test('a grammar card summary takes 语法点 and 核心结构 from its first section', async () => {
-  const { extractGrammarSummary, fieldOf } = await import(moduleUrl('card-layout.mjs'));
+  const { extractGrammarSummary, fieldOf } = await import(moduleUrl('cards/card-layout.mjs'));
   assert.deepEqual(extractGrammarSummary(`# において
 
 ## 1. 语法概述（中文）
@@ -137,7 +137,7 @@ test('a grammar card summary takes 语法点 and 核心结构 from its first sec
 });
 
 test('scene lesson structures parse into patterns; any other form stays a single structure', async () => {
-  const { structurePatterns } = await import(moduleUrl('card-layout.mjs'));
+  const { structurePatterns } = await import(moduleUrl('cards/card-layout.mjs'));
   assert.deepEqual(structurePatterns('「～てもいい＋东西」：……了也没关系的……；「东西＋で大丈夫です」：……就可以了'), [
     { pattern: '～てもいい＋东西', meaning: '……了也没关系的……' },
     { pattern: '东西＋で大丈夫です', meaning: '……就可以了' },
@@ -152,8 +152,8 @@ test('scene lesson structures parse into patterns; any other form stays a single
 });
 
 test('loanword notes that only say 无 are marked empty; real ones are not', async () => {
-  const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
-  const { buildVisibleTextProjection } = await import(moduleUrl('text-projection.mjs'));
+  const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
+  const { buildVisibleTextProjection } = await import(moduleUrl('annotations/text-projection.mjs'));
   const dom = new JSDOM('<div class="react-card-renderer"><ul><li><strong>例句1</strong>: すみません。<ul><li>不好意思。</li></ul>'
     + '<div class="loanword-block"><span class="loanword-label">外来语标注</span><span class="loanword-line"><span class="loanword-tag">无</span></span></div></li>'
     + '<li><strong>例句2</strong>: プレゼンです。<ul><li>是演示。</li></ul>'
@@ -172,7 +172,7 @@ test('loanword notes that only say 无 are marked empty; real ones are not', asy
 });
 
 test('the scenario outline labels each expression by its Chinese sentence', async () => {
-  const { extractScenarioOutline } = await import(moduleUrl('card-layout.mjs'));
+  const { extractScenarioOutline } = await import(moduleUrl('cards/card-layout.mjs'));
   assert.deepEqual(extractScenarioOutline(SCENARIO), [
     { index: '01', label: '你好，我们团队想临时调整一下今天下午的会议室预约。' },
     { index: '02', label: '原定的3号会议室现在方便改到5号吗？' },
@@ -185,8 +185,8 @@ for (const [name, markdown, cardType] of [
   ['scenario', SCENARIO, 'scenario_phrase'],
 ]) {
   test(`decorating a ${name} card leaves its visible text untouched`, async () => {
-    const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
-    const { buildVisibleTextProjection } = await import(moduleUrl('text-projection.mjs'));
+    const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
+    const { buildVisibleTextProjection } = await import(moduleUrl('annotations/text-projection.mjs'));
     const { dom, root } = await renderCard(markdown, cardType);
     try {
       const before = buildVisibleTextProjection(root).text;
@@ -201,7 +201,7 @@ for (const [name, markdown, cardType] of [
 }
 
 test('fields, section labels and scenario blocks are marked for the layout', async () => {
-  const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
+  const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
   const trilingual = await renderCard(TRILINGUAL, 'trilingual');
   const scenario = await renderCard(SCENARIO, 'scenario_phrase');
   try {
@@ -233,8 +233,8 @@ test('fields, section labels and scenario blocks are marked for the layout', asy
 });
 
 test('a play button is glued to the last word, never to a whole sentence', async () => {
-  const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
-  const { buildVisibleTextProjection } = await import(moduleUrl('text-projection.mjs'));
+  const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
+  const { buildVisibleTextProjection } = await import(moduleUrl('annotations/text-projection.mjs'));
   const { dom, root } = await renderCard(TRILINGUAL, 'trilingual');
   try {
     const before = buildVisibleTextProjection(root).text;
@@ -249,8 +249,8 @@ test('a play button is glued to the last word, never to a whole sentence', async
 });
 
 test('Card Reader v3 wraps text in spans; the separator is still found', async () => {
-  const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
-  const { buildVisibleTextProjection } = await import(moduleUrl('text-projection.mjs'));
+  const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
+  const { buildVisibleTextProjection } = await import(moduleUrl('annotations/text-projection.mjs'));
   const dom = new JSDOM('<div class="react-card-renderer card-reader-v3"><section><h2><span>1. 英文:</span></h2>'
     + '<ul><li><strong><span>翻译</span></strong><span>: It\'s no big deal.</span></li>'
     + '<li><strong><span>例句1</span></strong><span>: Sorry I\'m late, we just started. </span>'
@@ -274,8 +274,8 @@ test('Card Reader v3 wraps text in spans; the separator is still found', async (
 });
 
 test('a highlight saved on the old layout still lands on the same words', async () => {
-  const { decorateCardRoot } = await import(moduleUrl('card-layout.mjs'));
-  const anchor = await import(moduleUrl('annotation-anchor.mjs'));
+  const { decorateCardRoot } = await import(moduleUrl('cards/card-layout.mjs'));
+  const anchor = await import(moduleUrl('annotations/annotation-anchor.mjs'));
   const plain = await renderCard(TRILINGUAL, 'trilingual');
   const decorated = await renderCard(TRILINGUAL, 'trilingual');
   try {

@@ -1,6 +1,6 @@
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
-import type { CardType } from '../factory/types';
+import type { CardType } from './types';
 import { extractCardTitle } from './card-title.mjs';
 import { decorateCardRoot } from './card-layout.mjs';
 import {
