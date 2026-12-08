@@ -791,3 +791,139 @@ test('textbook queued operations can be cancelled and resumed through the public
   }
   assert.equal(current.status, 'succeeded');
 });
+
+function withInjectedFailure(sql, run) {
+  dbService.db.exec(sql);
+  return Promise.resolve()
+    .then(run)
+    .finally(() => dbService.db.exec('DROP TRIGGER IF EXISTS temp.inject_textbook_failure'));
+}
+
+function textbookWriteCounts() {
+  return dbService.db.prepare(`
+    SELECT
+      (SELECT COUNT(*) FROM textbook_courses) AS courses,
+      (SELECT COUNT(*) FROM textbook_tracks) AS tracks,
+      (SELECT COUNT(*) FROM textbook_track_revisions) AS revisions,
+      (SELECT COUNT(*) FROM textbook_track_assets) AS assets,
+      (SELECT COUNT(*) FROM textbook_expressions) AS expressions,
+      (SELECT COUNT(*) FROM textbook_expression_revisions) AS expression_revisions,
+      (SELECT COUNT(*) FROM textbook_expression_review_states) AS review_states,
+      (SELECT COUNT(*) FROM textbook_operations) AS operations,
+      (SELECT COUNT(*) FROM textbook_operation_events) AS operation_events,
+      (SELECT COUNT(*) FROM generations) AS generations,
+      (SELECT COUNT(*) FROM observability_metrics) AS metrics,
+      (SELECT COUNT(*) FROM learning_source_admissions) AS admissions,
+      (SELECT COUNT(*) FROM study_items) AS study_items,
+      (SELECT COUNT(*) FROM kg_source_sync_jobs) AS kg_jobs
+  `).get();
+}
+
+test('a failed textbook import leaves no course, track, revision or expression rows', async () => {
+  const fixture = await createManifestFixture();
+  const before = textbookWriteCounts();
+  await withInjectedFailure(`
+    CREATE TEMP TRIGGER inject_textbook_failure BEFORE INSERT ON main.textbook_expression_review_states
+    BEGIN SELECT RAISE(ABORT, 'injected textbook failure'); END;
+  `, async () => {
+    const imported = await api('POST', '/api/textbooks/imports', {
+      body: { manifestRelativePath: fixture.manifestRelative, expectedManifestHash: fixture.manifestHash },
+    });
+    assert.ok(imported.status >= 500, `import should fail, got ${imported.status}`);
+  });
+  assert.deepEqual(textbookWriteCounts(), before);
+});
+
+test('a failed revision edit, verification or operation creation writes nothing', async () => {
+  const fixture = await createManifestFixture();
+  const imported = await api('POST', '/api/textbooks/imports', {
+    body: { manifestRelativePath: fixture.manifestRelative, expectedManifestHash: fixture.manifestHash },
+  });
+  const trackId = imported.body.track.id;
+  const revisionId = imported.body.track.revision_id;
+  const [firstExpression] = imported.body.track.expressions;
+
+  let before = textbookWriteCounts();
+  await withInjectedFailure(`
+    CREATE TEMP TRIGGER inject_textbook_failure BEFORE INSERT ON main.textbook_expression_review_states
+    WHEN NEW.reason_code = 'user-edit'
+    BEGIN SELECT RAISE(ABORT, 'injected textbook failure'); END;
+  `, async () => {
+    const patched = await api('PATCH', `/api/textbooks/revisions/${revisionId}`, {
+      body: { expectedRevisionId: revisionId, expressionId: firstExpression.expression_id, changes: { zhCueText: '改过' } },
+    });
+    assert.ok(patched.status >= 500, `revision edit should fail, got ${patched.status}`);
+  });
+  assert.deepEqual(textbookWriteCounts(), before);
+  assert.equal(
+    dbService.db.prepare('SELECT pending_revision_id FROM textbook_tracks WHERE id = ?').get(trackId).pending_revision_id,
+    revisionId
+  );
+
+  await confirmAllExpressions(trackId);
+  before = textbookWriteCounts();
+  await withInjectedFailure(`
+    CREATE TEMP TRIGGER inject_textbook_failure BEFORE UPDATE ON main.textbook_tracks
+    BEGIN SELECT RAISE(ABORT, 'injected textbook failure'); END;
+  `, async () => {
+    const verified = await api('POST', `/api/textbooks/revisions/${revisionId}/verify`, {
+      body: { expectedTrackStatus: 'draft' },
+    });
+    assert.ok(verified.status >= 500, `verification should fail, got ${verified.status}`);
+  });
+  assert.deepEqual(textbookWriteCounts(), before);
+  assert.equal(
+    dbService.db.prepare('SELECT status FROM textbook_track_revisions WHERE id = ?').get(revisionId).status,
+    'draft'
+  );
+
+  before = textbookWriteCounts();
+  await withInjectedFailure(`
+    CREATE TEMP TRIGGER inject_textbook_failure BEFORE INSERT ON main.textbook_operation_events
+    BEGIN SELECT RAISE(ABORT, 'injected textbook failure'); END;
+  `, async () => {
+    const created = await api('POST', `/api/textbooks/tracks/${trackId}/operations`, {
+      body: { kind: 'sync', idempotencyKey: `integration-atomic-${trackId}`, payload: {} },
+    });
+    assert.ok(created.status >= 500, `operation creation should fail, got ${created.status}`);
+  });
+  assert.deepEqual(textbookWriteCounts(), before);
+});
+
+test('a textbook publish that fails while queueing graph sync rolls back every projection write', async () => {
+  const fixture = await createManifestFixture();
+  const imported = await api('POST', '/api/textbooks/imports', {
+    body: { manifestRelativePath: fixture.manifestRelative, expectedManifestHash: fixture.manifestHash },
+  });
+  const trackId = imported.body.track.id;
+  const revisionId = imported.body.track.revision_id;
+  await confirmAllExpressions(trackId);
+  const verified = await api('POST', `/api/textbooks/revisions/${revisionId}/verify`, {
+    body: { expectedTrackStatus: 'draft' },
+  });
+  assert.equal(verified.status, 200);
+
+  const before = textbookWriteCounts();
+  await withInjectedFailure(`
+    CREATE TEMP TRIGGER inject_textbook_failure BEFORE INSERT ON main.kg_source_sync_jobs
+    BEGIN SELECT RAISE(ABORT, 'injected textbook failure'); END;
+  `, async () => {
+    const published = await api('POST', `/api/textbooks/tracks/${trackId}/publish`, {
+      body: { expectedTrackRevision: 1, confirmUnitCount: 4 },
+    });
+    assert.ok(published.status >= 500, `publish should fail, got ${published.status}`);
+  });
+  assert.deepEqual(textbookWriteCounts(), before);
+  const track = dbService.db.prepare(`
+    SELECT t.status, t.generation_id, t.published_at_utc, r.status AS revision_status
+    FROM textbook_tracks t JOIN textbook_track_revisions r ON r.id = t.current_revision_id
+    WHERE t.id = ?
+  `).get(trackId);
+  assert.deepEqual(track, { status: 'verified', generation_id: null, published_at_utc: null, revision_status: 'verified' });
+
+  const published = await api('POST', `/api/textbooks/tracks/${trackId}/publish`, {
+    body: { expectedTrackRevision: 1, confirmUnitCount: 4 },
+  });
+  assert.equal(published.status, 200);
+  assert.equal(published.body.itemActions.inserted, 4);
+});
