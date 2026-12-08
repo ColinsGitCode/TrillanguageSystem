@@ -11,6 +11,7 @@ const test = require('node:test');
 const Database = require('better-sqlite3');
 const databaseModule = require('../../services/storage/databaseService');
 const { DatabaseService } = databaseModule;
+const { TextbookService } = require('../../services/textbooks/application/textbookService');
 const {
   BASELINE_VERSION,
   CARD_ANNOTATION_P3_TABLES,
@@ -255,7 +256,7 @@ test.describe('versioned migration runner', () => {
   test.it('backfills review facts only for a published revision with no workflow projection', () => {
     const service = new DatabaseService(':memory:');
     try {
-      const imported = service.importTextbookDraft({
+      const imported = new TextbookService({ dbService: service }).importDraft({
         manifest: textbookManifestForMigration(),
         manifestRelativePath: 'synthetic/manifest.json',
         manifestHash: 'f'.repeat(64),

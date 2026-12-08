@@ -25,11 +25,42 @@ const EDITABLE_FIELDS = Object.freeze({
   editorNote: 'editor_note',
 });
 
+function reviewStateForConfidence(confidenceJson) {
+  let confidence = {};
+  try {
+    confidence = JSON.parse(confidenceJson || '{}');
+  } catch {
+    return { status: 'needs_attention', reasonCode: 'invalid-confidence' };
+  }
+  const values = Object.values(confidence).map(Number).filter(Number.isFinite);
+  return values.length && Math.min(...values) < 0.85
+    ? { status: 'needs_attention', reasonCode: 'low-confidence' }
+    : { status: 'pending', reasonCode: null };
+}
+
+// Gives every expression of a revision a review state; an expression whose
+// extraction confidence is low starts as needs_attention.
+function ensureReviewStates(db, trackId, revisionId, timestamp = nowIso()) {
+  const states = revisions.listReviewSeeds(db, revisionId).map((row) => {
+    const initial = reviewStateForConfidence(row.confidence_json);
+    return {
+      trackId: Number(trackId),
+      revisionId: Number(revisionId),
+      expressionId: Number(row.expression_id),
+      expressionRevisionId: Number(row.expression_revision_id),
+      status: initial.status,
+      reasonCode: initial.reasonCode,
+      timestamp,
+    };
+  });
+  revisions.insertMissingReviewStates(db, states);
+}
+
 // Reading a revision also creates any review state it is missing.
 function getRevision(db, revisionId) {
   const revision = revisions.getRevisionRow(db, revisionId);
   if (!revision) return null;
-  revisions.ensureReviewStates(db, revision.track_id, revision.id);
+  ensureReviewStates(db, revision.track_id, revision.id);
   const expressions = revisions.listRevisionExpressions(db, revisionId);
   return {
     ...revision,
@@ -57,7 +88,7 @@ function updateReviewStates(db, revisionId, payload = {}) {
     const revision = revisions.getRevisionReviewLock(db, revisionId);
     if (!revision) throw textbookError('TEXTBOOK_REVISION_NOT_FOUND', 404);
     if (revision.status !== 'draft') throw textbookError('TEXTBOOK_REVIEW_REVISION_LOCKED', 409);
-    revisions.ensureReviewStates(db, revision.track_id, revision.id, timestamp);
+    ensureReviewStates(db, revision.track_id, revision.id, timestamp);
     const currentRows = updates.map((update) => {
       const current = revisions.getReviewState(db, revisionId, update.expressionId);
       if (!current) throw textbookError('TEXTBOOK_EXPRESSION_NOT_FOUND', 404);
@@ -118,7 +149,7 @@ function copyOnWriteRevision(db, revisionId, payload = {}) {
     if (!expressions.some((row) => Number(row.expression_id) === expressionId)) {
       throw textbookError('TEXTBOOK_EXPRESSION_NOT_FOUND', 404);
     }
-    revisions.ensureReviewStates(db, base.track_id, base.id, timestamp);
+    ensureReviewStates(db, base.track_id, base.id, timestamp);
     const priorReviews = new Map(
       revisions.listReviewStates(db, base.id).map((row) => [Number(row.expression_id), row])
     );
@@ -208,6 +239,7 @@ function copyOnWriteRevision(db, revisionId, payload = {}) {
 
 module.exports = {
   copyOnWriteRevision,
+  ensureReviewStates,
   getRevision,
   updateReviewState,
   updateReviewStates,

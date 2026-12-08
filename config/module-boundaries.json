@@ -26,13 +26,8 @@
     ]
   },
   "knownDebt": {
-    "storageImportsBusiness": [
-      "services/storage/db/textbooks.js -> services/textbooks/textbookErrors.js"
-    ],
-    "mutualServiceDomains": [
-      "services/storage <-> services/textbooks"
-    ],
+    "storageImportsBusiness": [],
+    "mutualServiceDomains": [],
     "importCycles": []
-  },
-  "knownDebtNotes": "The remaining entries exist because textbook workflow rules (publish, verification, review, derivation, operations) still live in services/storage/db/textbook*.js and throw the textbook domain's errors. They go away when that workflow moves into services/textbooks."
+  }
 }

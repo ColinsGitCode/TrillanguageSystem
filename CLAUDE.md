@@ -222,7 +222,7 @@ Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learn
 - only composition roots (`server.mjs`, `server.js`, `lib/httpRuntime.js`) import routes, and services never import them;
 - `services/storage` imports no business service, service domains do not depend on each other in both directions, and there are no runtime import cycles.
 
-Existing exceptions are listed there as known debt that may only shrink: an entry that no longer occurs fails the check until it is removed. Do not add a new exception to make a change pass; move the shared code instead.
+Existing exceptions are listed there as known debt that may only shrink: an entry that no longer occurs fails the check until it is removed. The backend lists (storage importing business code, mutual service domains, import cycles) are empty since 2026-12-08. Do not add a new exception to make a change pass; move the shared code instead.
 
 `app/lib/audio/exclusive-audio.ts` is the single browser playback owner shared by CardModal, Textbook Courses and the review session. Starting managed audio stops the previous one; selection change, navigation and unmount must abort unfinished selection synthesis, stop playback and revoke Blob URLs. Selection TTS keyboard handling closes its language confirmation before the surrounding toolbar and restores focus.
 
@@ -271,6 +271,8 @@ Current tables: generations; audio_files; observability_metrics; generation_erro
 ## Textbook tooling and runtime
 
 `skills/import-textbook-track/` is the accepted TC-P0 Codex Skill that turns ordered local textbook screenshots and optional official Track audio into a Git-external draft Manifest. It uses image understanding directly, never `/api/ocr`, and never writes SQLite. Textbook text, screenshots, audio, Manifests and dry-run summaries stay outside Git.
+
+Textbook workflow rules (draft import, review and copy-on-write, verification, publish, selection derivations, operations) live in `services/textbooks/application/` behind `TextbookService`, which runs them on databaseService's connection and busy-retry policy; `services/storage/db/textbook*.js` hold only SQL, and plain reads stay on databaseService.
 
 `TEXTBOOK_SOURCE_ROOT` is a controlled read-only media root and `TEXTBOOK_WORK_PATH` the writable projection/TTS root. Draft import and human verification must not create `textbook_track` projections, Study Items or formal TTS assets; only an explicit publish of a verified Track may create or update the projection, manual learning admission, `textbook_en/ja` Study Items with per-expression unit hashes and the following per-expression TTS. Recovery: `Docs/Operations/Textbook_Courses_Runbook.md`.
 

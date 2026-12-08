@@ -11,6 +11,7 @@ const {
   dbService,
   closeServer,
 } = require('./_harness');
+const { TextbookService } = require('../../services/textbooks/application/textbookService');
 
 function textbookManifest() {
   const hash = (value) => value.repeat(64).slice(0, 64);
@@ -74,7 +75,7 @@ test.describe('/api/activity', () => {
   });
 
   test.it('returns cross-domain work that requires human attention', async () => {
-    const track = dbService.importTextbookDraft({
+    const track = new TextbookService({ dbService }).importDraft({
       manifest: textbookManifest(),
       manifestRelativePath: 'activity/manifest.json',
       manifestHash: 'm'.repeat(64),

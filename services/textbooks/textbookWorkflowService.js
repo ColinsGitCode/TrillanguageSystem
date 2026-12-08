@@ -1,6 +1,7 @@
 'use strict';
 
 const { textbookError } = require('./textbookErrors');
+const { TextbookService } = require('./application/textbookService');
 
 function stageFor({ track, review, operation }) {
   if (!track) return 'intake';
@@ -53,8 +54,9 @@ function reviewTask(expression, state) {
 }
 
 class TextbookWorkflowService {
-  constructor({ dbService }) {
+  constructor({ dbService, textbookService }) {
     this.dbService = dbService;
+    this.textbookService = textbookService || new TextbookService({ dbService });
   }
 
   getWorkflow(trackId, operationId = null) {
@@ -81,7 +83,7 @@ class TextbookWorkflowService {
       stateByExpression.get(Number(expression.expression_id))
     ));
     const preview = ['verified', 'published'].includes(track.status)
-      ? this.dbService.previewTextbookPublish(track.id)
+      ? this.textbookService.previewPublish(track.id)
       : {
         trackId: track.id,
         status: track.status,

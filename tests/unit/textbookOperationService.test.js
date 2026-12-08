@@ -48,7 +48,7 @@ function fakeDb() {
       state.operation.result = { ...state.operation.result, ...(options.result || {}) };
       return structuredClone(state.operation);
     },
-    publishTextbookTrack: () => {
+    publishTrack: () => {
       state.publishCalls += 1;
       return { unitCount: 4, itemActions: { inserted: 4 } };
     },

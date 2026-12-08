@@ -4,29 +4,18 @@
 // transitions and copy-on-write editing are decided in
 // services/textbooks/application/reviewCommands.js.
 
-function nowIso() {
-  return new Date().toISOString();
-}
-
-function reviewStateForConfidence(confidenceJson) {
-  let confidence = {};
-  try {
-    confidence = JSON.parse(confidenceJson || '{}');
-  } catch {
-    return { status: 'needs_attention', reasonCode: 'invalid-confidence' };
-  }
-  const values = Object.values(confidence).map(Number).filter(Number.isFinite);
-  return values.length && Math.min(...values) < 0.85
-    ? { status: 'needs_attention', reasonCode: 'low-confidence' }
-    : { status: 'pending', reasonCode: null };
-}
-
-function ensureReviewStates(db, trackId, revisionId, timestamp = nowIso()) {
-  const rows = db.prepare(`
+// Rows a revision needs a review state for; the initial state is decided by
+// reviewCommands.ensureReviewStates.
+function listReviewSeeds(db, revisionId) {
+  return db.prepare(`
     SELECT er.id AS expression_revision_id, er.expression_id, er.confidence_json
     FROM textbook_expression_revisions er
     WHERE er.revision_id = ?
   `).all(Number(revisionId));
+}
+
+// Inserts review states, leaving any that already exist untouched.
+function insertMissingReviewStates(db, states) {
   const insert = db.prepare(`
     INSERT INTO textbook_expression_review_states(
       track_id, track_revision_id, expression_id, expression_revision_id,
@@ -34,17 +23,16 @@ function ensureReviewStates(db, trackId, revisionId, timestamp = nowIso()) {
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(track_revision_id, expression_id) DO NOTHING
   `);
-  for (const row of rows) {
-    const initial = reviewStateForConfidence(row.confidence_json);
+  for (const state of states) {
     insert.run(
-      Number(trackId),
-      Number(revisionId),
-      Number(row.expression_id),
-      Number(row.expression_revision_id),
-      initial.status,
-      initial.reasonCode,
-      timestamp,
-      timestamp
+      state.trackId,
+      state.revisionId,
+      state.expressionId,
+      state.expressionRevisionId,
+      state.status,
+      state.reasonCode,
+      state.timestamp,
+      state.timestamp
     );
   }
 }
@@ -284,7 +272,6 @@ function setTrackPendingRevision(db, trackId, revisionId, timestamp) {
 
 module.exports = {
   copyRevisionAssets,
-  ensureReviewStates,
   getCurrentExpression,
   getReviewState,
   getReviewStateById,
@@ -292,9 +279,11 @@ module.exports = {
   getRevisionRow,
   getRevisionWithTrack,
   insertExpressionRevision,
+  insertMissingReviewStates,
   insertReviewState,
   insertTrackRevision,
   listPendingTrackReviews,
+  listReviewSeeds,
   listReviewStates,
   listRevisionExpressions,
   nextRevisionNumber,

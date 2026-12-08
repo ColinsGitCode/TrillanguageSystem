@@ -137,10 +137,6 @@ class DatabaseService {
     );
   }
 
-  importTextbookDraft(payload) {
-    return textbooksDomain.importDraft(this.db, payload);
-  }
-
   listTextbookCourses(includeTracks = false) {
     return textbooksDomain.listCourses(this.db, includeTracks);
   }
@@ -153,10 +149,6 @@ class DatabaseService {
     return textbooksDomain.getTrack(this.db, id);
   }
 
-  verifyTextbookRevision(id, payload = {}) {
-    return textbooksDomain.verifyRevision(this.db, id, payload);
-  }
-
   getTextbookReviewSummary(revisionId) {
     return textbookWorkflowDomain.reviewSummary(this.db, revisionId);
   }
@@ -165,14 +157,9 @@ class DatabaseService {
     return textbookWorkflowDomain.listPendingTrackReviews(this.db, limit);
   }
 
-
   getTextbookExpression(expressionId) {
     return textbookWorkflowDomain.getCurrentExpression(this.db, expressionId);
   }
-
-
-
-
 
   getTextbookOperation(operationId) {
     return textbookOperationsDomain.getOperation(this.db, operationId);
@@ -186,15 +173,9 @@ class DatabaseService {
     return textbookOperationsDomain.listEvents(this.db, operationId);
   }
 
-
-
-
-
-
   isTextbookOperationCancellationRequested(operationId) {
     return textbookOperationsDomain.isCancellationRequested(this.db, operationId);
   }
-
 
   listQueuedTextbookOperationIds() {
     return textbookOperationsDomain.listQueued(this.db);
@@ -202,14 +183,6 @@ class DatabaseService {
 
   listRecentTextbookOperations(limit = 30) {
     return textbookOperationsDomain.listRecent(this.db, limit);
-  }
-
-  previewTextbookPublish(id) {
-    return textbooksDomain.previewPublish(this.db, id);
-  }
-
-  publishTextbookTrack(id, payload = {}) {
-    return this.withBusyRetry(() => textbooksDomain.publishTrack(this.db, id, payload));
   }
 
   enqueueKgSourceSyncJob(descriptor, options = {}) {
@@ -248,24 +221,8 @@ class DatabaseService {
     return kgSourceSyncJobsDomain.listJobs(this.db, options);
   }
 
-  previewTextbookDerivation(expressionId, payload = {}) {
-    return textbooksDomain.previewDerivation(this.db, expressionId, payload);
-  }
-
-  createTextbookDerivation(expressionId, payload = {}) {
-    return this.withBusyRetry(() => textbooksDomain.createDerivation(this.db, expressionId, payload));
-  }
-
-  attachTextbookDerivationJob(derivationId, jobId) {
-    return this.withBusyRetry(() => textbooksDomain.attachDerivationJob(this.db, derivationId, jobId));
-  }
-
   syncTextbookDerivationJobStatus(jobId) {
     return this.withBusyRetry(() => textbooksDomain.syncDerivationJobStatus(this.db, jobId));
-  }
-
-  upsertTextbookAudioFiles(generationId, rows = []) {
-    return this.withBusyRetry(() => textbooksDomain.upsertTextbookAudioFiles(this.db, generationId, rows));
   }
 
   listTextbookAudioFiles(generationId) {

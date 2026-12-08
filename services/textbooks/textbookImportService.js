@@ -1,10 +1,12 @@
 'use strict';
 
 const { validateManifestDraft } = require('./manifestValidator');
+const { TextbookService } = require('./application/textbookService');
 
 class TextbookImportService {
-  constructor({ dbService, sourceRoot }) {
+  constructor({ dbService, textbookService, sourceRoot }) {
     this.dbService = dbService;
+    this.textbookService = textbookService || new TextbookService({ dbService });
     this.sourceRoot = sourceRoot;
   }
 
@@ -26,7 +28,7 @@ class TextbookImportService {
       manifestRelativePath: payload.manifestRelativePath,
       expectedManifestHash: payload.expectedManifestHash,
     });
-    const track = this.dbService.importTextbookDraft({
+    const track = this.textbookService.importDraft({
       manifest: validated.manifest,
       manifestRelativePath: validated.manifestRelativePath,
       manifestHash: validated.manifestHash,

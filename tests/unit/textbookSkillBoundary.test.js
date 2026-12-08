@@ -44,6 +44,6 @@ test('draft import remains separate from verify and learning publication', () =>
   assert.match(routesSource, /\/api\/textbooks\/imports/u);
   assert.match(routesSource, /\/api\/textbooks\/revisions\/:id\/verify/u);
   assert.match(routesSource, /\/api\/textbooks\/tracks\/:id\/publish/u);
-  assert.doesNotMatch(importServiceSource, /publishTextbookTrack/u);
+  assert.doesNotMatch(importServiceSource, /publishTextbookTrack|publishTrack/u);
   assert.doesNotMatch(importServiceSource, /recordReview|learning_review_events/u);
 });

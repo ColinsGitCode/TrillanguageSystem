@@ -41,7 +41,7 @@ class TextbookOperationService {
         });
       }
       if (track.status !== 'verified') throw textbookError('TEXTBOOK_TRACK_NOT_VERIFIED', 409);
-      const preview = this.dbService.previewTextbookPublish(trackId);
+      const preview = this.textbookService.previewPublish(trackId);
       const currentPreviewRevision = `${track.revision_id}:${preview.planRevision}`;
       if (String(payload.previewRevision || '') !== currentPreviewRevision) {
         throw textbookError('TEXTBOOK_PREVIEW_REVISION_CONFLICT', 409, {

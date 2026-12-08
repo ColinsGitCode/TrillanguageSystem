@@ -6,6 +6,7 @@ const defaultDbService = require('../storage/databaseService');
 const { generateAudioBatch } = require('../generation/ttsService');
 const { TEXTBOOK_WORK_PATH } = require('../../lib/serverConfig');
 const { textbookError } = require('./textbookErrors');
+const { TextbookService } = require('./application/textbookService');
 
 function expressionSuffix(language, expressionKey) {
   const stableKey = String(expressionKey || '')
@@ -25,6 +26,7 @@ function safePathSegment(value) {
 class TextbookTtsService {
   constructor(options = {}) {
     this.dbService = options.dbService || defaultDbService;
+    this.textbookService = options.textbookService || new TextbookService({ dbService: this.dbService });
     this.generateAudioBatch = options.generateAudioBatch || generateAudioBatch;
     this.workPath = options.workPath || TEXTBOOK_WORK_PATH;
   }
@@ -99,7 +101,7 @@ class TextbookTtsService {
         errorMessage: error?.message || null,
       };
     });
-    if (rows.length) this.dbService.upsertTextbookAudioFiles(track.generation_id, rows);
+    if (rows.length) this.textbookService.upsertAudioFiles(track.generation_id, rows);
     const refreshed = this.dbService.getTextbookTrack(track.id);
     return {
       track: refreshed,

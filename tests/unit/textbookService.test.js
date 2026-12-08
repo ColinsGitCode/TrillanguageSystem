@@ -56,7 +56,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
   const service = new DatabaseService(':memory:');
   const textbooks = new TextbookService({ dbService: service });
   try {
-    const original = service.importTextbookDraft({
+    const original = new TextbookService({ dbService: service }).importDraft({
       manifest: manifest(),
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
@@ -125,7 +125,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
   const service = new DatabaseService(':memory:');
   const textbooks = new TextbookService({ dbService: service });
   try {
-    const track = service.importTextbookDraft({
+    const track = new TextbookService({ dbService: service }).importDraft({
       manifest: manifest(),
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
@@ -143,7 +143,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
         reviewer: 'unit',
       });
     }
-    service.verifyTextbookRevision(track.revision_id, { expectedTrackStatus: 'draft' });
+    textbooks.verifyRevision(track.revision_id, { expectedTrackStatus: 'draft' });
     const ready = service.listPendingTextbookReviews();
     assert.equal(ready.length, 1);
     assert.equal(ready[0].track_status, 'verified');
@@ -162,7 +162,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
 test('operation storage is idempotent, append-only, retryable, and restart-recoverable', () => {
   const service = new DatabaseService(':memory:');
   try {
-    const track = service.importTextbookDraft({
+    const track = new TextbookService({ dbService: service }).importDraft({
       manifest: manifest(),
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
@@ -228,7 +228,7 @@ test('operation storage is idempotent, append-only, retryable, and restart-recov
 test('operation cancellation preserves completed steps and can resume unfinished work', () => {
   const service = new DatabaseService(':memory:');
   try {
-    const track = service.importTextbookDraft({
+    const track = new TextbookService({ dbService: service }).importDraft({
       manifest: manifest(),
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
@@ -281,7 +281,7 @@ test('operation cancellation preserves completed steps and can resume unfinished
 test('operation commands refuse a second active operation, an unknown outcome and a missing operation', () => {
   const service = new DatabaseService(':memory:');
   try {
-    const track = service.importTextbookDraft({
+    const track = new TextbookService({ dbService: service }).importDraft({
       manifest: manifest(),
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),

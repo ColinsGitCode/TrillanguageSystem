@@ -79,7 +79,7 @@ class TextbookOperationExecutor {
     try {
       if (operation.kind === 'release') {
         published = await this.runStep(operationId, 'publish', () => (
-          this.dbService.publishTextbookTrack(operation.track_id, {
+          this.textbookService.publishTrack(operation.track_id, {
             expectedTrackRevision: command.expectedTrackRevision,
             confirmUnitCount: command.confirmUnitCount,
             expectedPlanRevision: command.expectedPlanRevision,

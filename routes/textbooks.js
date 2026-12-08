@@ -14,24 +14,17 @@ const {
   TEXTBOOK_FEATURE_ENABLED,
   TEXTBOOK_SOURCE_ROOT,
   TEXTBOOK_WORK_PATH,
-  DEFAULT_DEEPSEEK_MODEL,
 } = require('../lib/serverConfig');
 
 const router = express.Router();
-const textbookService = new TextbookService({ dbService });
+const textbookService = new TextbookService({ dbService, generationJobs: generationJobService });
 const importService = new TextbookImportService({
   dbService,
+  textbookService,
   sourceRoot: TEXTBOOK_SOURCE_ROOT,
 });
-const textbookTtsService = new TextbookTtsService({ dbService, workPath: TEXTBOOK_WORK_PATH });
-const textbookWorkflowService = new TextbookWorkflowService({ dbService });
-
-function textbookDerivationFolder(expression) {
-  const courseKey = String(expression?.course_key || 'course')
-    .replace(/[^a-z0-9._-]+/giu, '-')
-    .replace(/^-+|-+$/gu, '') || 'course';
-  return `Textbook-${courseKey}-Track-${String(expression?.track_number || 0).padStart(2, '0')}`;
-}
+const textbookTtsService = new TextbookTtsService({ dbService, textbookService, workPath: TEXTBOOK_WORK_PATH });
+const textbookWorkflowService = new TextbookWorkflowService({ dbService, textbookService });
 
 function send(res, payload) {
   return res.json({ success: true, ...payload });
@@ -175,18 +168,18 @@ router.post('/api/textbooks/imports', asyncRoute(async (req, res) => {
 }));
 
 router.post('/api/textbooks/revisions/:id/verify', route((req, res) => {
-  const track = dbService.verifyTextbookRevision(req.params.id, {
+  const track = textbookService.verifyRevision(req.params.id, {
     expectedTrackStatus: req.body?.expectedTrackStatus,
   });
   return send(res, { track });
 }));
 
 router.get('/api/textbooks/tracks/:id/publish-preview', route((req, res) => {
-  return send(res, { preview: dbService.previewTextbookPublish(req.params.id) });
+  return send(res, { preview: textbookService.previewPublish(req.params.id) });
 }));
 
 router.post('/api/textbooks/tracks/:id/publish', route((req, res) => {
-  const result = dbService.publishTextbookTrack(req.params.id, {
+  const result = textbookService.publishTrack(req.params.id, {
     expectedTrackRevision: req.body?.expectedTrackRevision,
     confirmUnitCount: req.body?.confirmUnitCount,
     expectedPlanRevision: req.body?.expectedPlanRevision,
@@ -201,7 +194,7 @@ router.post('/api/textbooks/tracks/:id/tts', asyncRoute(async (req, res) => {
 }));
 
 router.post('/api/textbooks/expressions/:id/derivations/preview', route((req, res) => {
-  const preview = dbService.previewTextbookDerivation(req.params.id, req.body || {});
+  const preview = textbookService.previewDerivation(req.params.id, req.body || {});
   return send(res, {
     preview: {
       derivation: preview.derivation,
@@ -221,75 +214,9 @@ router.post('/api/textbooks/expressions/:id/derivations/preview', route((req, re
 }));
 
 router.post('/api/textbooks/expressions/:id/derivations', route((req, res) => {
-  const created = dbService.createTextbookDerivation(req.params.id, req.body || {});
-  const { request, expression, derivation } = created;
-  const targetFolder = textbookDerivationFolder(expression);
-  if (derivation.target_job_id && ['running', 'completed'].includes(derivation.status)) {
-    const existingJob = dbService.getGenerationJobById(derivation.target_job_id);
-    if (existingJob) {
-      return send(res, { derivation, job: existingJob, reused: true, summary: generationJobService.getSummary() });
-    }
-  }
-  if (derivation.target_job_id && derivation.status === 'pending') {
-    const existingJob = dbService.getGenerationJobById(derivation.target_job_id);
-    if (existingJob?.status === 'failed') {
-      const repairedJob = dbService.updateGenerationJob(existingJob.id, {
-        targetFolder,
-        requestPayload: {
-          ...(existingJob.requestPayload || {}),
-          target_folder: targetFolder,
-        },
-      });
-      const retried = generationJobService.retryJob(repairedJob.id);
-      if (retried) {
-        const linked = dbService.attachTextbookDerivationJob(derivation.id, retried.id);
-        return send(res, {
-          derivation: linked,
-          job: retried,
-          retried: true,
-          summary: generationJobService.getSummary(),
-        });
-      }
-    }
-  }
-  const job = generationJobService.enqueue({
-    jobType: request.targetCardType,
-    phraseRaw: request.targetPhrase,
-    phraseNormalized: request.targetPhrase,
-    sourceMode: 'textbook_selection',
-    targetFolder,
-    duplicatePolicy: 'create-version',
-    provider: 'deepseek',
-    llmModel: DEFAULT_DEEPSEEK_MODEL,
-    sourceContext: {
-      source: 'textbook_derivation',
-      derivationId: Number(derivation.id),
-      expressionId: request.expressionId,
-      sourceExpressionRevisionId: request.sourceExpressionRevisionId,
-      courseKey: expression.course_key,
-      trackId: Number(expression.track_id),
-      trackNumber: Number(expression.track_number),
-      expressionKey: expression.expression_key,
-      selectionLanguage: request.selectionLanguage,
-      selectionHash: request.selectionHash,
-    },
+  return send(res, textbookService.startDerivation(req.params.id, req.body || {}, {
     createdByClient: req.get('user-agent') || 'browser',
-    requestPayload: {
-      phrase: request.targetPhrase,
-      llm_provider: 'deepseek',
-      llm_model: DEFAULT_DEEPSEEK_MODEL,
-      card_type: request.targetCardType,
-      source_mode: 'textbook_selection',
-      target_folder: targetFolder,
-      duplicate_policy: 'create-version',
-      source_context: {
-        source: 'textbook_derivation',
-        derivation_id: Number(derivation.id),
-      },
-    },
-  });
-  const linked = dbService.attachTextbookDerivationJob(derivation.id, job.id);
-  return send(res, { derivation: linked, job, summary: generationJobService.getSummary() });
+  }));
 }));
 
 router.get('/api/textbooks/assets/:id/content', asyncRoute(async (req, res) => {
