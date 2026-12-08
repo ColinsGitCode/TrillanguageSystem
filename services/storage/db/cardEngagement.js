@@ -19,6 +19,10 @@ function mapEvent(row) {
   };
 }
 
+function learningTimeZone(db) {
+  return db.prepare('SELECT time_zone FROM learning_profiles WHERE id = 1').get()?.time_zone || null;
+}
+
 function getByKey(db, eventKey) {
   return db.prepare('SELECT * FROM card_engagement_events WHERE event_key = ?').get(eventKey) || null;
 }
@@ -142,6 +146,7 @@ module.exports = {
   aggregateRange,
   getByKey,
   insert,
+  learningTimeZone,
   listTodayCards,
   mapEvent,
 };

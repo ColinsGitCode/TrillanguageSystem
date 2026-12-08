@@ -2,6 +2,8 @@
 
 const crypto = require('node:crypto');
 const dbService = require('../storage/databaseService');
+const cardEngagement = require('../storage/db/cardEngagement');
+const { bindRepository } = require('../storage/repositoryBinding');
 const { normalizeTagValue } = require('../dataPreparation/rules');
 const { DEFAULT_TIME_ZONE, learningDay } = require('../learning/time/learningTime');
 
@@ -66,15 +68,33 @@ function interactionError(code, message, status = 400, details) {
   return error;
 }
 
+function createCardEngagementStore({ dbService: database }) {
+  return bindRepository(database, {
+    reads: {
+      aggregateForCard: cardEngagement.aggregateForCard,
+      aggregateRange: cardEngagement.aggregateRange,
+      getByKey: cardEngagement.getByKey,
+      learningTimeZone: cardEngagement.learningTimeZone,
+      listTodayCards: cardEngagement.listTodayCards,
+    },
+    writes: { insert: cardEngagement.insert },
+  });
+}
+
 class CardEngagementService {
-  constructor({ storage = dbService, now = () => new Date().toISOString() } = {}) {
-    this.storage = storage;
+  // `cards` is the core card store (generation reads); `store` owns the engagement events.
+  constructor({
+    cards = dbService,
+    store = createCardEngagementStore({ dbService }),
+    now = () => new Date().toISOString(),
+  } = {}) {
+    this.cards = cards;
+    this.store = store;
     this.now = now;
   }
 
   timeZone() {
-    const row = this.storage.db.prepare('SELECT time_zone FROM learning_profiles WHERE id = 1').get();
-    return row?.time_zone || DEFAULT_TIME_ZONE;
+    return this.store.learningTimeZone() || DEFAULT_TIME_ZONE;
   }
 
   record(input = {}) {
@@ -95,7 +115,7 @@ class CardEngagementService {
       throw interactionError('CARD_ENGAGEMENT_INVALID_REQUEST', 'sourceSurface is not supported');
     }
     const generationId = input.generationId ? Number(input.generationId) : null;
-    const generation = generationId ? this.storage.getGenerationById(generationId) : null;
+    const generation = generationId ? this.cards.getGenerationById(generationId) : null;
     if (generationId && !generation) {
       throw interactionError('CARD_ENGAGEMENT_GENERATION_NOT_FOUND', 'Generation not found', 404);
     }
@@ -114,16 +134,16 @@ class CardEngagementService {
       metadata: allowedMetadata(input.metadata),
     };
     const hash = requestHash(payload);
-    const existing = this.storage.getCardEngagementEventByKey(eventKey);
+    const existing = this.store.getByKey(eventKey);
     if (existing) {
       if (existing.request_hash !== hash) {
         throw interactionError('CARD_ENGAGEMENT_IDEMPOTENCY_CONFLICT', 'eventKey was used for another interaction', 409);
       }
-      return { idempotent: true, event: this.storage.mapCardEngagementEvent(existing) };
+      return { idempotent: true, event: cardEngagement.mapEvent(existing) };
     }
     return {
       idempotent: false,
-      event: this.storage.insertCardEngagementEvent({
+      event: this.store.insert({
         ...payload,
         eventKey,
         requestHash: hash,
@@ -135,15 +155,15 @@ class CardEngagementService {
   }
 
   stats(generationId) {
-    const generation = this.storage.getGenerationById(Number(generationId));
+    const generation = this.cards.getGenerationById(Number(generationId));
     if (!generation) throw interactionError('CARD_ENGAGEMENT_GENERATION_NOT_FOUND', 'Generation not found', 404);
     const phraseNormalized = normalizeTagValue(generation.phrase);
-    const aggregate = this.storage.aggregateCardEngagement({
+    const aggregate = this.store.aggregateForCard({
       id: Number(generation.id),
       phraseNormalized,
       cardType: generation.card_type || 'trilingual',
     });
-    const versions = this.storage.findDuplicateGenerations(generation.phrase, generation.card_type || 'trilingual');
+    const versions = this.cards.findDuplicateGenerations(generation.phrase, generation.card_type || 'trilingual');
     const counts = aggregate.byKind;
     const attentionScore = Math.min(30,
       Math.min(12, Number(counts.duplicate_card_hit || 0) * 3)
@@ -171,13 +191,14 @@ class CardEngagementService {
   today() {
     const timeZone = this.timeZone();
     const day = learningDay(this.now(), timeZone);
-    return { learningDay: day, timeZone, cards: this.storage.listTodayEngagementCards(day) };
+    return { learningDay: day, timeZone, cards: this.store.listTodayCards(day) };
   }
 
   range(startDay, endDay) {
-    return this.storage.aggregateCardEngagementRange(startDay, endDay);
+    return this.store.aggregateRange(startDay, endDay);
   }
 }
 
 module.exports = new CardEngagementService();
 module.exports.CardEngagementService = CardEngagementService;
+module.exports.createCardEngagementStore = createCardEngagementStore;

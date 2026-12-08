@@ -20,7 +20,6 @@ const textbooksDomain = require('./db/textbooks');
 const textbookWorkflowDomain = require('./db/textbookWorkflow');
 const textbookOperationsDomain = require('./db/textbookOperations');
 const annotationsDomain = require('./db/annotations');
-const cardEngagementDomain = require('./db/cardEngagement');
 const pronunciationDomain = require('./db/pronunciation');
 const localGlossaryDomain = require('./db/localGlossary');
 const localDictionaryDomain = require('./db/localDictionary');
@@ -490,32 +489,6 @@ class DatabaseService {
     return this.withBusyRetry(() => localGlossaryDomain.decideProposal(
       this.db, id, status, acceptedEntryId, updatedAtUtc
     ));
-  }
-
-  // ========== Card engagement events ==========
-
-  getCardEngagementEventByKey(eventKey) {
-    return cardEngagementDomain.getByKey(this.db, eventKey);
-  }
-
-  mapCardEngagementEvent(row) {
-    return cardEngagementDomain.mapEvent(row);
-  }
-
-  insertCardEngagementEvent(event) {
-    return this.withBusyRetry(() => cardEngagementDomain.insert(this.db, event));
-  }
-
-  aggregateCardEngagement(generation) {
-    return cardEngagementDomain.aggregateForCard(this.db, generation);
-  }
-
-  listTodayEngagementCards(learningDay) {
-    return cardEngagementDomain.listTodayCards(this.db, learningDay);
-  }
-
-  aggregateCardEngagementRange(startDay, endDay) {
-    return cardEngagementDomain.aggregateRange(this.db, startDay, endDay);
   }
 
   // ========== Generation jobs ==========
