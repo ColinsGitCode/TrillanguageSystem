@@ -7,6 +7,7 @@ const test = require('node:test');
 const Database = require('better-sqlite3');
 const { runPlanningCanary } = require('../../services/kg/application/runPlanningCanary');
 const { seedStudyItem } = require('../helpers/learningFixtures');
+const { withFrozenPlanningClock } = require('../helpers/planningClock');
 
 function testDatabase() {
   const db = new Database(':memory:');
@@ -14,7 +15,7 @@ function testDatabase() {
   return db;
 }
 
-test('KG-R1 canary proves same-set ordering, failure fallback and zero mutation', () => {
+test('KG-R1 canary proves same-set ordering, failure fallback and zero mutation', async () => {
   const db = testDatabase();
   try {
     const first = seedStudyItem(db, { phrase: 'first canary item', unitKey: 'kg-r1-first' });
@@ -30,12 +31,13 @@ test('KG-R1 canary proves same-set ordering, failure fallback and zero mutation'
         '2026-07-17T01:00:00.000Z')
     `).run(second.studyItemId);
 
-    const report = runPlanningCanary({
+    // The report's timing gates measure this machine, not the canary's logic.
+    const report = await withFrozenPlanningClock(() => runPlanningCanary({
       db,
       nowUtc: '2026-07-17T01:00:00.000Z',
       dailyNewLimit: 3,
       iterations: 50,
-    });
+    }));
 
     assert.equal(report.overallPass, true);
     assert.equal(report.gates.selectedSetMatches, true);

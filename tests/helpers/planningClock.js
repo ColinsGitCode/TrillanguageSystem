@@ -6,8 +6,10 @@
 // files running in parallel, so a provider can exceed that budget on a busy
 // machine, and the queue then rightly falls back to its base order. A route test
 // that asserts what a provider contributed runs that request with the clock
-// frozen, so it checks the wiring however fast the machine is. The budget itself
-// is covered with an injected clock in tests/unit/planningSignalProvider.test.js.
+// frozen, so it checks the wiring however fast the machine is. The KG-R1 canary
+// unit test does the same, because its report also fails on a slow reader sample.
+// The budget itself is covered with an injected clock in
+// tests/unit/planningSignalProvider.test.js.
 
 const { performance } = require('node:perf_hooks');
 
