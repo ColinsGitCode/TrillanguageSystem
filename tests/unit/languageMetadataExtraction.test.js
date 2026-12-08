@@ -26,21 +26,13 @@ function createDb() {
   return db;
 }
 
-// Minimal dbService stand-in: only what the extraction service touches.
+// Minimal dbService stand-in: the shared connection, the busy retry the job and
+// proposal writes run inside, and the card read the extraction service touches.
 function createDbService(db, generation) {
   return {
     db,
     getGenerationById: () => generation,
-    ensureLanguageMetadataJob: (payload) => domain.ensureJob(db, payload),
-    claimLanguageMetadataJob: (id, nowUtc) => domain.markJobRunning(db, id, nowUtc),
-    claimNextLanguageMetadataJob: (nowUtc) => domain.claimNextJob(db, nowUtc),
-    recoverRunningLanguageMetadataJobs: (nowUtc) => domain.recoverRunningJobs(db, nowUtc),
-    markLanguageMetadataJobRunning: (id, nowUtc) => domain.markJobRunning(db, id, nowUtc),
-    finishLanguageMetadataJob: (id, payload) => domain.finishJob(db, id, payload),
-    insertLanguageMetadataProposal: (payload) => domain.insertProposal(db, payload),
-    listLanguageMetadataJobs: (options) => domain.listJobs(db, options),
-    listLanguageMetadataProposals: (options) => domain.listProposals(db, options),
-    markLanguageMetadataProposalsStale: (options) => domain.markStaleForOtherHashes(db, options),
+    withBusyRetry: (operation) => operation(),
   };
 }
 

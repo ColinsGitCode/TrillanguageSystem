@@ -5,6 +5,7 @@ const { analyzeJapaneseTokens } = require('../japaneseText/japaneseFurigana');
 const { parseRuby } = require('./rubyParser');
 const { createDictionaryReader } = require('./pronunciationPorts');
 const { createPronunciationDocumentStore } = require('./application/pronunciationDocuments');
+const languageMetadataRows = require('../storage/db/languageMetadata');
 
 const ANALYZER_VERSION = 'kuromoji-kuroshiro-v1';
 const PROJECTION_VERSION = 'pronunciation-plain-text-v1';
@@ -439,9 +440,9 @@ function createPronunciationService({
   }
 
   function readForeignOriginByRange(target) {
-    if (!target || typeof dbService.listLanguageMetadataProposals !== 'function') return new Map();
+    if (!target) return new Map();
     const winners = new Map();
-    for (const proposal of dbService.listLanguageMetadataProposals({
+    for (const proposal of languageMetadataRows.listProposals(dbService.db, {
       targetKind: target.targetKind,
       targetId: target.targetId,
       sourceContentHash: target.sourceContentHash,

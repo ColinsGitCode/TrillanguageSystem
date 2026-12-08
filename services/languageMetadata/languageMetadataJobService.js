@@ -1,6 +1,7 @@
 'use strict';
 
 const defaultDbService = require('../storage/databaseService');
+const { createLanguageMetadataStore } = require('./languageMetadataStore');
 const {
   LANGUAGE_METADATA_ENABLED,
   LANGUAGE_METADATA_EXTRACTION_ENABLED,
@@ -10,7 +11,7 @@ const { envFlag } = require('../../lib/envFlag');
 
 class LanguageMetadataJobService {
   constructor(options = {}) {
-    this.dbService = options.dbService || defaultDbService;
+    this.store = options.store || createLanguageMetadataStore({ dbService: options.dbService || defaultDbService });
     this.enabled = options.enabled ?? (
       LANGUAGE_METADATA_ENABLED
       && LANGUAGE_METADATA_EXTRACTION_ENABLED
@@ -49,7 +50,7 @@ class LanguageMetadataJobService {
   bootstrap() {
     if (!this.enabled || this.bootstrapDone) return { enabled: this.enabled, recovered: 0 };
     this.bootstrapDone = true;
-    const recovered = this.dbService.recoverRunningLanguageMetadataJobs(new Date().toISOString());
+    const recovered = this.store.recoverRunningJobs(new Date().toISOString());
     this.schedule(100);
     log.info({ recovered }, 'language metadata worker enabled');
     return { enabled: true, recovered };
@@ -70,7 +71,7 @@ class LanguageMetadataJobService {
     if (!this.enabled || this.shuttingDown || this.running || !this.processor) return;
     let job;
     try {
-      job = this.dbService.claimNextLanguageMetadataJob(new Date().toISOString());
+      job = this.store.claimNextJob(new Date().toISOString());
     } catch (error) {
       log.warn({ err: error }, 'language metadata job claim failed');
       this.schedule(1000);
@@ -90,7 +91,7 @@ class LanguageMetadataJobService {
     } catch (error) {
       retry = true;
       try {
-        this.dbService.finishLanguageMetadataJob(job.id, {
+        this.store.finishJob(job.id, {
           status: 'failed',
           lastErrorCode: error.code || 'WORKER_ERROR',
           nowUtc: new Date().toISOString(),

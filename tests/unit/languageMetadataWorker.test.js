@@ -18,10 +18,10 @@ test('language metadata worker recovers interrupted jobs and retries failures', 
     enabled: true,
     retryDelayMs: 1000,
     pollIntervalMs: 60_000,
-    dbService: {
-      recoverRunningLanguageMetadataJobs: () => { recovered += 1; return 2; },
-      claimNextLanguageMetadataJob: () => jobs.shift() || null,
-      finishLanguageMetadataJob: () => null,
+    store: {
+      recoverRunningJobs: () => { recovered += 1; return 2; },
+      claimNextJob: () => jobs.shift() || null,
+      finishJob: () => null,
     },
     processor: async () => {
       processed += 1;
@@ -47,8 +47,8 @@ test('language metadata worker stays inert when disabled', async () => {
   let claimed = false;
   const service = new LanguageMetadataJobService({
     enabled: false,
-    dbService: {
-      claimNextLanguageMetadataJob: () => { claimed = true; },
+    store: {
+      claimNextJob: () => { claimed = true; },
     },
     processor: async () => ({ status: 'succeeded' }),
   });

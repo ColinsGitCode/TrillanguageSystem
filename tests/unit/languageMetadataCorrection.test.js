@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const domain = require('../../services/storage/db/languageMetadata');
 const {
   createLanguageMetadataCorrectionService,
 } = require('../../services/languageMetadata/application/correctionService');
@@ -19,10 +18,10 @@ function setup() {
   db.exec(SCHEMA);
   const generation = { id: 7, content_hash: HASH, markdown_content: MARKDOWN };
   const dbService = {
+    db,
+    withBusyRetry: (operation) => operation(),
     getGenerationById: (id) => Number(id) === 7 ? generation : null,
     getTextbookExpression: () => null,
-    listLanguageMetadataProposals: (options) => domain.listProposals(db, options),
-    insertLanguageMetadataProposal: (payload) => domain.insertProposal(db, payload),
   };
   return {
     db,

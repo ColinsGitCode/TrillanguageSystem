@@ -17,6 +17,7 @@ const {
   evaluateExtraction,
   katakanaCandidates,
 } = require('../domain/foreignOriginExtraction');
+const { createLanguageMetadataStore } = require('../languageMetadataStore');
 
 const EXTRACTION_VERSION = 'jlm-extract-v1';
 const PROMPT_VERSION = 'jlm-foreign-origin-prompt-v1';
@@ -65,6 +66,7 @@ function createLanguageMetadataExtractionService({
   timeoutMs = 20_000,
 }) {
   if (!dbService) throw new TypeError('LanguageMetadataExtractionService requires dbService');
+  const store = createLanguageMetadataStore({ dbService });
 
   function generationContext(generationId) {
     const generation = dbService.getGenerationById(generationId);
@@ -93,12 +95,12 @@ function createLanguageMetadataExtractionService({
     if (!resolved) return { status: 'skipped', code: 'TARGET_NOT_FOUND' };
     const { segments, context } = resolved;
 
-    dbService.markLanguageMetadataProposalsStale({ ...context, nowUtc: now() });
+    store.markStaleForOtherHashes({ ...context, nowUtc: now() });
     if (!segments.length || !katakanaCandidates(segments).length) {
       return { status: 'skipped', code: 'NO_KATAKANA_CANDIDATE' };
     }
 
-    const job = dbService.ensureLanguageMetadataJob({
+    const job = store.ensureJob({
       ...context,
       jobKey: buildJobKey(context),
       nowUtc: now(),
@@ -115,7 +117,7 @@ function createLanguageMetadataExtractionService({
     if (!job) return { status: 'skipped', code: 'JOB_NOT_FOUND' };
     const resolved = generationContext(job.targetId);
     if (!resolved) {
-      dbService.finishLanguageMetadataJob(job.id, {
+      store.finishJob(job.id, {
         status: 'abandoned', lastErrorCode: 'TARGET_NOT_FOUND', nowUtc: now(),
       });
       return { status: 'abandoned', code: 'TARGET_NOT_FOUND', jobId: job.id };
@@ -123,8 +125,8 @@ function createLanguageMetadataExtractionService({
 
     const { segments, context } = resolved;
     if (context.sourceContentHash !== job.sourceContentHash) {
-      dbService.markLanguageMetadataProposalsStale({ ...context, nowUtc: now() });
-      dbService.finishLanguageMetadataJob(job.id, {
+      store.markStaleForOtherHashes({ ...context, nowUtc: now() });
+      store.finishJob(job.id, {
         status: 'abandoned', lastErrorCode: 'SOURCE_CONTENT_CHANGED', nowUtc: now(),
       });
       return { status: 'abandoned', code: 'SOURCE_CONTENT_CHANGED', jobId: job.id };
@@ -137,7 +139,7 @@ function createLanguageMetadataExtractionService({
         timeoutMs,
       });
     } catch (providerError) {
-      dbService.finishLanguageMetadataJob(job.id, {
+      store.finishJob(job.id, {
         status: 'failed',
         lastErrorCode: providerError.code || 'PROVIDER_ERROR',
         nowUtc: now(),
@@ -149,7 +151,7 @@ function createLanguageMetadataExtractionService({
     try {
       payload = JSON.parse(response.text);
     } catch (_parseError) {
-      dbService.finishLanguageMetadataJob(job.id, {
+      store.finishJob(job.id, {
         status: 'failed', lastErrorCode: 'RESPONSE_NOT_JSON', model: response.model, nowUtc: now(),
       });
       return { status: 'failed', code: 'RESPONSE_NOT_JSON', jobId: job.id };
@@ -160,7 +162,7 @@ function createLanguageMetadataExtractionService({
     let created = 0;
     let conflicts = 0;
     for (const item of accepted) {
-      const result = dbService.insertLanguageMetadataProposal({
+      const result = store.insertProposal({
         proposalKey: item.proposalKey || buildProposalKey({ ...context, ...item }),
         jobId: job.id,
         targetKind: context.targetKind,
@@ -183,7 +185,7 @@ function createLanguageMetadataExtractionService({
       if (result.conflict) conflicts += 1;
     }
 
-    dbService.finishLanguageMetadataJob(job.id, {
+    store.finishJob(job.id, {
       status: 'succeeded', model: response.model, promptVersion: PROMPT_VERSION, nowUtc: now(),
     });
     log.info({ generationId: job.targetId, created, rejected: rejected.length, conflicts },
@@ -200,13 +202,13 @@ function createLanguageMetadataExtractionService({
     try {
       const queued = enqueueForGeneration(generationId);
       if (queued.status !== 'queued' || !extractionEnabled) return queued;
-      claimedJob = dbService.claimLanguageMetadataJob(queued.jobId, now());
+      claimedJob = store.markJobRunning(queued.jobId, now());
       if (!claimedJob) return { status: 'busy', jobId: queued.jobId };
       return processClaimedJob(claimedJob);
     } catch (error) {
       if (claimedJob) {
         try {
-          dbService.finishLanguageMetadataJob(claimedJob.id, {
+          store.finishJob(claimedJob.id, {
             status: 'failed',
             lastErrorCode: error.code || 'EXTRACTION_FAILED',
             nowUtc: now(),

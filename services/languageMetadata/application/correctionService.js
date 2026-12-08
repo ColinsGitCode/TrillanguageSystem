@@ -6,6 +6,7 @@ const {
   validateHumanCorrectionValue,
 } = require('../domain/foreignOriginExtraction');
 const { stripMarkdownToJapaneseText } = require('../../pronunciation/pronunciationService');
+const { createLanguageMetadataStore } = require('../languageMetadataStore');
 
 const HUMAN_CORRECTION_VERSION = 'jlm-human-correction-v1';
 const HASH_RE = /^[a-f0-9]{64}$/u;
@@ -43,6 +44,7 @@ function createLanguageMetadataCorrectionService({
   now = () => new Date().toISOString(),
 }) {
   if (!dbService) throw new TypeError('LanguageMetadataCorrectionService requires dbService');
+  const store = createLanguageMetadataStore({ dbService });
 
   function correct(payload = {}) {
     const targetKind = String(payload.targetKind || 'generation');
@@ -78,7 +80,7 @@ function createLanguageMetadataCorrectionService({
         'LANGUAGE_METADATA_CORRECTION_INVALID', 400, { reason: value.reason || 'surface-mismatch' });
     }
 
-    const prior = dbService.listLanguageMetadataProposals({
+    const prior = store.listProposals({
       targetKind,
       targetId,
       sourceContentHash,
@@ -105,7 +107,7 @@ function createLanguageMetadataCorrectionService({
       endCodePoint,
       extractionVersion: `${HUMAN_CORRECTION_VERSION}:${value.originLanguage}:${value.originTerm.toLowerCase()}`,
     });
-    const result = dbService.insertLanguageMetadataProposal({
+    const result = store.insertProposal({
       proposalKey,
       targetKind,
       targetId,

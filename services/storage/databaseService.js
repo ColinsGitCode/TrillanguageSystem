@@ -21,7 +21,6 @@ const textbookWorkflowDomain = require('./db/textbookWorkflow');
 const textbookOperationsDomain = require('./db/textbookOperations');
 const pronunciationDomain = require('./db/pronunciation');
 const localDictionaryDomain = require('./db/localDictionary');
-const languageMetadataDomain = require('./db/languageMetadata');
 const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
 const kgSourceSyncJobsDomain = require('./db/kgSourceSyncJobs');
@@ -295,60 +294,6 @@ class DatabaseService {
 
   seedLocalDictionary() {
     localDictionaryDomain.seedCatalog(this.db, readCatalog());
-  }
-
-  // ========== Language metadata (JLM-A0 shadow) ==========
-
-  ensureLanguageMetadataJob(payload) {
-    return this.withBusyRetry(() => languageMetadataDomain.ensureJob(this.db, payload));
-  }
-
-  getLanguageMetadataJob(jobId) {
-    return languageMetadataDomain.getJob(this.db, jobId);
-  }
-
-  claimLanguageMetadataJob(jobId, nowUtc) {
-    return this.withBusyRetry(() => languageMetadataDomain.markJobRunning(this.db, jobId, nowUtc));
-  }
-
-  claimNextLanguageMetadataJob(nowUtc) {
-    return this.withBusyRetry(() => languageMetadataDomain.claimNextJob(this.db, nowUtc));
-  }
-
-  recoverRunningLanguageMetadataJobs(nowUtc) {
-    return this.withBusyRetry(() => languageMetadataDomain.recoverRunningJobs(this.db, nowUtc));
-  }
-
-  markLanguageMetadataJobRunning(jobId, nowUtc) {
-    return this.withBusyRetry(() => languageMetadataDomain.markJobRunning(this.db, jobId, nowUtc));
-  }
-
-  finishLanguageMetadataJob(jobId, payload) {
-    return this.withBusyRetry(() => languageMetadataDomain.finishJob(this.db, jobId, payload));
-  }
-
-  insertLanguageMetadataProposal(payload) {
-    return this.withBusyRetry(() => languageMetadataDomain.insertProposal(this.db, payload));
-  }
-
-  listLanguageMetadataJobs(options = {}) {
-    return languageMetadataDomain.listJobs(this.db, options);
-  }
-
-  listLanguageMetadataProposals(options = {}) {
-    return languageMetadataDomain.listProposals(this.db, options);
-  }
-
-  getLanguageMetadataProposal(id) {
-    return languageMetadataDomain.getProposal(this.db, id);
-  }
-
-  decideLanguageMetadataProposal(payload) {
-    return this.withBusyRetry(() => languageMetadataDomain.decideProposal(this.db, payload));
-  }
-
-  markLanguageMetadataProposalsStale(options = {}) {
-    return this.withBusyRetry(() => languageMetadataDomain.markStaleForOtherHashes(this.db, options));
   }
 
   // ========== Generation jobs ==========

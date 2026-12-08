@@ -10,9 +10,17 @@ const languageMetadataRuntime = require('../services/languageMetadata/runtime');
 const {
   createLanguageMetadataCorrectionService,
 } = require('../services/languageMetadata/application/correctionService');
+const {
+  createLanguageMetadataProposalReviewService,
+} = require('../services/languageMetadata/application/proposalReviewService');
 
 const router = express.Router();
 const correctionService = createLanguageMetadataCorrectionService({ dbService });
+const reviewService = createLanguageMetadataProposalReviewService({ dbService });
+
+function sendReviewError(res, error) {
+  return res.status(error.status).json({ error: error.message, code: error.code });
+}
 
 function enabled(req, res, next) {
   if (!LANGUAGE_METADATA_ENABLED) {
@@ -23,42 +31,21 @@ function enabled(req, res, next) {
 
 router.get('/api/language-metadata', enabled, (req, res, next) => {
   try {
-    const targetKind = String(req.query.targetKind || 'generation');
-    const targetId = Number(req.query.targetId);
-    if (!['generation', 'textbook_expression'].includes(targetKind) || !Number.isSafeInteger(targetId) || targetId <= 0) {
-      return res.status(400).json({ error: 'targetKind and targetId are required', code: 'LANGUAGE_METADATA_TARGET_INVALID' });
-    }
-    return res.json({
-      success: true,
-      jobs: dbService.listLanguageMetadataJobs({ targetKind, targetId }),
-      proposals: dbService.listLanguageMetadataProposals({ targetKind, targetId }),
+    const result = reviewService.inspect({
+      targetKind: String(req.query.targetKind || 'generation'),
+      targetId: Number(req.query.targetId),
     });
+    if (result.error) return sendReviewError(res, result.error);
+    return res.json({ success: true, jobs: result.jobs, proposals: result.proposals });
   } catch (error) { return next(error); }
 });
 
 function decide(status) {
   return (req, res, next) => {
     try {
-      const proposal = dbService.getLanguageMetadataProposal(req.params.id);
-      if (!proposal) {
-        return res.status(404).json({ error: 'proposal not found', code: 'LANGUAGE_METADATA_PROPOSAL_NOT_FOUND' });
-      }
-      if (proposal.status === 'stale') {
-        return res.status(409).json({ error: 'proposal is stale', code: 'LANGUAGE_METADATA_PROPOSAL_STALE' });
-      }
-      const decided = dbService.decideLanguageMetadataProposal({
-        id: proposal.id,
-        expectedStatus: 'pending',
-        status,
-        decidedBy: 'user',
-        nowUtc: new Date().toISOString(),
-      });
-      // Optimistic: a candidate already judged by someone else must surface as a
-      // conflict rather than being quietly re-decided.
-      if (!decided) {
-        return res.status(409).json({ error: 'proposal already decided', code: 'LANGUAGE_METADATA_PROPOSAL_CONFLICT' });
-      }
-      return res.json({ success: true, proposal: decided });
+      const result = reviewService.decide(req.params.id, status);
+      if (result.error) return sendReviewError(res, result.error);
+      return res.json({ success: true, proposal: result.proposal });
     } catch (error) { return next(error); }
   };
 }

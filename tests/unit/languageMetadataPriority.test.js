@@ -35,7 +35,6 @@ function setup() {
     getGenerationById: () => generation,
     getPronunciationDocument: () => ({ id: 10, revision: 1 }),
     listPronunciationTokens: () => tokens.map((token) => ({ ...token })),
-    listLanguageMetadataProposals: (options) => domain.listProposals(db, options),
   };
   const service = createPronunciationService({ dbService });
   return { db, service };
