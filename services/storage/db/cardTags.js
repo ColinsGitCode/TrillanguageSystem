@@ -37,16 +37,6 @@ function listByGeneration(db, generationId, { includeSuppressed = false } = {}) 
   `).all(generationId);
 }
 
-function listActiveForGenerations(db, generationIds = []) {
-  const ids = [...new Set(generationIds.map(Number).filter(Number.isInteger))];
-  if (!ids.length) return [];
-  return db.prepare(`
-    SELECT * FROM card_tags
-    WHERE status = 'active' AND generation_id IN (${ids.map(() => '?').join(',')})
-    ORDER BY generation_id, namespace, normalized_value
-  `).all(...ids);
-}
-
 function insertRuleIfMissing(db, tag) {
   return db.prepare(`
     INSERT OR IGNORE INTO card_tags (
@@ -91,23 +81,11 @@ function setTag(db, tag) {
   `).run({ ruleVersion: null, ruleKey: null, evidenceJson: null, ...tag });
 }
 
-function counts(db) {
-  return db.prepare(`
-    SELECT namespace, value, COUNT(*) AS count
-    FROM card_tags
-    WHERE status = 'active'
-    GROUP BY namespace, value
-    ORDER BY namespace, value
-  `).all();
-}
-
 module.exports = {
   CARD_TAG_SCHEMA_SQL,
-  counts,
   ensureSchema,
   insertRule,
   insertRuleIfMissing,
-  listActiveForGenerations,
   listByGeneration,
   setTag,
 };

@@ -131,10 +131,6 @@ function finishJob(db, jobId, payload) {
   return mapJob(db.prepare('SELECT * FROM language_metadata_jobs WHERE id = ?').get(jobId));
 }
 
-function getJobByKey(db, jobKey) {
-  return mapJob(db.prepare('SELECT * FROM language_metadata_jobs WHERE job_key = ?').get(jobKey));
-}
-
 function listJobs(db, { targetKind, targetId } = {}) {
   return db.prepare(`
     SELECT * FROM language_metadata_jobs
@@ -231,7 +227,6 @@ module.exports = {
   getProposal,
   ensureJob,
   finishJob,
-  getJobByKey,
   insertProposal,
   listJobs,
   listProposals,

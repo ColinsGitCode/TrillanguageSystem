@@ -1,10 +1,8 @@
 'use strict';
 
 const express = require('express');
-const {
-  tesseractOcrService,
-  E2E_TEST_MODE,
-} = require('./_shared');
+const tesseractOcrService = require('../services/ocr/tesseractOcrService');
+const { E2E_TEST_MODE } = require('../lib/serverConfig');
 const localLlmService = require('../services/llm/localLlmService');
 const log = require('../lib/logger').child({ module: 'route/ocr' });
 

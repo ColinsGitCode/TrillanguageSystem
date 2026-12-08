@@ -129,14 +129,6 @@ function listByTarget(db, targetKind, targetId, options = {}) {
   `).all(targetKind, Number(targetId), ...statuses).map(mapAnnotation);
 }
 
-function listByLegacyHighlightId(db, legacyHighlightId) {
-  return db.prepare(`
-    SELECT * FROM card_annotations
-    WHERE legacy_highlight_id = ? AND status IN ('active', 'orphaned')
-    ORDER BY position_start, position_end, created_at_utc, id
-  `).all(Number(legacyHighlightId)).map(mapAnnotation);
-}
-
 function insert(db, annotation) {
   db.prepare(`
     INSERT INTO card_annotations(
@@ -305,7 +297,6 @@ module.exports = {
   getById,
   getStats,
   insert,
-  listByLegacyHighlightId,
   listByTarget,
   listMigrationEvents,
   mapAnnotation,

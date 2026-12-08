@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { dbService } = require('./_shared');
+const dbService = require('../services/storage/databaseService');
 const {
   PRONUNCIATION_OVERLAY_ENABLED,
   PRONUNCIATION_ACTIONS_ENABLED,

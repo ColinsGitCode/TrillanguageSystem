@@ -4,7 +4,7 @@
 // application use case so workers and future route actions can call it directly.
 
 const express = require('express');
-const { checkGenerateThrottle } = require('./_shared');
+const { checkGenerateThrottle } = require('../lib/throttle');
 const {
   executeCardGeneration,
   CardAdmissionError,

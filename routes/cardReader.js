@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { dbService } = require('./_shared');
+const dbService = require('../services/storage/databaseService');
 const {
   CARD_READER_V3_SHADOW_ENABLED,
   CARD_READER_V3_SHADOW_MAX_MARKDOWN_CHARS,

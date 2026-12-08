@@ -2,7 +2,7 @@
 
 const express = require('express');
 const path = require('path');
-const { deleteRecordFiles } = require('./_shared');
+const { deleteRecordFiles } = require('../services/storage/fileManager');
 const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/files' });
 

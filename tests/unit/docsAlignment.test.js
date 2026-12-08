@@ -44,7 +44,7 @@ function serviceEnvironment(file, service) {
 
 test('CLAUDE.md names every route module, and every route module it names exists', () => {
   const doc = read('CLAUDE.md');
-  const modules = fs.readdirSync(path.join(root, 'routes')).filter((name) => name.endsWith('.js') && name !== '_shared.js');
+  const modules = fs.readdirSync(path.join(root, 'routes')).filter((name) => name.endsWith('.js'));
   assert.deepEqual(modules.filter((name) => !doc.includes(`routes/${name}`)), [], 'route modules missing from CLAUDE.md');
   const named = [...new Set([...doc.matchAll(/routes\/([A-Za-z0-9_]+\.js)/gu)].map((match) => match[1]))];
   assert.deepEqual(named.filter((name) => !fs.existsSync(path.join(root, 'routes', name))), [], 'CLAUDE.md names missing route modules');

@@ -117,7 +117,7 @@ Public SaaS readiness adds no account, tenant, role or billing UI. `lib/workspac
 - `routes/pronunciation.js`: Japanese reading overlay and human reading corrections. `routes/pronunciationTelemetry.js`: allowlisted in-memory UI counters and their snapshot.
 - `routes/sentencePractice.js`: `/api/sentence-practice`, owner workspace only.
 - `routes/nurseryHandbook.js`: server-rendered `/handbook/nursery` pages, lesson audio, and the 还想练 marks at `/handbook/nursery/saved`; owner workspace only; `NURSERY_HANDBOOK_ENABLED=false` disables it.
-- `routes/testReset.js`: E2E-only reset. `routes/_shared.js`: shared route helpers.
+- `routes/testReset.js`: E2E-only reset.
 
 Routes under `/api/dashboard`, `/api/knowledge` and `/api/srs` do not exist and must return 404.
 

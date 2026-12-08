@@ -131,7 +131,7 @@ LingQ「点词 → 词状态 + 查词」几乎是本项目 KG 知识点的现成
 | 删除卡片 | `services/application/deleteCard.js` | 删卡联动标红 | FK 级联 + 路径键双重清理需保序 |
 | 改期脚本 | `scripts/migrations/reassignFolderDate.js:166`（已于 2026-12-05 删除，需要时可从 Git 历史找回）(`UPDATE ... folder_name`) | 迁移文件夹 | 证明路径可变;新身份用 `generation_id` 后此更新不再影响锚定 |
 | 统计/审计 | `auditLearningData.js`、`buildLearningEligibilityReport.js` | 跨卡标红计数 | 查询口径需随新表更新 |
-| 存储基础 | `databaseService.js`、`db/highlights.js`、`db/testReset.js`、`routes/_shared.js` | 表访问/复位 | 兼容适配器落点 |
+| 存储基础 | `databaseService.js`、`db/highlights.js`、`db/testReset.js`、`routes/_shared.js`（已于 2026-12-08 拆除，各路由直接引用所需模块） | 表访问/复位 | 兼容适配器落点 |
 
 **切换顺序(必须定义,不得一次性硬切)**:
 

@@ -5,7 +5,10 @@
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
-const { dbService, generationJobService, RECORDS_PATH, resetE2EFixtures } = require('./_shared');
+const dbService = require('../services/storage/databaseService');
+const generationJobService = require('../services/generation/generationJobService');
+const { RECORDS_PATH } = require('../lib/serverConfig');
+const { resetE2EFixtures } = require('../lib/e2eFixtures');
 const { expandStudyUnits, stableJson } = require('../services/learning/application/materializeStudyItems');
 const log = require('../lib/logger').child({ module: 'route/test-reset' });
 

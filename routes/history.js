@@ -1,7 +1,7 @@
 'use strict';
 
 const express = require('express');
-const { normalizeCardType } = require('./_shared');
+const { normalizeCardType } = require('../lib/serverConfig');
 const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/history' });
 

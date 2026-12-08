@@ -152,16 +152,8 @@ class DatabaseService {
     return cardTagsDomain.listByGeneration(this.db, generationId, options);
   }
 
-  listActiveCardTagsForGenerations(generationIds = []) {
-    return cardTagsDomain.listActiveForGenerations(this.db, generationIds);
-  }
-
   setCardTag(tag) {
     return this.withBusyRetry(() => cardTagsDomain.setTag(this.db, tag));
-  }
-
-  getCardTagCounts() {
-    return cardTagsDomain.counts(this.db);
   }
 
   // ========== Local Chinese glossary ==========

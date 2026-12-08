@@ -1,10 +1,8 @@
 'use strict';
 
 const express = require('express');
-const {
-  HealthCheckService,
-  E2E_TEST_MODE,
-} = require('./_shared');
+const { HealthCheckService } = require('../services/observability/healthCheckService');
+const { E2E_TEST_MODE } = require('../lib/serverConfig');
 
 const router = express.Router();
 
