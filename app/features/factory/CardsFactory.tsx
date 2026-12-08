@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ProductShell } from '../../components/ProductShell';
@@ -39,7 +39,15 @@ export function CardsFactory() {
   const hydrated = useHydrated();
   const queryClient = useQueryClient();
   const [cardType, setCardType] = useState<CardType>('trilingual');
-  const [selectedFolder, setSelectedFolder] = useState('');
+  const [selectedFolder, setDefaultFolder] = useState('');
+  // Set once the selected date stops following the newest one: when a date is
+  // chosen (a date click, a card or job opened, cards sent to today) or when
+  // the default has been picked from both date sources.
+  const folderSettledRef = useRef(false);
+  const setSelectedFolder = useCallback((folder: string) => {
+    folderSettledRef.current = true;
+    setDefaultFolder(folder);
+  }, []);
   const [selectedCard, setSelectedCard] = useState<CardSelection | null>(null);
   const [queueOpen, setQueueOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
@@ -150,10 +158,20 @@ export function CardsFactory() {
         ? '正在读取任务状态'
         : activeJob?.phraseNormalized || (summaryActive ? '正在读取任务详情' : '当前没有生成任务');
 
+  // The library opens on the newest date. The archive and today's resurfaced
+  // cards answer separately, so a default taken from the first answer moves to
+  // a newer date the second one adds. After that the date stays put, as the
+  // reader may already be browsing it, until it leaves the list.
+  const dateSourcesSettled = foldersQuery.status !== 'pending' && todayCardsQuery.status !== 'pending';
   useEffect(() => {
     if (!folders.length) return;
-    if (!selectedFolder || !folders.includes(selectedFolder)) setSelectedFolder([...folders].sort().reverse()[0]);
-  }, [folders, selectedFolder]);
+    const keep = Boolean(selectedFolder) && folders.includes(selectedFolder) && folderSettledRef.current;
+    if (!keep) {
+      const newest = [...folders].sort().reverse()[0];
+      if (selectedFolder !== newest) setDefaultFolder(newest);
+    }
+    if (dateSourcesSettled) folderSettledRef.current = true;
+  }, [dateSourcesSettled, folders, selectedFolder]);
 
   useEffect(() => {
     if (!hydrated) return;

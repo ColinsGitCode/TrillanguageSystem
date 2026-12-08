@@ -37,6 +37,49 @@ test('late initial archive data does not expand all historical months after toda
   await expect(page.getByRole('button', { name: '日期 2026.09.30', exact: true })).toHaveCount(0);
 });
 
+// The archive answers first and today, holding only a card resurfaced from an
+// older date, answers later.
+async function archiveThenToday(page) {
+  let releaseToday;
+  const todayReady = new Promise((resolve) => { releaseToday = resolve; });
+  await page.route('**/api/folders', (route) => route.fulfill({ json: { folders: ['20261030', '20260930'] } }));
+  await page.route('**/api/folders/*/files', (route) => route.fulfill({ json: { files: [] } }));
+  await page.route('**/api/folders/20261030/files', (route) => route.fulfill({ json: {
+    files: [{ file: 'archived.html', title: 'archived card', cardType: 'trilingual' }],
+  } }));
+  await page.route('**/api/card-engagement/today', async (route) => {
+    await todayReady;
+    await route.fulfill({ json: {
+      success: true, learningDay: '2026-11-13', timeZone: 'Asia/Tokyo', cards: [{
+        id: 999, phrase: 'virtual today card', cardType: 'trilingual',
+        folder: '20261030', baseFilename: 'virtual-today', generationDate: '2026-10-30', addedAtUtc: '2026-11-13T00:00:00Z',
+      }],
+    } });
+  });
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: '日期 2026.10.30', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  return releaseToday;
+}
+
+test('the default date moves to today when today answers after the archive', async ({ page }) => {
+  const releaseToday = await archiveThenToday(page);
+  await expect(page.getByTestId('react-file-list')).toContainText('archived card');
+  releaseToday();
+  await expect(page.getByRole('button', { name: '日期 2026.11.13', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('react-file-list')).toContainText('virtual today card');
+});
+
+test('a date the learner picked stays when today answers later', async ({ page }) => {
+  const releaseToday = await archiveThenToday(page);
+  const picked = page.getByRole('button', { name: '日期 2026.09.30', exact: true });
+  await picked.click();
+  await expect(picked).toHaveAttribute('aria-pressed', 'true');
+  releaseToday();
+  await expect(page.getByRole('button', { name: '日期 2026.11.13', exact: true })).toBeVisible();
+  await expect(picked).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: '日期 2026.11.13', exact: true })).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('cold empty archive waits for both sources and leaves idle job details unfetched', async ({ page }) => {
   let finish;
   const gate = new Promise(resolve => { finish = resolve; });
