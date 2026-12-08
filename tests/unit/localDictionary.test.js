@@ -40,8 +40,8 @@ test('loads the versioned local English/Japanese starter dictionary into SQLite'
       'SELECT COUNT(*) AS count FROM local_dictionary_entries WHERE dictionary_version = ?'
     ).get(catalog.version).count;
     assert.equal(Number(count), catalog.entries.length);
-    assert.equal(database.findLocalDictionaryEntry('en', ['public schedule']).zhGloss, '公共日程；共享日历');
-    assert.equal(database.findLocalDictionaryEntry('ja', ['勤務表']).reading, 'きんむひょう');
+    assert.equal(localDictionaryDomain.findEntry(database.db, 'en', ['public schedule']).zhGloss, '公共日程；共享日历');
+    assert.equal(localDictionaryDomain.findEntry(database.db, 'ja', ['勤務表']).reading, 'きんむひょう');
   } finally {
     database.close();
   }
@@ -178,7 +178,7 @@ test('retires prior open-dictionary versions and returns the exact upserted row'
       updatedAtUtc: '2026-08-09T00:01:00.000Z',
     });
     assert.equal(retired, 1);
-    assert.equal(database.findLocalDictionaryEntry('en', ['book']).dictionaryVersion, 'ecdict-v2');
+    assert.equal(localDictionaryDomain.findEntry(database.db, 'en', ['book']).dictionaryVersion, 'ecdict-v2');
     assert.equal(database.db.prepare(
       "SELECT status FROM local_dictionary_entries WHERE dictionary_version = 'ecdict-v1'"
     ).get().status, 'retired');
@@ -247,7 +247,7 @@ test('prefers a direct Japanese-Chinese entry over the English bridge fallback',
 test('reports active and retired dictionary source versions for the management page', () => {
   const database = new DatabaseService(':memory:');
   try {
-    const stats = database.listLocalDictionarySourceStats();
+    const stats = localDictionaryDomain.listSourceStats(database.db);
     assert.ok(stats.some((entry) => entry.sourceId === 'three-lans-curated-starter'));
     assert.ok(stats.every((entry) => Number.isInteger(entry.entryCount) && entry.entryCount > 0));
   } finally {

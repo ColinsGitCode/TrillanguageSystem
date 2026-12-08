@@ -20,9 +20,7 @@ const textbooksDomain = require('./db/textbooks');
 const textbookWorkflowDomain = require('./db/textbookWorkflow');
 const textbookOperationsDomain = require('./db/textbookOperations');
 const pronunciationDomain = require('./db/pronunciation');
-const localGlossaryDomain = require('./db/localGlossary');
 const localDictionaryDomain = require('./db/localDictionary');
-const localGlossaryFeedbackDomain = require('./db/localGlossaryFeedback');
 const languageMetadataDomain = require('./db/languageMetadata');
 const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
@@ -299,34 +297,6 @@ class DatabaseService {
     localDictionaryDomain.seedCatalog(this.db, readCatalog());
   }
 
-  findLocalDictionaryEntry(language, normalizedForms = []) {
-    return localDictionaryDomain.findEntry(this.db, language, normalizedForms);
-  }
-
-  findLocalDictionaryEntries(language, normalizedForms = [], options = {}) {
-    return localDictionaryDomain.findEntries(this.db, language, normalizedForms, options);
-  }
-
-  upsertLocalDictionaryEntry(payload) {
-    return this.withBusyRetry(() => localDictionaryDomain.upsertEntry(this.db, payload));
-  }
-
-  listLocalDictionarySourceStats() {
-    return localDictionaryDomain.listSourceStats(this.db);
-  }
-
-  recordLocalGlossaryLookupEvent(payload) {
-    return this.withBusyRetry(() => localGlossaryFeedbackDomain.recordEvent(this.db, payload));
-  }
-
-  listLocalGlossaryProblemTerms(options = {}) {
-    return localGlossaryFeedbackDomain.listProblemTerms(this.db, options);
-  }
-
-  getLocalGlossaryOutcomeStats(options = {}) {
-    return localGlossaryFeedbackDomain.getOutcomeStats(this.db, options);
-  }
-
   // ========== Language metadata (JLM-A0 shadow) ==========
 
   ensureLanguageMetadataJob(payload) {
@@ -379,62 +349,6 @@ class DatabaseService {
 
   markLanguageMetadataProposalsStale(options = {}) {
     return this.withBusyRetry(() => languageMetadataDomain.markStaleForOtherHashes(this.db, options));
-  }
-
-  getLocalGlossaryEntry(id) {
-    return localGlossaryDomain.getEntry(this.db, id);
-  }
-
-  findLocalGlossaryEntry(language, normalizedForm, senseKey = 'default') {
-    return localGlossaryDomain.findActiveEntry(this.db, language, normalizedForm, senseKey);
-  }
-
-  listLocalGlossaryEntries(options = {}) {
-    return localGlossaryDomain.listEntries(this.db, options);
-  }
-
-  createLocalGlossaryEntry(payload) {
-    return this.withBusyRetry(() => localGlossaryDomain.createEntry(this.db, payload));
-  }
-
-  updateLocalGlossaryEntry(id, expectedVersion, payload) {
-    return this.withBusyRetry(() => localGlossaryDomain.updateEntry(
-      this.db, id, expectedVersion, payload
-    ));
-  }
-
-  archiveLocalGlossaryEntry(id, expectedVersion, updatedAtUtc) {
-    return this.withBusyRetry(() => localGlossaryDomain.archiveEntry(
-      this.db, id, expectedVersion, updatedAtUtc
-    ));
-  }
-
-  restoreLocalGlossaryEntry(id, expectedVersion, updatedAtUtc) {
-    return this.withBusyRetry(() => localGlossaryDomain.restoreEntry(
-      this.db, id, expectedVersion, updatedAtUtc
-    ));
-  }
-
-  getLocalGlossaryEntryStats() {
-    return localGlossaryDomain.getEntryStats(this.db);
-  }
-
-  getLocalGlossaryProposal(id) {
-    return localGlossaryDomain.getProposal(this.db, id);
-  }
-
-  findLocalGlossaryProposalByKey(proposalKey) {
-    return localGlossaryDomain.findProposalByKey(this.db, proposalKey);
-  }
-
-  createLocalGlossaryProposal(payload) {
-    return this.withBusyRetry(() => localGlossaryDomain.createProposal(this.db, payload));
-  }
-
-  decideLocalGlossaryProposal(id, status, acceptedEntryId, updatedAtUtc) {
-    return this.withBusyRetry(() => localGlossaryDomain.decideProposal(
-      this.db, id, status, acceptedEntryId, updatedAtUtc
-    ));
   }
 
   // ========== Generation jobs ==========

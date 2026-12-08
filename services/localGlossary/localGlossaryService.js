@@ -5,6 +5,7 @@ const { envFlag } = require('../../lib/envFlag');
 const { generateJson } = require('../llm/deepseekService');
 const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
 const { normalizeSurface, normalizeTerm } = require('./localGlossaryNormalizer');
+const { createLocalGlossaryStore } = require('./localGlossaryStore');
 
 const PROMPT_VERSION = 'local-glossary-zh-v1';
 const MAX_TEXT_CODEPOINTS = 300;
@@ -449,8 +450,16 @@ function selectDictionaryAlternatives(primary, ranked, limit = 4) {
 }
 
 class LocalGlossaryService {
-  constructor({ database, llm = { generateJson }, now = () => new Date().toISOString(), llmEnabled } = {}) {
+  // `database` serves the core card reads; `store` owns the glossary and dictionary data.
+  constructor({
+    database,
+    store = createLocalGlossaryStore({ dbService: database }),
+    llm = { generateJson },
+    now = () => new Date().toISOString(),
+    llmEnabled,
+  } = {}) {
     this.database = database;
+    this.store = store;
     this.llm = llm;
     this.now = now;
     this.llmEnabled = llmEnabled ?? envFlag('LOCAL_GLOSSARY_LLM_ENABLED', true);
@@ -472,14 +481,7 @@ class LocalGlossaryService {
       }
     }
 
-    const textbookRows = this.database.db.prepare(`
-      SELECT er.id, er.official_en_text, er.official_ja_text, er.zh_cue_text
-      FROM textbook_expression_revisions er
-      JOIN textbook_track_revisions rev ON rev.id = er.revision_id
-      JOIN textbook_tracks track ON track.id = rev.track_id
-      WHERE rev.id = COALESCE(track.pending_revision_id, track.current_revision_id)
-      ORDER BY er.id DESC
-    `).all();
+    const textbookRows = this.store.listCurrentTextbookExpressionTexts();
     const textbookPairs = textbookRows.flatMap((row) => [
       { language: 'en', source: row.official_en_text, zhGloss: row.zh_cue_text, sourceKind: 'textbook', sourceId: row.id, confidence: 'high' },
       { language: 'ja', source: row.official_ja_text, zhGloss: row.zh_cue_text, sourceKind: 'textbook', sourceId: row.id, confidence: 'high' },
@@ -491,7 +493,7 @@ class LocalGlossaryService {
     for (const alias of term.aliases) {
       const normalizedAlias = language === 'en' ? alias.toLocaleLowerCase('en-US') : alias;
       for (const senseKey of manualSenseKeys) {
-        const entry = this.database.findLocalGlossaryEntry(language, normalizedAlias, senseKey);
+        const entry = this.store.findActiveEntry(language, normalizedAlias, senseKey);
         if (entry) {
           return this.buildLookup(alias === term.normalizedForm ? 'exact' : 'candidate', text, language, term, {
             id: entry.id,
@@ -509,7 +511,7 @@ class LocalGlossaryService {
     const dictionaryForms = term.aliases.map((alias) => (
       language === 'en' ? alias.toLocaleLowerCase('en-US') : alias
     ));
-    const dictionaryEntries = this.database.findLocalDictionaryEntries(language, dictionaryForms);
+    const dictionaryEntries = this.store.findDictionaryEntries(language, dictionaryForms);
     const rankedDictionaryGlosses = rankDictionaryEntries(dictionaryEntries, {
       language,
       text,
@@ -530,13 +532,7 @@ class LocalGlossaryService {
       );
     }
 
-    const generations = this.database.db.prepare(`
-      SELECT id, phrase, phrase_language, markdown_content, en_translation, ja_translation, zh_translation
-      FROM generations
-      WHERE card_type <> 'textbook_track' AND id <> COALESCE(?, -1)
-      ORDER BY id DESC
-      LIMIT 200
-    `).all(generationId);
+    const generations = this.store.listRecentHistoryCards(generationId);
     for (const generation of generations) {
       const pair = findExactPair(generationGlossPairs(generation), language, text);
       if (pair) {
@@ -558,7 +554,7 @@ class LocalGlossaryService {
 
   async listEntries(options = {}) {
     const language = options.language ? validateLanguage(options.language) : undefined;
-    return this.database.listLocalGlossaryEntries({
+    return this.store.listEntries({
       language,
       query: normalizeSurface(options.query),
       includeArchived: options.includeArchived === true,
@@ -568,8 +564,8 @@ class LocalGlossaryService {
 
   catalog() {
     return {
-      manual: this.database.getLocalGlossaryEntryStats(),
-      dictionaries: this.database.listLocalDictionarySourceStats(),
+      manual: this.store.getEntryStats(),
+      dictionaries: this.store.listDictionarySourceStats(),
     };
   }
 
@@ -588,7 +584,7 @@ class LocalGlossaryService {
     const normalizedForm = language === 'en'
       ? term.normalizedForm.toLocaleLowerCase('en-US')
       : term.normalizedForm;
-    const event = this.database.recordLocalGlossaryLookupEvent({
+    const event = this.store.recordLookupEvent({
       language,
       normalizedForm,
       senseKey: feedbackSenseKey(payload.senseKey),
@@ -607,8 +603,8 @@ class LocalGlossaryService {
   feedbackStats(options = {}) {
     const language = options.language ? validateLanguage(options.language) : undefined;
     return {
-      outcomes: this.database.getLocalGlossaryOutcomeStats({ language, since: options.since }),
-      problemTerms: this.database.listLocalGlossaryProblemTerms({ language, limit: options.limit }),
+      outcomes: this.store.getOutcomeStats({ language, since: options.since }),
+      problemTerms: this.store.listProblemTerms({ language, limit: options.limit }),
     };
   }
 
@@ -621,10 +617,10 @@ class LocalGlossaryService {
     const senseKey = validateText(payload.senseKey || 'default', 'senseKey', 80);
     const sourceKind = VALID_SOURCE_KINDS.has(payload.sourceKind) ? payload.sourceKind : 'manual';
     const confidence = VALID_CONFIDENCE.has(payload.confidence) ? payload.confidence : 'high';
-    const existing = this.database.findLocalGlossaryEntry(language, normalizedForm, senseKey);
+    const existing = this.store.findActiveEntry(language, normalizedForm, senseKey);
     if (existing) throw httpError(409, 'LOCAL_GLOSSARY_ENTRY_CONFLICT', 'An active glossary entry already exists', { entry: existing });
     try {
-      return this.database.createLocalGlossaryEntry({
+      return this.store.createEntry({
         language,
         canonicalForm: term.canonicalForm,
         normalizedForm,
@@ -642,7 +638,7 @@ class LocalGlossaryService {
   }
 
   async updateEntry(id, payload = {}) {
-    const current = this.database.getLocalGlossaryEntry(Number(id));
+    const current = this.store.getEntry(Number(id));
     if (!current) throw httpError(404, 'LOCAL_GLOSSARY_ENTRY_NOT_FOUND', 'Glossary entry not found');
     const expectedVersion = Number(payload.expectedVersion);
     if (expectedVersion !== current.version) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
@@ -650,7 +646,7 @@ class LocalGlossaryService {
     const zhGloss = validateDisplayText(payload.zhGloss || current.zhGloss, 'zhGloss');
     const term = await normalizeTerm(canonicalForm, current.language);
     const normalizedForm = current.language === 'en' ? term.normalizedForm.toLocaleLowerCase('en-US') : term.normalizedForm;
-    const updated = this.database.updateLocalGlossaryEntry(current.id, expectedVersion, {
+    const updated = this.store.updateEntry(current.id, expectedVersion, {
       canonicalForm: term.canonicalForm,
       normalizedForm,
       senseKey: validateText(payload.senseKey || current.senseKey, 'senseKey', 80),
@@ -664,23 +660,23 @@ class LocalGlossaryService {
   }
 
   archiveEntry(id, payload = {}) {
-    const current = this.database.getLocalGlossaryEntry(Number(id));
+    const current = this.store.getEntry(Number(id));
     if (!current) throw httpError(404, 'LOCAL_GLOSSARY_ENTRY_NOT_FOUND', 'Glossary entry not found');
     const expectedVersion = Number(payload.expectedVersion);
     if (expectedVersion !== current.version) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
-    const archived = this.database.archiveLocalGlossaryEntry(current.id, expectedVersion, this.now());
+    const archived = this.store.archiveEntry(current.id, expectedVersion, this.now());
     if (!archived) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
     return archived;
   }
 
   restoreEntry(id, payload = {}) {
-    const current = this.database.getLocalGlossaryEntry(Number(id));
+    const current = this.store.getEntry(Number(id));
     if (!current) throw httpError(404, 'LOCAL_GLOSSARY_ENTRY_NOT_FOUND', 'Glossary entry not found');
     const expectedVersion = Number(payload.expectedVersion);
     if (expectedVersion !== current.version) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
     if (current.status !== 'archived') return current;
     try {
-      const restored = this.database.restoreLocalGlossaryEntry(current.id, expectedVersion, this.now());
+      const restored = this.store.restoreEntry(current.id, expectedVersion, this.now());
       if (!restored) throw httpError(409, 'LOCAL_GLOSSARY_VERSION_CONFLICT', 'Glossary entry has changed');
       return restored;
     } catch (error) {
@@ -725,7 +721,7 @@ class LocalGlossaryService {
     const contextLabel = normalizeSurface(payload.contextLabel).slice(0, 200);
     const contextHash = sha256(contextLabel);
     const proposalKey = sha256(`${requestKey}|${language}|${term.normalizedForm}|${contextHash}|${PROMPT_VERSION}`);
-    const existing = this.database.findLocalGlossaryProposalByKey(proposalKey);
+    const existing = this.store.findProposalByKey(proposalKey);
     if (existing) return { proposal: existing, idempotent: true };
 
     const prompt = [
@@ -746,7 +742,7 @@ class LocalGlossaryService {
     const zhGloss = validateDisplayText(parsed.zhGloss, 'zhGloss');
     if (!/\p{Script=Han}/u.test(zhGloss)) throw httpError(502, 'LOCAL_GLOSSARY_LLM_INVALID_RESPONSE', 'DeepSeek candidate must contain Chinese');
     const explanation = normalizeSurface(parsed.explanation).slice(0, 200);
-    const proposal = this.database.createLocalGlossaryProposal({
+    const proposal = this.store.createProposal({
       proposalKey,
       language,
       surface,
@@ -764,12 +760,12 @@ class LocalGlossaryService {
   }
 
   async acceptProposal(id, payload = {}) {
-    const proposal = this.database.getLocalGlossaryProposal(Number(id));
+    const proposal = this.store.getProposal(Number(id));
     if (!proposal) throw httpError(404, 'LOCAL_GLOSSARY_PROPOSAL_NOT_FOUND', 'Glossary proposal not found');
-    if (proposal.status === 'accepted') return { proposal, entry: this.database.getLocalGlossaryEntry(proposal.acceptedEntryId), idempotent: true };
+    if (proposal.status === 'accepted') return { proposal, entry: this.store.getEntry(proposal.acceptedEntryId), idempotent: true };
     if (proposal.status !== 'pending') throw httpError(409, 'LOCAL_GLOSSARY_PROPOSAL_DECIDED', 'Glossary proposal was already rejected');
     const zhGloss = validateDisplayText(payload.zhGloss || proposal.zhGloss, 'zhGloss');
-    let entry = this.database.findLocalGlossaryEntry(proposal.language, proposal.normalizedForm);
+    let entry = this.store.findActiveEntry(proposal.language, proposal.normalizedForm);
     if (!entry) {
       entry = await this.createEntry({
         language: proposal.language,
@@ -780,17 +776,17 @@ class LocalGlossaryService {
         sourceRef: { proposalId: proposal.id, model: proposal.model, promptVersion: proposal.promptVersion },
       });
     }
-    const decided = this.database.decideLocalGlossaryProposal(proposal.id, 'accepted', entry.id, this.now());
+    const decided = this.store.decideProposal(proposal.id, 'accepted', entry.id, this.now());
     if (!decided) throw httpError(409, 'LOCAL_GLOSSARY_PROPOSAL_DECIDED', 'Glossary proposal has changed');
     return { proposal: decided, entry, idempotent: false };
   }
 
   rejectProposal(id) {
-    const proposal = this.database.getLocalGlossaryProposal(Number(id));
+    const proposal = this.store.getProposal(Number(id));
     if (!proposal) throw httpError(404, 'LOCAL_GLOSSARY_PROPOSAL_NOT_FOUND', 'Glossary proposal not found');
     if (proposal.status === 'rejected') return { proposal, idempotent: true };
     if (proposal.status !== 'pending') throw httpError(409, 'LOCAL_GLOSSARY_PROPOSAL_DECIDED', 'Glossary proposal was already accepted');
-    const decided = this.database.decideLocalGlossaryProposal(proposal.id, 'rejected', null, this.now());
+    const decided = this.store.decideProposal(proposal.id, 'rejected', null, this.now());
     if (!decided) throw httpError(409, 'LOCAL_GLOSSARY_PROPOSAL_DECIDED', 'Glossary proposal has changed');
     return { proposal: decided, idempotent: false };
   }

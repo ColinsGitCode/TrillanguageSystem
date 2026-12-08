@@ -4,6 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseService } = require('../../services/storage/databaseService');
+const localDictionaryDomain = require('../../services/storage/db/localDictionary');
 
 const apply = process.argv.includes('--apply');
 const fileArg = process.argv.find((arg) => arg.startsWith('--file='));
@@ -48,7 +49,7 @@ function main() {
     const now = new Date().toISOString();
     const upsert = database.db.transaction(() => {
       for (const entry of catalog.entries) {
-        database.upsertLocalDictionaryEntry({
+        localDictionaryDomain.upsertEntry(database.db, {
           language: entry.language,
           surfaceForm: entry.surfaceForm,
           normalizedForm: entry.normalizedForm,

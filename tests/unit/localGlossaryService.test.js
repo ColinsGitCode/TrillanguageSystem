@@ -6,6 +6,7 @@ process.env.LOG_SILENT = '1';
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const databaseModule = require('../../services/storage/databaseService');
+const localGlossaryRows = require('../../services/storage/db/localGlossary');
 const { DatabaseService } = databaseModule;
 const { LocalGlossaryService } = require('../../services/localGlossary/localGlossaryService');
 const { englishAliases, normalizeTerm } = require('../../services/localGlossary/localGlossaryNormalizer');
@@ -183,7 +184,7 @@ test('reports a duplicate active gloss as a conflict from the SQLite error code'
     );
     service.archiveEntry(first.id, { expectedVersion: first.version });
     await service.createEntry({ language: 'en', canonicalForm: 'invoice', zhGloss: '账单' });
-    const archived = database.getLocalGlossaryEntry(first.id);
+    const archived = localGlossaryRows.getEntry(database.db, first.id);
     assert.throws(
       () => service.restoreEntry(first.id, { expectedVersion: archived.version }),
       (error) => error.code === 'LOCAL_GLOSSARY_ENTRY_CONFLICT' && error.status === 409

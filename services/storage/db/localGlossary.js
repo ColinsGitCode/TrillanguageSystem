@@ -166,6 +166,29 @@ function decideProposal(db, id, status, acceptedEntryId, updatedAtUtc) {
   return result.changes ? getProposal(db, id) : null;
 }
 
+// Lookup sources outside the glossary tables: the current text of every textbook
+// expression, and the recent non-textbook cards searched last for an exact pair.
+function listCurrentTextbookExpressionTexts(db) {
+  return db.prepare(`
+    SELECT er.id, er.official_en_text, er.official_ja_text, er.zh_cue_text
+    FROM textbook_expression_revisions er
+    JOIN textbook_track_revisions rev ON rev.id = er.revision_id
+    JOIN textbook_tracks track ON track.id = rev.track_id
+    WHERE rev.id = COALESCE(track.pending_revision_id, track.current_revision_id)
+    ORDER BY er.id DESC
+  `).all();
+}
+
+function listRecentHistoryCards(db, excludedGenerationId) {
+  return db.prepare(`
+    SELECT id, phrase, phrase_language, markdown_content, en_translation, ja_translation, zh_translation
+    FROM generations
+    WHERE card_type <> 'textbook_track' AND id <> COALESCE(?, -1)
+    ORDER BY id DESC
+    LIMIT 200
+  `).all(excludedGenerationId);
+}
+
 module.exports = {
   archiveEntry,
   createEntry,
@@ -176,7 +199,9 @@ module.exports = {
   getEntry,
   getEntryStats,
   getProposal,
+  listCurrentTextbookExpressionTexts,
   listEntries,
+  listRecentHistoryCards,
   mapEntry,
   mapProposal,
   restoreEntry,
