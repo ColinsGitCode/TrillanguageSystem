@@ -23,6 +23,7 @@ const {
   closeServer,
 } = require('./_harness');
 const { TextbookTtsService } = require('../../services/textbooks/textbookTtsService');
+const { TextbookService } = require('../../services/textbooks/application/textbookService');
 const {
   textbookAnnotationService,
 } = require('../../services/annotations/annotationRuntime');
@@ -765,7 +766,7 @@ test('textbook queued operations can be cancelled and resumed through the public
       expectedManifestHash: fixture.manifestHash,
     },
   });
-  const operation = dbService.createTextbookOperation(imported.body.track.id, {
+  const operation = new TextbookService({ dbService }).createOperation(imported.body.track.id, {
     kind: 'sync',
     idempotencyKey: `integration-cancel-${imported.body.track.id}`,
     payload: {},

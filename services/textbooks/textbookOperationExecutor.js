@@ -12,8 +12,9 @@ function throwIfCancelled(signal) {
 }
 
 class TextbookOperationExecutor {
-  constructor({ dbService, ttsService, logger }) {
+  constructor({ dbService, textbookService, ttsService, logger }) {
     this.dbService = dbService;
+    this.textbookService = textbookService;
     this.ttsService = ttsService;
     this.logger = logger;
   }
@@ -24,27 +25,27 @@ class TextbookOperationExecutor {
     if (operation?.result?.steps?.[step]?.status === 'succeeded') {
       return operation.result.steps[step].result || null;
     }
-    this.dbService.updateTextbookOperationStep(operationId, step, 'running', {
+    this.textbookService.updateOperationStep(operationId, step, 'running', {
       publicSummary: `${step} 正在执行`,
     });
     try {
       const result = await handler();
       throwIfCancelled(signal);
-      this.dbService.updateTextbookOperationStep(operationId, step, 'succeeded', {
+      this.textbookService.updateOperationStep(operationId, step, 'succeeded', {
         publicSummary: `${step} 已完成`,
         result,
       });
       return result;
     } catch (error) {
       if (signal?.aborted || error?.name === 'AbortError') {
-        this.dbService.updateTextbookOperationStep(operationId, step, 'cancelled', {
+        this.textbookService.updateOperationStep(operationId, step, 'cancelled', {
           publicSummary: `${step} 已停止`,
           errorCode: 'TEXTBOOK_OPERATION_CANCELLED',
           retryable: true,
         });
         throw cancellationError();
       }
-      this.dbService.updateTextbookOperationStep(operationId, step, 'failed', {
+      this.textbookService.updateOperationStep(operationId, step, 'failed', {
         publicSummary: `${step} 失败`,
         errorCode: error.code || 'TEXTBOOK_OPERATION_STEP_FAILED',
         retryable: true,
@@ -65,10 +66,10 @@ class TextbookOperationExecutor {
 
   async execute(operationId, options = {}) {
     const { signal } = options;
-    const operation = this.dbService.claimTextbookOperation(operationId);
+    const operation = this.textbookService.claimOperation(operationId);
     if (!operation) return this.dbService.getTextbookOperation(operationId);
     if (operation.result?.cancelRequested || signal?.aborted) {
-      return this.dbService.finishTextbookOperation(operationId, 'cancelled', {
+      return this.textbookService.finishOperation(operationId, 'cancelled', {
         publicSummary: '任务已取消，已完成步骤仍然保留',
         result: { cancelRequested: true },
       });
@@ -96,7 +97,7 @@ class TextbookOperationExecutor {
             }), signal);
           } catch (error) {
             if (signal?.aborted || error?.name === 'AbortError') throw error;
-            return this.dbService.finishTextbookOperation(operationId, 'partially_failed', {
+            return this.textbookService.finishOperation(operationId, 'partially_failed', {
               publicSummary: '教材已发布，单句语音部分失败',
               errorCode: error.code || 'TEXTBOOK_TTS_FAILED',
               result: { published: true },
@@ -112,7 +113,7 @@ class TextbookOperationExecutor {
       } else {
         await this.runStep(operationId, 'sync', () => ({ accepted: true }), signal);
       }
-      return this.dbService.finishTextbookOperation(operationId, 'succeeded', {
+      return this.textbookService.finishOperation(operationId, 'succeeded', {
         publicSummary: operation.kind === 'release' ? '教材已发布并完成后台处理' : '后台处理完成',
         result: { published: Boolean(published) },
       });
@@ -122,14 +123,14 @@ class TextbookOperationExecutor {
         || error?.name === 'AbortError'
         || this.dbService.isTextbookOperationCancellationRequested?.(operationId)
       ) {
-        return this.dbService.finishTextbookOperation(operationId, 'cancelled', {
+        return this.textbookService.finishOperation(operationId, 'cancelled', {
           publicSummary: '任务已取消，已完成步骤仍然保留',
           errorCode: 'TEXTBOOK_OPERATION_CANCELLED',
           result: { cancelRequested: true },
         });
       }
       this.logger?.error?.({ err: error, operationId }, 'textbook operation failed');
-      return this.dbService.finishTextbookOperation(operationId, 'failed', {
+      return this.textbookService.finishOperation(operationId, 'failed', {
         publicSummary: error.message || '后台处理失败',
         errorCode: error.code || 'TEXTBOOK_OPERATION_FAILED',
       });

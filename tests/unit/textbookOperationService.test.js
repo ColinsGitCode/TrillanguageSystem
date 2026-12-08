@@ -27,12 +27,12 @@ function fakeDb() {
   return {
     state,
     getTextbookOperation: () => structuredClone(state.operation),
-    claimTextbookOperation: () => {
+    claimOperation: () => {
       if (state.operation.status !== 'queued') return null;
       state.operation.status = 'running';
       return structuredClone(state.operation);
     },
-    updateTextbookOperationStep: (_id, step, status, options = {}) => {
+    updateOperationStep: (_id, step, status, options = {}) => {
       state.operation.result.steps[step] = {
         status,
         errorCode: options.errorCode || null,
@@ -41,7 +41,7 @@ function fakeDb() {
       };
       return structuredClone(state.operation);
     },
-    finishTextbookOperation: (_id, status, options = {}) => {
+    finishOperation: (_id, status, options = {}) => {
       state.operation.status = status;
       state.operation.public_summary = options.publicSummary;
       state.operation.error_code = options.errorCode || null;
@@ -60,6 +60,7 @@ test('release operation preserves publish when TTS partly fails and retries only
   let ttsCalls = 0;
   const executor = new TextbookOperationExecutor({
     dbService,
+    textbookService: dbService,
     ttsService: {
       generateTrack: async () => {
         ttsCalls += 1;
@@ -93,6 +94,7 @@ test('running textbook TTS stops cooperatively and keeps the operation resumable
   let receivedSignal = null;
   const executor = new TextbookOperationExecutor({
     dbService,
+    textbookService: dbService,
     ttsService: {
       generateTrack: async (_trackId, options = {}) => {
         receivedSignal = options.signal;
@@ -125,8 +127,9 @@ test('operation service aborts the active executor after persisting a stop reque
   let receivedSignal = null;
   let aborted = false;
   const service = new TextbookOperationService({
-    dbService: {
-      requestTextbookOperationCancellation: () => ({ id: 7, status: 'running' }),
+    dbService: {},
+    textbookService: {
+      requestOperationCancellation: () => ({ id: 7, status: 'running' }),
     },
     executor: {
       execute: async (_operationId, { signal }) => {

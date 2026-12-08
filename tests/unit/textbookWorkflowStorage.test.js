@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const databaseModule = require('../../services/storage/databaseService');
 const { DatabaseService } = databaseModule;
+const { TextbookService } = require('../../services/textbooks/application/textbookService');
 
 function manifest() {
   const hash = (value) => value.repeat(64).slice(0, 64);
@@ -145,7 +146,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
     assert.equal(ready.length, 1);
     assert.equal(ready[0].track_status, 'verified');
 
-    service.createTextbookOperation(track.id, {
+    new TextbookService({ dbService: service }).createOperation(track.id, {
       kind: 'release',
       idempotencyKey: 'release-owns-pending-work',
       payload: {},
@@ -169,8 +170,9 @@ test('operation storage is idempotent, append-only, retryable, and restart-recov
       idempotencyKey: 'unit-operation-1',
       payload: { force: false },
     };
-    const created = service.createTextbookOperation(track.id, command);
-    const reused = service.createTextbookOperation(track.id, command);
+    const textbooks = new TextbookService({ dbService: service });
+    const created = textbooks.createOperation(track.id, command);
+    const reused = textbooks.createOperation(track.id, command);
     assert.equal(reused.id, created.id);
     assert.equal(service.getTextbookOperationByIdempotencyKey(command.idempotencyKey).id, created.id);
     const recent = service.listRecentTextbookOperations(5);
@@ -179,36 +181,36 @@ test('operation storage is idempotent, append-only, retryable, and restart-recov
     assert.equal(recent[0].track_title, 'Workflow Track');
     assert.equal(recent[0].course_title, 'Workflow Unit');
     assert.throws(
-      () => service.createTextbookOperation(track.id, {
+      () => textbooks.createOperation(track.id, {
         ...command,
         payload: { force: true },
       }),
       (error) => error.code === 'TEXTBOOK_IDEMPOTENCY_CONFLICT'
     );
     assert.throws(
-      () => service.createTextbookOperation(track.id, {
+      () => textbooks.createOperation(track.id, {
         ...command,
         kind: 'sync',
       }),
       (error) => error.code === 'TEXTBOOK_IDEMPOTENCY_CONFLICT'
     );
     assert.throws(
-      () => service.createTextbookOperation(track.id, {
+      () => textbooks.createOperation(track.id, {
         ...command,
         previewRevision: 'different-preview',
       }),
       (error) => error.code === 'TEXTBOOK_IDEMPOTENCY_CONFLICT'
     );
-    service.claimTextbookOperation(created.id);
-    service.updateTextbookOperationStep(created.id, 'tts', 'failed', {
+    textbooks.claimOperation(created.id);
+    textbooks.updateOperationStep(created.id, 'tts', 'failed', {
       errorCode: 'SYNTHETIC_FAILURE',
       retryable: true,
     });
-    service.finishTextbookOperation(created.id, 'failed', { errorCode: 'SYNTHETIC_FAILURE' });
-    const retried = service.retryTextbookOperation(created.id);
+    textbooks.finishOperation(created.id, 'failed', { errorCode: 'SYNTHETIC_FAILURE' });
+    const retried = textbooks.retryOperation(created.id);
     assert.equal(retried.status, 'queued');
-    service.claimTextbookOperation(created.id);
-    assert.equal(service.recoverTextbookOperations(), 1);
+    textbooks.claimOperation(created.id);
+    assert.equal(textbooks.recoverOperations(), 1);
     assert.equal(service.getTextbookOperation(created.id).status, 'queued');
     const events = service.listTextbookOperationEvents(created.id);
     assert.ok(events.length >= 7);
@@ -229,36 +231,37 @@ test('operation cancellation preserves completed steps and can resume unfinished
       manifestRelativePath: 'synthetic/manifest.json',
       manifestHash: 'd'.repeat(64),
     });
-    const operation = service.createTextbookOperation(track.id, {
+    const textbooks = new TextbookService({ dbService: service });
+    const operation = textbooks.createOperation(track.id, {
       kind: 'tts',
       idempotencyKey: 'unit-operation-cancel',
       payload: { force: false },
     });
 
-    const cancelledBeforeStart = service.requestTextbookOperationCancellation(operation.id);
+    const cancelledBeforeStart = textbooks.requestOperationCancellation(operation.id);
     assert.equal(cancelledBeforeStart.status, 'cancelled');
     assert.equal(cancelledBeforeStart.result.cancelRequested, true);
     assert.match(cancelledBeforeStart.public_summary, /尚未开始/u);
 
-    const resumed = service.retryTextbookOperation(operation.id);
+    const resumed = textbooks.retryOperation(operation.id);
     assert.equal(resumed.status, 'queued');
     assert.equal(resumed.result.cancelRequested, undefined);
 
-    service.claimTextbookOperation(operation.id);
-    service.updateTextbookOperationStep(operation.id, 'tts', 'running', {
+    textbooks.claimOperation(operation.id);
+    textbooks.updateOperationStep(operation.id, 'tts', 'running', {
       publicSummary: 'tts 正在执行',
     });
-    const cancellationRequested = service.requestTextbookOperationCancellation(operation.id);
+    const cancellationRequested = textbooks.requestOperationCancellation(operation.id);
     assert.equal(cancellationRequested.status, 'running');
     assert.equal(cancellationRequested.result.cancelRequested, true);
     assert.equal(service.isTextbookOperationCancellationRequested(operation.id), true);
 
-    assert.equal(service.recoverTextbookOperations(), 1);
+    assert.equal(textbooks.recoverOperations(), 1);
     const recovered = service.getTextbookOperation(operation.id);
     assert.equal(recovered.status, 'cancelled');
     assert.match(recovered.public_summary, /停止请求/u);
 
-    const continued = service.retryTextbookOperation(operation.id);
+    const continued = textbooks.retryOperation(operation.id);
     assert.equal(continued.status, 'queued');
     assert.equal(continued.result.steps.tts.status, 'queued');
     assert.equal(continued.result.cancelRequested, undefined);
@@ -268,6 +271,36 @@ test('operation cancellation preserves completed steps and can resume unfinished
     assert.ok(eventTypes.includes('cancel_requested'));
     assert.ok(eventTypes.includes('cancelled'));
     assert.ok(eventTypes.includes('retry'));
+  } finally {
+    service.close();
+  }
+});
+
+test('operation commands refuse a second active operation, an unknown outcome and a missing operation', () => {
+  const service = new DatabaseService(':memory:');
+  try {
+    const track = service.importTextbookDraft({
+      manifest: manifest(),
+      manifestRelativePath: 'synthetic/manifest.json',
+      manifestHash: 'd'.repeat(64),
+    });
+    const textbooks = new TextbookService({ dbService: service });
+    const first = textbooks.createOperation(track.id, { kind: 'sync', idempotencyKey: 'unit-active-1', payload: {} });
+    assert.throws(
+      () => textbooks.createOperation(track.id, { kind: 'sync', idempotencyKey: 'unit-active-2', payload: {} }),
+      (error) => error.code === 'TEXTBOOK_OPERATION_ACTIVE' && error.details.operationId === first.id
+    );
+    assert.throws(
+      () => textbooks.finishOperation(first.id, 'running'),
+      (error) => error.code === 'TEXTBOOK_OPERATION_STATUS_INVALID'
+    );
+    assert.throws(
+      () => textbooks.updateOperationStep(999999, 'sync', 'running'),
+      (error) => error.code === 'TEXTBOOK_OPERATION_NOT_FOUND'
+    );
+    assert.equal(textbooks.claimOperation(999999), null);
+    assert.equal(service.getTextbookOperation(first.id).status, 'queued');
+    assert.deepEqual(service.listTextbookOperationEvents(first.id).map((event) => event.event_type), ['created']);
   } finally {
     service.close();
   }

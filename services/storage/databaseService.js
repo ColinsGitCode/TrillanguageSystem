@@ -198,9 +198,6 @@ class DatabaseService {
     ));
   }
 
-  createTextbookOperation(trackId, payload = {}) {
-    return this.withBusyRetry(() => textbookOperationsDomain.createOperation(this.db, trackId, payload));
-  }
 
   getTextbookOperation(operationId) {
     return textbookOperationsDomain.getOperation(this.db, operationId);
@@ -214,44 +211,15 @@ class DatabaseService {
     return textbookOperationsDomain.listEvents(this.db, operationId);
   }
 
-  claimTextbookOperation(operationId) {
-    return this.withBusyRetry(() => textbookOperationsDomain.claimOperation(this.db, operationId));
-  }
 
-  updateTextbookOperationStep(operationId, step, status, options = {}) {
-    return this.withBusyRetry(() => textbookOperationsDomain.updateStep(
-      this.db,
-      operationId,
-      step,
-      status,
-      options
-    ));
-  }
 
-  finishTextbookOperation(operationId, status, options = {}) {
-    return this.withBusyRetry(() => textbookOperationsDomain.finishOperation(
-      this.db,
-      operationId,
-      status,
-      options
-    ));
-  }
 
-  retryTextbookOperation(operationId) {
-    return this.withBusyRetry(() => textbookOperationsDomain.retryOperation(this.db, operationId));
-  }
 
-  requestTextbookOperationCancellation(operationId) {
-    return this.withBusyRetry(() => textbookOperationsDomain.requestCancellation(this.db, operationId));
-  }
 
   isTextbookOperationCancellationRequested(operationId) {
     return textbookOperationsDomain.isCancellationRequested(this.db, operationId);
   }
 
-  recoverTextbookOperations() {
-    return this.withBusyRetry(() => textbookOperationsDomain.recoverStale(this.db));
-  }
 
   listQueuedTextbookOperationIds() {
     return textbookOperationsDomain.listQueued(this.db);
