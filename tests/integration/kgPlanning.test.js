@@ -8,6 +8,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { api, closeServer, dbService, resetState } = require('./_harness');
 const { seedStudyItem } = require('../helpers/learningFixtures');
+const { withFrozenPlanningClock } = require('../helpers/planningClock');
 
 const scope = {
   version: 1,
@@ -38,7 +39,8 @@ test('KG-P2 reorders only the selected base set and persists a public provider e
   await api('PUT', '/api/learning/plan', {
     body: { expectedRevision: 0, scope, dailyActionGoal: 20, dailyNewLimit: 3 },
   });
-  const response = await api('POST', '/api/learning/queues/today');
+  // Freeze the provider budget clock so a busy machine cannot drop the graph signal.
+  const response = await withFrozenPlanningClock(() => api('POST', '/api/learning/queues/today'));
 
   assert.equal(response.status, 200);
   const entries = response.body.queue.entries;

@@ -5,6 +5,7 @@ const crypto = require('node:crypto');
 const test = require('node:test');
 const { api, closeServer, dbService, resetState } = require('./_harness');
 const { seedStudyItem } = require('../helpers/learningFixtures');
+const { withFrozenPlanningClock } = require('../helpers/planningClock');
 
 const scope = {
   version: 1,
@@ -115,7 +116,8 @@ test.describe('Learning Assistance 2.0 API', () => {
     await api('PUT', '/api/learning/plan', {
       body: { expectedRevision: 0, scope, dailyActionGoal: 5, dailyNewLimit: 2 },
     });
-    const ensured = await api('POST', '/api/learning/queues/today');
+    // Freeze the provider budget clock so a busy machine cannot drop the heuristic signal.
+    const ensured = await withFrozenPlanningClock(() => api('POST', '/api/learning/queues/today'));
     assert.equal(ensured.body.queue.entries[0].itemSummary.title, 'preview English');
     assert.equal(ensured.body.queue.entries[0].itemSummary.unitKind, 'trilingual_en');
     assert.equal(ensured.body.queue.snapshot.version, 2);
