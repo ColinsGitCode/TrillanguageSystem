@@ -16,7 +16,7 @@ const { buildMarkdownPrompt } = require('./promptEngine');
 const { enforceJapaneseHeadwordInMarkdown } = require('./japaneseHeadwordGuard');
 const deepseekService = require('../llm/deepseekService');
 const { buildBaseName, ensureTodayDirectory, ensureFolderDirectory } = require('../storage/fileManager');
-const { renderHtmlFromMarkdown, buildAudioTasksFromMarkdown, prepareMarkdownForCard } = require('./htmlRenderer');
+const { renderHtmlFromMarkdown, buildAudioTasksFromMarkdown, prepareMarkdownForCard } = require('../cardFormat/htmlRenderer');
 const { TokenCounter, PromptParser } = require('../observability/observabilityService');
 const { QualityChecker } = require('./qualityChecker');
 

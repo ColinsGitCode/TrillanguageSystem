@@ -3,7 +3,7 @@
 // Checks the quality of a generated card's Markdown. It belongs to generation:
 // observability only records the result, so it must not parse card content.
 
-const { parseTrilingualMarkdown } = require('./markdownParser');
+const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
 
 // ========== F7: 质量检查器 ==========
 class QualityChecker {

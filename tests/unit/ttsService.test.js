@@ -7,14 +7,14 @@ const os = require('node:os');
 const path = require('node:path');
 
 function clearTtsModuleCache() {
-  delete require.cache[require.resolve('../../services/generation/ttsService')];
-  const coordinator = require('../../services/generation/ttsRequestCoordinator');
+  delete require.cache[require.resolve('../../services/tts/ttsService')];
+  const coordinator = require('../../services/tts/ttsRequestCoordinator');
   coordinator.resetSharedTtsCoordinatorForTests();
 }
 
 function loadTtsService() {
   clearTtsModuleCache();
-  return require('../../services/generation/ttsService');
+  return require('../../services/tts/ttsService');
 }
 
 async function withEnv(values, fn) {

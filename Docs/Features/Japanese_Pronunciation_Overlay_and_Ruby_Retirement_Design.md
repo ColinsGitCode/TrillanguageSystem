@@ -378,7 +378,7 @@ pronunciation_correction_events
 
 ### 6.2 Kuromoji 的职责
 
-复用现有 `services/generation/japaneseFurigana.js` 中的 Kuromoji analyzer，负责：
+复用现有 `services/japaneseText/japaneseFurigana.js` 中的 Kuromoji analyzer，负责：
 
 - 基础分词；
 - 辞书形；

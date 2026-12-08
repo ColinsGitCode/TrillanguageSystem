@@ -2,7 +2,7 @@
 
 const analyzerPackage = require('kuroshiro-analyzer-kuromoji/package.json');
 const kuroshiroPackage = require('kuroshiro/package.json');
-const { analyzeJapaneseTokens } = require('../../generation/japaneseFurigana');
+const { analyzeJapaneseTokens } = require('../../japaneseText/japaneseFurigana');
 const {
   buildKnowledgePointIdentity,
   buildSurfaceIdentity,

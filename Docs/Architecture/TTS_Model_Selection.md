@@ -3,7 +3,7 @@
 > 状态：**当前决策 + 历史实验归档** · 2026-07（2026-07-24 同步场景卡 20 表达契约）
 > 约束：Mac · CPU 本地部署 · 零成本 / 隐私 · **教学发音准确性优先** · 自用（非对外服务）
 > 关联：当前运行架构以根目录 `CLAUDE.md` 为准
-> 影响文件：`services/generation/ttsService.js` · `lib/generationHelpers.js` · `services/observability/healthCheckService.js` · `services/storage/databaseHelpers.js` · `docker-compose.yml` · `.env.example` · TTS 相关测试
+> 影响文件：`services/tts/ttsService.js` · `lib/generationHelpers.js` · `services/observability/healthCheckService.js` · `services/storage/databaseHelpers.js` · `docker-compose.yml` · `.env.example` · TTS 相关测试
 
 本文是三语学习系统 TTS 选型的真源。当前正式边界是：**中文只作为文本解释 / 翻译展示，不生成、不保存、不播放中文语音**。TTS 主线只覆盖英文和日文。
 

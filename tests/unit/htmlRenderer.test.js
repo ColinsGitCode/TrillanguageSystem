@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const {
   buildAudioTasksFromMarkdown,
   prepareMarkdownForCard,
-} = require('../../services/generation/htmlRenderer');
+} = require('../../services/cardFormat/htmlRenderer');
 
 function scenarioMarkdown(count = 20) {
   const lines = [

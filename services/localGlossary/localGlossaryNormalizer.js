@@ -1,6 +1,6 @@
 'use strict';
 
-const { analyzeJapaneseTokens } = require('../generation/japaneseFurigana');
+const { analyzeJapaneseTokens } = require('../japaneseText/japaneseFurigana');
 
 const EDGE_PUNCTUATION = /^[\s.,!?;:'"“”‘’()[\]{}<>《》【】、。！？：；]+|[\s.,!?;:'"“”‘’()[\]{}<>《》【】、。！？：；]+$/gu;
 

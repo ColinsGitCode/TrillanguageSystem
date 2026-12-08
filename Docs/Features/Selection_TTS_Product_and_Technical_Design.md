@@ -69,7 +69,7 @@ v1 明确不做：
 
 ### 3.1 已有能力
 
-- `services/generation/ttsService.js` 已支持：
+- `services/tts/ttsService.js` 已支持：
   - 英语 Kokoro；
   - 日语 VOICEVOX；
   - 按任务指定英语速度与音色；

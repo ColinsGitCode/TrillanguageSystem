@@ -6,7 +6,7 @@
 >
 > 上位基线：[学习辅助 2.0 设计基线](Learning_Assistance_2_0_Design_Baseline.md)、[学习辅助 2.0 产品定义 LA-D0](Learning_Assistance_2_0_Product_Definition.md)
 >
-> 复用接缝：`services/learning/planning/graphPlanningSignalProvider.js`、`services/learning/scheduling/schedulerPort.js`、`services/generation/japaneseFurigana.js`（Kuroshiro/Kuromoji）、`study_items` / `learning_review_events` / `learning_schedule_states`
+> 复用接缝：`services/learning/planning/graphPlanningSignalProvider.js`、`services/learning/scheduling/schedulerPort.js`、`services/japaneseText/japaneseFurigana.js`（Kuroshiro/Kuromoji）、`study_items` / `learning_review_events` / `learning_schedule_states`
 >
 > 阶段状态：KG-D1 桌面原型已于 2026-07-16 确认；下一门禁为 KG-D2 领域与数据 ADR
 >
@@ -229,7 +229,7 @@ v1 **不实现隐性 lapse**。显式 lookup 是检索困难证据，不是正�
 
 ### 6.1 抽取能力与限制
 
-[japaneseFurigana.js](../../services/generation/japaneseFurigana.js) 当前只封装 `toRuby()`，内部已初始化 `Kuroshiro + KuromojiAnalyzer`。KG-P 可以在同一分析器边界旁新增 token 分析能力，但不得改坏现有 ruby 输出。
+[japaneseFurigana.js](../../services/japaneseText/japaneseFurigana.js) 当前只封装 `toRuby()`，内部已初始化 `Kuroshiro + KuromojiAnalyzer`。KG-P 可以在同一分析器边界旁新增 token 分析能力，但不得改坏现有 ruby 输出。
 
 Kuromoji 对活用表达通常返回“内容词 + 助动词/接续词”的 token 序列。例如：
 

@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const defaultDbService = require('../storage/databaseService');
-const { generateAudioBatch } = require('../generation/ttsService');
+const { generateAudioBatch } = require('../tts/ttsService');
 const { TEXTBOOK_WORK_PATH } = require('../../lib/serverConfig');
 const { textbookError } = require('./textbookErrors');
 const { TextbookService } = require('./application/textbookService');

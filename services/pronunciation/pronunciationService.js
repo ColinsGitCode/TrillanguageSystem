@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { analyzeJapaneseTokens } = require('../generation/japaneseFurigana');
+const { analyzeJapaneseTokens } = require('../japaneseText/japaneseFurigana');
 const { parseRuby } = require('./rubyParser');
 const { createDictionaryReader } = require('./pronunciationPorts');
 

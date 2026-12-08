@@ -8,7 +8,7 @@ const {
   analyzeJapaneseForm,
   analyzerDescriptor,
 } = require('../../services/kg/domain/japaneseFormAnalysis');
-const { toRuby } = require('../../services/generation/japaneseFurigana');
+const { toRuby } = require('../../services/japaneseText/japaneseFurigana');
 
 const fixturePath = path.join(__dirname, '../fixtures/kg-p0-japanese-token-fixtures.json');
 const fixture = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));

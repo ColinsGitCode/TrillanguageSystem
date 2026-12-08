@@ -1,7 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
-const { parseTrilingualMarkdown } = require('../generation/markdownParser');
+const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
 const { generateJson } = require('../llm/deepseekService');
 const log = require('../../lib/logger').child({ module: 'svc/sentence-practice' });
 

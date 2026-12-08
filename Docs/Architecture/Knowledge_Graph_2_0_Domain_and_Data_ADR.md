@@ -90,7 +90,7 @@
 | 能力 | 当前来源 | 执行位置 | KG-D2 使用方式 |
 |---|---|---|---|
 | 学习卡文本生成、解释与翻译 | 远程 DeepSeek API；默认配置 `deepseek-v4-pro` | `services/llm/deepseekService.js` -> `/chat/completions` | v1 不用于自动建图；未来只作异步候选提案 |
-| 日语分词、辞书形和词形特征 | 本地 Kuroshiro + Kuromoji analyzer | `services/generation/japaneseFurigana.js` 的现有 analyzer 边界 | KG-P0 扩展 token 分析接口并锁定 fixture |
+| 日语分词、辞书形和词形特征 | 本地 Kuroshiro + Kuromoji analyzer | `services/japaneseText/japaneseFurigana.js` 的现有 analyzer 边界 | KG-P0 扩展 token 分析接口并锁定 fixture |
 | 日语汉字 ruby | 本地 Kuroshiro + Kuromoji | `toRuby()` | 保持现有输出行为，不由 KG 改写 |
 | 正式复习调度 | `ts-fsrs@5.4.1` | `SchedulerPort` 后 | KG 不介入公式与状态 |
 | 教材截图结构化导入 | Codex Skill + 人工校对 | 应用运行时之外 | 作为 Evidence 来源，不把 Skill 当运行时 KG 服务 |
@@ -1050,7 +1050,7 @@ KG-D1 12 状态与本文契约映射如下，原型当前已包含 12 个真实 
 
 KG-P0 已完成并通过门禁，交付范围严格限制为只读 POC：
 
-- `services/generation/japaneseFurigana.js` 在既有单例 Kuroshiro/Kuromoji 初始化边界上暴露 `analyzeJapaneseTokens()`，未额外加载第二份词典，原 `toRuby()` 行为保持兼容；
+- `services/japaneseText/japaneseFurigana.js` 在既有单例 Kuroshiro/Kuromoji 初始化边界上暴露 `analyzeJapaneseTokens()`，未额外加载第二份词典，原 `toRuby()` 行为保持兼容；
 - `services/kg/domain/knowledgeIdentity.js` 实现 `kg-identity-v1` / `surface-identity-v1` 的稳定规范化与 SHA-256 identity；
 - `services/kg/domain/japaneseFormAnalysis.js` 实现 basic form 重分析、lemma reading、`canonical / inflection-of / polite-of` 判定与保守 unresolved；
 - `services/kg/domain/knowledgeEvidence.js` 以结构化来源生成只读 `evidence-of` candidate；

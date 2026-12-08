@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 
-const { parseTrilingualMarkdown } = require('../../services/generation/markdownParser');
+const { parseTrilingualMarkdown } = require('../../services/cardFormat/markdownParser');
 
 test('parses both three-language and legacy loanword tags', () => {
   const parsed = parseTrilingualMarkdown([

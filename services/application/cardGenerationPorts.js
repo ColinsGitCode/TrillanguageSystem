@@ -1,7 +1,7 @@
 'use strict';
 
 const { PerformanceMonitor } = require('../observability/observabilityService');
-const { renderHtmlFromMarkdown, prepareMarkdownForCard } = require('../generation/htmlRenderer');
+const { renderHtmlFromMarkdown, prepareMarkdownForCard } = require('../cardFormat/htmlRenderer');
 const { postProcessGeneratedContent } = require('../generation/contentPostProcessor');
 const { enforceJapaneseHeadwordInMarkdown } = require('../generation/japaneseHeadwordGuard');
 const {
@@ -10,7 +10,7 @@ const {
   publishStagedGeneration,
   saveGeneratedFiles,
 } = require('../storage/fileManager');
-const { generateAudioBatch } = require('../generation/ttsService');
+const { generateAudioBatch } = require('../tts/ttsService');
 const { generateWithProvider } = require('../generation/cardGenerationService');
 const dbService = require('../storage/databaseService');
 const {

@@ -1,7 +1,7 @@
 'use strict';
 
 const OpenCC = require('opencc-js');
-const { analyzeJapaneseTokens } = require('./japaneseFurigana');
+const { analyzeJapaneseTokens } = require('../japaneseText/japaneseFurigana');
 
 const KANA_RE = /[\u3040-\u309F\u30A0-\u30FF]/u;
 const KANJI_RE = /[\u3400-\u9FFF々〆ヵヶ]/u;

@@ -8,8 +8,8 @@ const {
   normalizeTagValue,
   sha256,
 } = require('../../lib/cardContent');
-const { parseTrilingualMarkdown } = require('../generation/markdownParser');
-const { buildAudioTasksFromMarkdown } = require('../generation/htmlRenderer');
+const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
+const { buildAudioTasksFromMarkdown } = require('../cardFormat/htmlRenderer');
 const {
   getScenarioExpressionCount,
   getScenarioExpressionIndices,

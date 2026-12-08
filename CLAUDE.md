@@ -127,7 +127,10 @@ One directory per domain; files inside are the source of truth for names.
 
     services/
       application/        card generation use cases and ports (executeCardGeneration, executeGenerationJob, admission, deleteCard)
-      generation/         prompts, post-processing, Markdown/HTML rendering, furigana, TTS coordinator, generation job service
+      generation/         prompts, post-processing, quality and headword checks, card generation service, generation job service
+      cardFormat/         card Markdown parsing and HTML/ruby/audio-task rendering, shared by generation and readers
+      japaneseText/       Kuromoji/Kuroshiro analyzer: Japanese tokens and ruby
+      tts/                Kokoro/VOICEVOX synthesis and the shared priority coordinator
       llm/                deepseekService, localLlmService (optional OCR/dev adapter), structured LLM errors
       ocr/                tesseract OCR
       storage/            databaseService, fileManager, SQLITE_BUSY retry; db/ holds every SQL repository and migrationRunner

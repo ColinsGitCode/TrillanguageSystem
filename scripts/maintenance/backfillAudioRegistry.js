@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { buildAudioTasksFromMarkdown, renderHtmlFromMarkdown } = require('../../services/generation/htmlRenderer');
+const { buildAudioTasksFromMarkdown, renderHtmlFromMarkdown } = require('../../services/cardFormat/htmlRenderer');
 const { contentHash, normalizeMarkdown, resolveRecordPath } = require('../../services/dataPreparation/rules');
 const { ensureGenerationsFtsInfrastructure } = require('../../services/storage/db/ftsInfrastructure');
 const { buildAudit, parseArgs } = require('./auditLearningData');

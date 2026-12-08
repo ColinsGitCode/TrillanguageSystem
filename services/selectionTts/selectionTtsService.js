@@ -11,7 +11,7 @@ const {
   SELECTION_TTS_MAX_RESPONSE_BYTES,
   SELECTION_TTS_TIMEOUT_MS,
 } = require('../../lib/serverConfig');
-const ttsService = require('../generation/ttsService');
+const ttsService = require('../tts/ttsService');
 const { SelectionTtsCache } = require('./selectionTtsCache');
 const { SelectionTtsError, selectionTtsError } = require('./selectionTtsErrors');
 

@@ -68,7 +68,7 @@ async function captureDeepSeekCall(
     ensureTodayDirectory: () => ({ targetDir: '/tmp', folderName: 'today' }),
     ensureFolderDirectory: () => ({ targetDir: '/tmp', folderName: 'folder' }),
   }));
-  restoreFns.push(installStub('../../services/generation/htmlRenderer', {
+  restoreFns.push(installStub('../../services/cardFormat/htmlRenderer', {
     buildAudioTasksFromMarkdown: () => [
       { lang: 'en', text: 'Hello.', filename_suffix: '_en_1' },
       { lang: 'en', text: 'Goodbye.', filename_suffix: '_en_2' },

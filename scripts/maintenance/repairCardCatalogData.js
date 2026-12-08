@@ -4,8 +4,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { parseTrilingualMarkdown } = require('../../services/generation/markdownParser');
-const { renderHtmlFromMarkdown, buildAudioTasksFromMarkdown } = require('../../services/generation/htmlRenderer');
+const { parseTrilingualMarkdown } = require('../../services/cardFormat/markdownParser');
+const { renderHtmlFromMarkdown, buildAudioTasksFromMarkdown } = require('../../services/cardFormat/htmlRenderer');
 const {
   contentHash,
   folderNameToGenerationDate,

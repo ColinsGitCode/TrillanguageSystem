@@ -3,7 +3,7 @@
 const crypto = require('node:crypto');
 const { envFlag } = require('../../lib/envFlag');
 const { generateJson } = require('../llm/deepseekService');
-const { parseTrilingualMarkdown } = require('../generation/markdownParser');
+const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
 const { normalizeSurface, normalizeTerm } = require('./localGlossaryNormalizer');
 
 const PROMPT_VERSION = 'local-glossary-zh-v1';

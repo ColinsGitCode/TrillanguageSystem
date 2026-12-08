@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const Database = require('better-sqlite3');
-const { parseTrilingualMarkdown } = require('../../services/generation/markdownParser');
+const { parseTrilingualMarkdown } = require('../../services/cardFormat/markdownParser');
 const {
   contentHash,
   normalizeMarkdown,

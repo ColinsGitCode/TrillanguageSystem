@@ -1,6 +1,6 @@
 const { marked } = require('marked');
 const { envFlag } = require('../../lib/envFlag');
-const { toRuby } = require('./japaneseFurigana');
+const { toRuby } = require('../japaneseText/japaneseFurigana');
 const { getPreferredAudioExtension, rewriteLegacyAudioTagExtensions } = require('../../lib/audioFormat');
 const LOANWORD_READING_REGEX =
   /([\u30A1-\u30FA\u30FC\u30FB\u30FD\u30FEA-Za-zＡ-Ｚａ-ｚ0-9０-９._/-]+)\s*[（(][\u3041-\u3096\u30A1-\u30FA\u30FC\u30FB\s]+[）)]/g;
