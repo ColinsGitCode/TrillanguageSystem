@@ -182,7 +182,7 @@ test('reconciliation visits evidence in proportion to the input, not once per so
 test('KG-R2 worker drains a durable job without enabling the feature globally', async () => {
   const database = new DatabaseService(':memory:');
   try {
-    database.enqueueKgSourceSyncJob({
+    jobs.enqueueJob(database.db, {
       operation: 'active', sourceKind: 'study_item', sourceRefId: 9,
       sourceRevision: 1, sourceContentHash: HASH_A,
     });
@@ -193,7 +193,7 @@ test('KG-R2 worker drains a durable job without enabling the feature globally', 
       processor: async (job) => ({ terminalStatus: 'succeeded', sourceRefId: job.sourceRefId }),
     });
     await worker.processQueue();
-    assert.deepEqual(database.getKgSourceSyncSummary(), {
+    assert.deepEqual(jobs.summary(database.db), {
       queued: 0, running: 0, succeeded: 1, failed: 0, superseded: 0, total: 1,
     });
     assert.equal((await worker.shutdown()).drained, true);

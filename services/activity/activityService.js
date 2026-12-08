@@ -1,6 +1,11 @@
 'use strict';
 
 const defaultDbService = require('../storage/databaseService');
+const activityRows = require('../storage/db/activity');
+const kgSourceSyncJobs = require('../storage/db/kgSourceSyncJobs');
+const textbookOperations = require('../storage/db/textbookOperations');
+const textbookWorkflow = require('../storage/db/textbookWorkflow');
+const { bindRepository } = require('../storage/repositoryBinding');
 const defaultGenerationJobService = require('../generation/generationJobService');
 const { KnowledgeGraphService } = require('../kg/application/knowledgeGraphService');
 const { KG_ENABLED } = require('../../lib/serverConfig');
@@ -89,9 +94,23 @@ function withinTerminalWindow(item, nowMs, terminalWindowMs) {
   return Number.isFinite(updatedMs) && nowMs - updatedMs <= terminalWindowMs;
 }
 
+// The persisted sources the feed projects. Each is read-only; one failing source
+// degrades only its own part of the feed.
+function createActivityReaders({ dbService }) {
+  return bindRepository(dbService, {
+    reads: {
+      activeLearningSessionProgress: activityRows.activeLearningSessionProgress,
+      listKgSourceSyncJobs: kgSourceSyncJobs.listJobs,
+      listPendingTextbookReviews: textbookWorkflow.listPendingTrackReviews,
+      listRecentTextbookOperations: textbookOperations.listRecent,
+    },
+  });
+}
+
 class ActivityService {
   constructor(options = {}) {
     this.dbService = options.dbService || defaultDbService;
+    this.readers = options.readers || createActivityReaders({ dbService: this.dbService });
     this.generationJobService = options.generationJobService || defaultGenerationJobService;
     this.kgEnabled = options.kgEnabled ?? KG_ENABLED;
     this.knowledgeGraphService = options.knowledgeGraphService || new KnowledgeGraphService({
@@ -121,18 +140,7 @@ class ActivityService {
   }
 
   _learningActivity() {
-    const row = this.dbService.db.prepare(`
-      SELECT session.id, session.queue_id, session.last_activity_at_utc,
-        queue.learning_day,
-        COUNT(entry.id) AS total,
-        SUM(CASE WHEN entry.status IN ('completed', 'skipped') THEN 1 ELSE 0 END) AS completed
-      FROM learning_sessions session
-      JOIN learning_daily_queues queue ON queue.id = session.queue_id
-      LEFT JOIN learning_queue_entries entry ON entry.queue_id = session.queue_id
-      WHERE session.status = 'active'
-      GROUP BY session.id
-      LIMIT 1
-    `).get();
+    const row = this.readers.activeLearningSessionProgress();
     if (!row) return [];
     const completed = Number(row.completed || 0);
     const total = Number(row.total || 0);
@@ -150,7 +158,7 @@ class ActivityService {
   }
 
   _textbookReviewActivity(limit) {
-    return this.dbService.listPendingTextbookReviews(limit).map((review) => ({
+    return this.readers.listPendingTextbookReviews(limit).map((review) => ({
       id: `${review.track_id}:${review.revision_id}`,
       kind: 'textbook-review',
       status: 'needs_attention',
@@ -208,7 +216,7 @@ class ActivityService {
     const textbooks = this._collect(
       'textbooks',
       () => [
-        ...this.dbService.listRecentTextbookOperations(Math.max(limit, 30)).map((operation) => ({
+        ...this.readers.listRecentTextbookOperations(Math.max(limit, 30)).map((operation) => ({
           id: String(operation.id),
           kind: 'textbook-operation',
           status: publicStatus(operation.status),
@@ -233,7 +241,7 @@ class ActivityService {
     const knowledge = this._collect(
       'knowledge',
       () => this.kgEnabled ? [
-          ...this.dbService.listKgSourceSyncJobs({ limit: Math.max(limit, 30) }).map((job) => ({
+          ...this.readers.listKgSourceSyncJobs({ limit: Math.max(limit, 30) }).map((job) => ({
             id: String(job.id),
             kind: 'knowledge-sync',
             status: publicStatus(job.status),
@@ -271,5 +279,6 @@ const activityService = new ActivityService();
 
 module.exports = activityService;
 module.exports.ActivityService = ActivityService;
+module.exports.createActivityReaders = createActivityReaders;
 module.exports.isoTimestamp = isoTimestamp;
 module.exports.publicStatus = publicStatus;

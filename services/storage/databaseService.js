@@ -23,7 +23,6 @@ const pronunciationDomain = require('./db/pronunciation');
 const localDictionaryDomain = require('./db/localDictionary');
 const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
-const kgSourceSyncJobsDomain = require('./db/kgSourceSyncJobs');
 const legacySchema = require('./db/legacySchema');
 const statisticsDomain = require('./db/statistics');
 const { runWithSqliteBusyRetry } = require('./sqliteBusyRetry');
@@ -177,42 +176,6 @@ class DatabaseService {
 
   listRecentTextbookOperations(limit = 30) {
     return textbookOperationsDomain.listRecent(this.db, limit);
-  }
-
-  enqueueKgSourceSyncJob(descriptor, options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.enqueueJob(this.db, descriptor, options));
-  }
-
-  enqueueKgSourceSyncJobs(descriptors, options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.enqueueJobs(this.db, descriptors, options));
-  }
-
-  claimNextKgSourceSyncJob(options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.claimNextJob(this.db, options));
-  }
-
-  finishKgSourceSyncJob(id, status, result = {}, options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.finishJob(this.db, id, status, result, options));
-  }
-
-  failKgSourceSyncJob(id, error, options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.failJob(this.db, id, error, options));
-  }
-
-  recoverStaleKgSourceSyncJobs(options = {}) {
-    return this.withBusyRetry(() => kgSourceSyncJobsDomain.recoverStaleRunningJobs(this.db, options));
-  }
-
-  getNextKgSourceSyncRetryTs() {
-    return kgSourceSyncJobsDomain.nextRetryTs(this.db);
-  }
-
-  getKgSourceSyncSummary() {
-    return kgSourceSyncJobsDomain.summary(this.db);
-  }
-
-  listKgSourceSyncJobs(options = {}) {
-    return kgSourceSyncJobsDomain.listJobs(this.db, options);
   }
 
   syncTextbookDerivationJobStatus(jobId) {

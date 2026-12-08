@@ -1,15 +1,33 @@
 'use strict';
 
 const defaultDbService = require('../storage/databaseService');
+const syncJobs = require('../storage/db/kgSourceSyncJobs');
+const { bindRepository } = require('../storage/repositoryBinding');
 const { KG_INCREMENTAL_SYNC_ENABLED, KG_ENABLED } = require('../../lib/serverConfig');
 const { envFlag } = require('../../lib/envFlag');
 const { buildKnowledgeSyncPlan } = require('./application/buildKnowledgeSyncPlan');
 const { processKnowledgeSyncJob } = require('./application/processKnowledgeSyncJob');
 const log = require('../../lib/logger').child({ module: 'svc/kg-source-sync' });
 
+// The durable KG source sync queue. Card and textbook writes enqueue into it inside
+// their own transactions; this worker claims, finishes and reconciles it.
+function createKgSourceSyncStore({ dbService }) {
+  return bindRepository(dbService, {
+    reads: { nextRetryTs: syncJobs.nextRetryTs },
+    writes: {
+      claimNextJob: syncJobs.claimNextJob,
+      enqueueJobs: syncJobs.enqueueJobs,
+      failJob: syncJobs.failJob,
+      finishJob: syncJobs.finishJob,
+      recoverStaleRunningJobs: syncJobs.recoverStaleRunningJobs,
+    },
+  });
+}
+
 class KgSourceSyncService {
   constructor(options = {}) {
     this.dbService = options.dbService || defaultDbService;
+    this.store = options.store || createKgSourceSyncStore({ dbService: this.dbService });
     this.enabled = options.enabled ?? (KG_ENABLED && KG_INCREMENTAL_SYNC_ENABLED && !envFlag('E2E_TEST_MODE'));
     this.processor = options.processor || ((job) => processKnowledgeSyncJob({ db: this.dbService.db, job }));
     this.pollIntervalMs = Math.max(1000, Number(options.pollIntervalMs || 30_000));
@@ -38,7 +56,7 @@ class KgSourceSyncService {
 
   reconcile() {
     const plan = buildKnowledgeSyncPlan({ db: this.dbService.db });
-    const queued = this.dbService.enqueueKgSourceSyncJobs(plan.descriptors, {
+    const queued = this.store.enqueueJobs(plan.descriptors, {
       planHash: plan.planHash,
       requeueTerminal: true,
     });
@@ -48,7 +66,7 @@ class KgSourceSyncService {
   bootstrap() {
     if (!this.enabled || this.bootstrapDone) return { enabled: this.enabled, recovered: 0, queued: 0 };
     this.bootstrapDone = true;
-    const recovered = this.dbService.recoverStaleKgSourceSyncJobs();
+    const recovered = this.store.recoverStaleRunningJobs();
     const reconciliation = this.reconcile();
     this.schedule(100);
     log.info({
@@ -70,7 +88,7 @@ class KgSourceSyncService {
   }
 
   scheduleNextWakeup() {
-    const retryAt = this.dbService.getNextKgSourceSyncRetryTs();
+    const retryAt = this.store.nextRetryTs();
     if (retryAt != null) {
       this.schedule(Math.max(0, retryAt - Date.now()));
       return;
@@ -82,7 +100,7 @@ class KgSourceSyncService {
     if (!this.enabled || this.shuttingDown || this.running) return;
     let job;
     try {
-      job = this.dbService.claimNextKgSourceSyncJob();
+      job = this.store.claimNextJob();
     } catch (error) {
       log.warn({ err: error }, 'KG sync job claim failed');
       this.schedule(1000);
@@ -102,14 +120,14 @@ class KgSourceSyncService {
     this.currentJobId = job.id;
     try {
       const result = await this.processor(job);
-      this.dbService.finishKgSourceSyncJob(
+      this.store.finishJob(
         job.id,
         result?.terminalStatus === 'superseded' ? 'superseded' : 'succeeded',
         result || {}
       );
     } catch (error) {
       const retryable = !['KG_EVENT_KEY_CONFLICT', 'KG_SOURCE_SYNC_INVALID'].includes(String(error?.code || ''));
-      this.dbService.failKgSourceSyncJob(job.id, error, {
+      this.store.failJob(job.id, error, {
         retryable,
         retryAfterTs: Date.now() + this.retryDelayMs(job),
       });

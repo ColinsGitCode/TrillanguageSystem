@@ -12,19 +12,25 @@ function fakeLogger() {
   return { warn() {} };
 }
 
-function fakeDbService(overrides = {}) {
+function fakeReaders(overrides = {}) {
   return {
-    db: {
-      prepare() {
-        return { get: () => null };
-      },
-    },
+    activeLearningSessionProgress: () => null,
     listRecentTextbookOperations: () => [],
     listPendingTextbookReviews: () => [],
     listKgSourceSyncJobs: () => [],
     ...overrides,
   };
 }
+
+// The feed reads through its readers; the connection only backs the default
+// knowledge graph service when a test does not pass one.
+const fakeDbService = {
+  db: {
+    prepare() {
+      return { get: () => null };
+    },
+  },
+};
 
 test.describe('ActivityService', () => {
   test.it('normalizes public statuses and SQLite UTC timestamps', () => {
@@ -34,21 +40,15 @@ test.describe('ActivityService', () => {
   });
 
   test.it('combines persisted activity sources and keeps active learning recoverable', () => {
-    const dbService = fakeDbService({
-      db: {
-        prepare() {
-          return {
-            get: () => ({
-              id: 9,
-              queue_id: 4,
-              learning_day: '2026-07-30',
-              total: 5,
-              completed: 2,
-              last_activity_at_utc: '2026-07-30T12:03:00.000Z',
-            }),
-          };
-        },
-      },
+    const readers = fakeReaders({
+      activeLearningSessionProgress: () => ({
+        id: 9,
+        queue_id: 4,
+        learning_day: '2026-07-30',
+        total: 5,
+        completed: 2,
+        last_activity_at_utc: '2026-07-30T12:03:00.000Z',
+      }),
       listRecentTextbookOperations: () => [{
         id: 7,
         track_id: 2,
@@ -66,7 +66,8 @@ test.describe('ActivityService', () => {
       }],
     });
     const service = new ActivityService({
-      dbService,
+      dbService: fakeDbService,
+      readers,
       kgEnabled: true,
       knowledgeGraphService: {
         listResolutionCases: () => [],
@@ -102,7 +103,8 @@ test.describe('ActivityService', () => {
 
   test.it('degrades one source without hiding the remaining activity', () => {
     const service = new ActivityService({
-      dbService: fakeDbService({
+      dbService: fakeDbService,
+      readers: fakeReaders({
         listRecentTextbookOperations: () => {
           throw new Error('storage unavailable');
         },
@@ -130,7 +132,8 @@ test.describe('ActivityService', () => {
 
   test.it('surfaces textbook review and knowledge resolution as user attention', () => {
     const service = new ActivityService({
-      dbService: fakeDbService({
+      dbService: fakeDbService,
+      readers: fakeReaders({
         listPendingTextbookReviews: () => [{
           track_id: 12,
           revision_id: 4,
@@ -171,7 +174,8 @@ test.describe('ActivityService', () => {
 
   test.it('hides internal knowledge sync work when the product domain is disabled', () => {
     const service = new ActivityService({
-      dbService: fakeDbService({
+      dbService: fakeDbService,
+      readers: fakeReaders({
         listKgSourceSyncJobs: () => [{
           id: 5,
           sourceKind: 'study_item',
@@ -195,7 +199,8 @@ test.describe('ActivityService', () => {
 
   test.it('drops old successful entries but retains failures that need attention', () => {
     const service = new ActivityService({
-      dbService: fakeDbService(),
+      dbService: fakeDbService,
+      readers: fakeReaders(),
       generationJobService: {
         listJobs: () => [
           {
