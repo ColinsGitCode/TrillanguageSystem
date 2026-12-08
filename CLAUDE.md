@@ -126,14 +126,14 @@ Routes under `/api/dashboard`, `/api/knowledge` and `/api/srs` do not exist and 
 One directory per domain; files inside are the source of truth for names.
 
     services/
-      application/        card generation use cases and ports (executeCardGeneration, executeGenerationJob, admission, deleteCard)
+      application/        card generation use cases and ports (executeCardGeneration, executeGenerationJob, admission, deleteCard) and the cardLibrary the routes serve
       generation/         prompts, post-processing, quality and headword checks, card generation service, generation job service
       cardFormat/         card Markdown parsing and HTML/ruby/audio-task rendering, shared by generation and readers
       japaneseText/       Kuromoji/Kuroshiro analyzer: Japanese tokens and ruby
       tts/                Kokoro/VOICEVOX synthesis and the shared priority coordinator
       llm/                deepseekService, localLlmService (optional OCR/dev adapter), structured LLM errors
       ocr/                tesseract OCR
-      storage/            databaseService, fileManager, SQLITE_BUSY retry; db/ holds every SQL repository and migrationRunner
+      storage/            databaseService, fileManager, SQLITE_BUSY retry, repositoryBinding; db/ holds every SQL repository and migrationRunner
       observability/      health checks, observability metrics, UI performance
       activity/           Activity Center projection
       annotations/        card_annotations domain, migration plan and observation
@@ -148,6 +148,8 @@ One directory per domain; files inside are the source of truth for names.
       localGlossary/      layered gloss lookup, glossary, imported dictionaries, evaluation
       languageMetadata/   JLM proposals, extraction, corrections
       manualTags/  onboarding/  practice/  handbooks/  sandbox/  fixtures/
+
+**Data access.** `databaseService` keeps only the shared connection and busy retry, schema initialization and the core card store (generations, card tags, statistics). A feature binds its own `services/storage/db` modules, usually with `bindRepository` from `services/storage/repositoryBinding.js` (reads as they are, writes inside the busy retry), and does not add wrappers to `databaseService`. A domain that only looks up another domain's row reads that SQL module instead of importing the other domain. Routes do not call `databaseService` methods: they go through domain services or `services/application/cardLibrary.js`, and use the connection only to compose services and in the E2E-only test reset.
 
 Do not create a second copy of backend services inside the React app. React server code must call backend capabilities through explicit server-only adapters or HTTP contracts.
 
@@ -275,7 +277,7 @@ Current tables: generations; audio_files; observability_metrics; generation_erro
 
 `skills/import-textbook-track/` is the accepted TC-P0 Codex Skill that turns ordered local textbook screenshots and optional official Track audio into a Git-external draft Manifest. It uses image understanding directly, never `/api/ocr`, and never writes SQLite. Textbook text, screenshots, audio, Manifests and dry-run summaries stay outside Git.
 
-Textbook workflow rules (draft import, review and copy-on-write, verification, publish, selection derivations, operations) live in `services/textbooks/application/` behind `TextbookService`, which runs them on databaseService's connection and busy-retry policy; `services/storage/db/textbook*.js` hold only SQL, and plain reads stay on databaseService.
+Textbook workflow rules (draft import, review and copy-on-write, verification, publish, selection derivations, operations) live in `services/textbooks/application/` behind `TextbookService`, which also owns the textbook reads and runs both on databaseService's connection and busy-retry policy; `services/storage/db/textbook*.js` hold only SQL.
 
 `TEXTBOOK_SOURCE_ROOT` is a controlled read-only media root and `TEXTBOOK_WORK_PATH` the writable projection/TTS root. Draft import and human verification must not create `textbook_track` projections, Study Items or formal TTS assets; only an explicit publish of a verified Track may create or update the projection, manual learning admission, `textbook_en/ja` Study Items with per-expression unit hashes and the following per-expression TTS. Recovery: `Docs/Operations/Textbook_Courses_Runbook.md`.
 

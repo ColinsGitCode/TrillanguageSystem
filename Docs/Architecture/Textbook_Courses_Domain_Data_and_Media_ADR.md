@@ -1000,7 +1000,7 @@ TC-P1 已完成 feature-flagged backend foundation，默认 `TEXTBOOK_FEATURE_EN
 - `services/storage/db/migrationRunner.js` 支持受控 `-- migration:foreign-keys-off`，用于重建带 CHECK 的父表，并在事务内外执行 `PRAGMA foreign_key_check`；
 - `services/textbooks/manifestContract.mjs` 成为 Skill 与运行时共享的 hash、路径和确定性校验 contract；
 - `services/textbooks/manifestValidator.js` 只接受 source-root-relative Manifest path 与 expected hash，不返回绝对路径或教材正文到日志；
-- `services/storage/db/textbooks.js` 支持 draft 导入、幂等去重、课程/Track 查询、教材表达搜索与资产状态更新（2026-12-08 起，导入、去重、校对、发布、派生和后台操作的规则移到 `services/textbooks/application/`，由 `TextbookService` 统一调用；`services/storage/db/textbook*.js` 只保留 SQL）；
+- `services/storage/db/textbooks.js` 支持 draft 导入、幂等去重、课程/Track 查询、教材表达搜索与资产状态更新（2026-12-08 起，导入、去重、校对、发布、派生和后台操作的规则移到 `services/textbooks/application/`，由 `TextbookService` 统一调用；同日起课程、Track、操作、搜索和媒体的读取也经 `TextbookService`；`services/storage/db/textbook*.js` 只保留 SQL）；
 - `routes/textbooks.js` 提供 `/api/textbooks` dry-run/import/course/track/search 与官方音频 content API；
 - 官方音频播放通过资产 ID 访问，支持 `GET`/`HEAD`、单 Range、`ETag`、`If-None-Match`、`If-Range`、`416 Content-Range` 和 hash drift 409；
 - `docker-compose.yml` 增加只读 `TEXTBOOK_SOURCE_PATH -> /media/textbooks` 和 `textbook_work` named volume；
