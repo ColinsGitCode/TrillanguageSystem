@@ -5,6 +5,7 @@
 // goes through here, on the same SQLite connection and busy-retry policy.
 
 const operationCommands = require('./operationCommands');
+const reviewCommands = require('./reviewCommands');
 
 class TextbookService {
   constructor({ dbService }) {
@@ -17,6 +18,24 @@ class TextbookService {
 
   write(operation) {
     return this.dbService.withBusyRetry(operation);
+  }
+
+  // ---- Review and copy-on-write editing ----
+
+  getRevision(revisionId) {
+    return reviewCommands.getRevision(this.db, revisionId);
+  }
+
+  updateReviewState(revisionId, expressionId, payload = {}) {
+    return this.write(() => reviewCommands.updateReviewState(this.db, revisionId, expressionId, payload));
+  }
+
+  updateReviewStates(revisionId, payload = {}) {
+    return this.write(() => reviewCommands.updateReviewStates(this.db, revisionId, payload));
+  }
+
+  copyRevision(revisionId, payload = {}) {
+    return this.write(() => reviewCommands.copyOnWriteRevision(this.db, revisionId, payload));
   }
 
   // ---- Background operations ----

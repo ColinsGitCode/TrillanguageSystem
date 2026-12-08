@@ -9,6 +9,7 @@ const { streamGeneratedAudio, streamOfficialAudio } = require('../services/textb
 const { TextbookTtsService } = require('../services/textbooks/textbookTtsService');
 const textbookOperationService = require('../services/textbooks/textbookOperationService');
 const { TextbookWorkflowService } = require('../services/textbooks/textbookWorkflowService');
+const { TextbookService } = require('../services/textbooks/application/textbookService');
 const {
   TEXTBOOK_FEATURE_ENABLED,
   TEXTBOOK_SOURCE_ROOT,
@@ -17,6 +18,7 @@ const {
 } = require('../lib/serverConfig');
 
 const router = express.Router();
+const textbookService = new TextbookService({ dbService });
 const importService = new TextbookImportService({
   dbService,
   sourceRoot: TEXTBOOK_SOURCE_ROOT,
@@ -100,32 +102,32 @@ router.get('/api/textbooks/tracks/:id/workflow', route((req, res) => {
 }));
 
 router.get('/api/textbooks/revisions/:id', route((req, res) => {
-  const revision = dbService.getTextbookRevision(req.params.id);
+  const revision = textbookService.getRevision(req.params.id);
   if (!revision) return res.status(404).json({ error: 'Not found', code: 'TEXTBOOK_REVISION_NOT_FOUND' });
   return send(res, { revision });
 }));
 
 router.patch('/api/textbooks/revisions/:id', route((req, res) => {
-  const result = dbService.copyTextbookRevision(req.params.id, req.body || {});
+  const result = textbookService.copyRevision(req.params.id, req.body || {});
   const track = dbService.getTextbookTrack(result.trackId);
   const workflow = textbookWorkflowService.getWorkflow(result.trackId);
   return send(res, { result, track, workflow });
 }));
 
 router.put('/api/textbooks/revisions/:id/expressions/:expressionId/review', route((req, res) => {
-  const review = dbService.updateTextbookReviewState(
+  const review = textbookService.updateReviewState(
     req.params.id,
     req.params.expressionId,
     req.body || {}
   );
-  const revision = dbService.getTextbookRevision(req.params.id);
+  const revision = textbookService.getRevision(req.params.id);
   const workflow = textbookWorkflowService.getWorkflow(revision.track_id);
   return send(res, { review, workflow });
 }));
 
 router.put('/api/textbooks/revisions/:id/reviews', route((req, res) => {
-  const reviews = dbService.updateTextbookReviewStates(req.params.id, req.body || {});
-  const revision = dbService.getTextbookRevision(req.params.id);
+  const reviews = textbookService.updateReviewStates(req.params.id, req.body || {});
+  const revision = textbookService.getRevision(req.params.id);
   const workflow = textbookWorkflowService.getWorkflow(revision.track_id);
   return send(res, { reviews, workflow });
 }));

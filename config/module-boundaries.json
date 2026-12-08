@@ -27,7 +27,6 @@
   },
   "knownDebt": {
     "storageImportsBusiness": [
-      "services/storage/db/textbookWorkflow.js -> services/textbooks/textbookErrors.js",
       "services/storage/db/textbooks.js -> services/textbooks/textbookErrors.js"
     ],
     "mutualServiceDomains": [

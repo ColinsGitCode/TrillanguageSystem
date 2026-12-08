@@ -54,6 +54,7 @@ test.after(() => databaseModule.close());
 
 test('copy-on-write preserves immutable rows and only invalidates the edited expression', () => {
   const service = new DatabaseService(':memory:');
+  const textbooks = new TextbookService({ dbService: service });
   try {
     const original = service.importTextbookDraft({
       manifest: manifest(),
@@ -65,18 +66,18 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
     const initialReview = service.getTextbookReviewSummary(original.revision_id);
     assert.equal(initialReview.pending, 1);
     assert.equal(initialReview.needsAttention, 1);
-    service.updateTextbookReviewState(original.revision_id, first.expression_id, {
+    textbooks.updateReviewState(original.revision_id, first.expression_id, {
       expressionRevisionId: first.id,
       status: 'confirmed',
       reviewer: 'unit',
     });
-    service.updateTextbookReviewState(original.revision_id, second.expression_id, {
+    textbooks.updateReviewState(original.revision_id, second.expression_id, {
       expressionRevisionId: second.id,
       status: 'confirmed',
       reviewer: 'unit',
     });
 
-    const copied = service.copyTextbookRevision(original.revision_id, {
+    const copied = textbooks.copyRevision(original.revision_id, {
       expectedRevisionId: original.revision_id,
       expressionId: first.expression_id,
       changes: { jaRubyHtml: '<ruby>日本語<rt>にほんご</rt></ruby>1' },
@@ -89,24 +90,24 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
     assert.notEqual(edited.ja_unit_hash, first.ja_unit_hash);
     assert.equal(untouched.en_unit_hash, second.en_unit_hash);
     assert.equal(untouched.ja_unit_hash, second.ja_unit_hash);
-    assert.equal(service.getTextbookRevision(original.revision_id).expressions[0].ja_ruby_html, first.ja_ruby_html);
+    assert.equal(textbooks.getRevision(original.revision_id).expressions[0].ja_ruby_html, first.ja_ruby_html);
     const reviews = service.getTextbookReviewSummary(copied.revisionId);
     assert.equal(reviews.rows.find((row) => row.expression_id === first.expression_id).status, 'needs_attention');
     assert.equal(reviews.rows.find((row) => row.expression_id === second.expression_id).status, 'confirmed');
 
-    const cueCopied = service.copyTextbookRevision(copied.revisionId, {
+    const cueCopied = textbooks.copyRevision(copied.revisionId, {
       expectedRevisionId: copied.revisionId,
       expressionId: first.expression_id,
       changes: { zhCueText: '更新后的中文提示' },
     });
-    const cueRevision = service.getTextbookRevision(cueCopied.revisionId);
+    const cueRevision = textbooks.getRevision(cueCopied.revisionId);
     const cueEdited = cueRevision.expressions.find((row) => row.expression_id === first.expression_id);
     assert.notEqual(cueEdited.en_unit_hash, edited.en_unit_hash);
     assert.notEqual(cueEdited.ja_unit_hash, edited.ja_unit_hash);
     assert.equal(service.searchTextbookExpressions('English').length, 2);
 
     assert.throws(
-      () => service.copyTextbookRevision(original.revision_id, {
+      () => textbooks.copyRevision(original.revision_id, {
         expectedRevisionId: original.revision_id,
         expressionId: first.expression_id,
         changes: { editorNote: 'stale' },
@@ -122,6 +123,7 @@ test('copy-on-write preserves immutable rows and only invalidates the edited exp
 
 test('pending textbook reviews remain recoverable until a release operation owns the work', () => {
   const service = new DatabaseService(':memory:');
+  const textbooks = new TextbookService({ dbService: service });
   try {
     const track = service.importTextbookDraft({
       manifest: manifest(),
@@ -135,7 +137,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
     assert.equal(pending[0].needs_attention, 1);
 
     for (const expression of track.expressions) {
-      service.updateTextbookReviewState(track.revision_id, expression.expression_id, {
+      textbooks.updateReviewState(track.revision_id, expression.expression_id, {
         expressionRevisionId: expression.id,
         status: 'confirmed',
         reviewer: 'unit',
@@ -146,7 +148,7 @@ test('pending textbook reviews remain recoverable until a release operation owns
     assert.equal(ready.length, 1);
     assert.equal(ready[0].track_status, 'verified');
 
-    new TextbookService({ dbService: service }).createOperation(track.id, {
+    textbooks.createOperation(track.id, {
       kind: 'release',
       idempotencyKey: 'release-owns-pending-work',
       payload: {},

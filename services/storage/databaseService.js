@@ -165,38 +165,13 @@ class DatabaseService {
     return textbookWorkflowDomain.listPendingTrackReviews(this.db, limit);
   }
 
-  getTextbookRevision(revisionId) {
-    return textbookWorkflowDomain.getRevision(this.db, revisionId);
-  }
 
   getTextbookExpression(expressionId) {
     return textbookWorkflowDomain.getCurrentExpression(this.db, expressionId);
   }
 
-  updateTextbookReviewState(revisionId, expressionId, payload = {}) {
-    return this.withBusyRetry(() => textbookWorkflowDomain.updateReviewState(
-      this.db,
-      revisionId,
-      expressionId,
-      payload
-    ));
-  }
 
-  updateTextbookReviewStates(revisionId, payload = {}) {
-    return this.withBusyRetry(() => textbookWorkflowDomain.updateReviewStates(
-      this.db,
-      revisionId,
-      payload
-    ));
-  }
 
-  copyTextbookRevision(revisionId, payload = {}) {
-    return this.withBusyRetry(() => textbookWorkflowDomain.copyOnWriteRevision(
-      this.db,
-      revisionId,
-      payload
-    ));
-  }
 
 
   getTextbookOperation(operationId) {
