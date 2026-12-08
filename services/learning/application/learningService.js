@@ -1,6 +1,10 @@
 'use strict';
 
 const { isSqliteBusyError } = require('../../storage/sqliteBusyRetry');
+const candidateRows = require('../../storage/db/learningCandidates');
+const planRows = require('../../storage/db/learningPlans');
+const queueRows = require('../../storage/db/learningQueues');
+const reviewRows = require('../../storage/db/learningReviews');
 const { TsFsrsScheduler, stableJson } = require('../scheduling/tsFsrsScheduler');
 const { DEFAULT_TIME_ZONE, dayBounds, learningDay, validateTimeZone } = require('../time/learningTime');
 const { learningError } = require('../domain/learningErrors');
@@ -60,7 +64,7 @@ class LearningService {
   }
 
   _activeSessionRow() {
-    return this.db.prepare("SELECT * FROM learning_sessions WHERE status = 'active' LIMIT 1").get() || null;
+    return reviewRows.getActiveSession(this.db) || null;
   }
 
   _assertNoActiveSession() {
@@ -102,39 +106,25 @@ class LearningService {
 
   _ensureProfile(nowUtc, requestedTimeZone = DEFAULT_TIME_ZONE) {
     const timeZone = validateTimeZone(requestedTimeZone);
-    const existing = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+    const existing = planRows.getProfile(this.db);
     const description = this.scheduler.describe();
     if (!existing) {
-      this.db.prepare(`
-        INSERT INTO learning_profiles(
-          id, time_zone, scheduler_id, scheduler_version, scheduler_adapter,
-          parameters_json, parameters_hash, revision, created_at_utc, updated_at_utc
-        ) VALUES (1, ?, ?, ?, ?, ?, ?, 1, ?, ?)
-      `).run(
+      planRows.insertProfile(this.db, {
         timeZone,
-        description.algorithmId,
-        description.algorithmVersion,
-        `${description.adapterId}@${description.adapterVersion}`,
-        stableJson(description.parameters),
-        description.parametersHash,
+        schedulerId: description.algorithmId,
+        schedulerVersion: description.algorithmVersion,
+        schedulerAdapter: `${description.adapterId}@${description.adapterVersion}`,
+        parametersJson: stableJson(description.parameters),
+        parametersHash: description.parametersHash,
         nowUtc,
-        nowUtc
-      );
-      return this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+      });
+      return planRows.getProfile(this.db);
     }
     if (existing.time_zone !== timeZone) {
-      this.db.prepare(`
-        UPDATE learning_profiles
-        SET time_zone = ?, revision = revision + 1, updated_at_utc = ?
-        WHERE id = 1
-      `).run(timeZone, nowUtc);
-      this.db.prepare(`
-        UPDATE learning_daily_queues
-        SET status = 'superseded', updated_at_utc = ?
-        WHERE status = 'ready'
-      `).run(nowUtc);
+      planRows.setProfileTimeZone(this.db, timeZone, nowUtc);
+      queueRows.supersedeReadyQueues(this.db, nowUtc);
     }
-    return this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+    return planRows.getProfile(this.db);
   }
 
   _planDto(row) {
@@ -152,33 +142,7 @@ class LearningService {
   }
 
   _candidateRows() {
-    return this.db.prepare(`
-      SELECT
-        si.id AS study_item_id, si.generation_id, si.source_generation_id,
-        si.unit_kind, si.unit_locator_json, si.lifecycle, g.card_type, g.generation_date,
-        g.folder_name, g.phrase AS source_title,
-        ss.fsrs_state, ss.due_at_utc, ss.last_reviewed_at_utc,
-        ss.stability, ss.difficulty, ss.elapsed_days, ss.scheduled_days,
-        ss.reps, ss.lapses, ss.step, ss.version AS schedule_version,
-        ss.last_event_id AS schedule_last_event_id,
-        ss.algorithm_id AS schedule_algorithm_id,
-        ss.algorithm_version AS schedule_algorithm_version,
-        ss.parameters_hash AS schedule_parameters_hash,
-        ss.updated_at_utc AS schedule_updated_at_utc,
-        (
-          SELECT rating FROM learning_review_events event
-          WHERE event.study_item_id = si.id
-          ORDER BY event.id DESC LIMIT 1
-        ) AS last_rating
-      FROM study_items si
-      JOIN generations g ON g.id = si.generation_id
-      JOIN learning_source_admissions admission ON admission.generation_id = si.generation_id
-      LEFT JOIN learning_schedule_states ss ON ss.study_item_id = si.id
-      WHERE si.lifecycle = 'active'
-        AND admission.status IN ('eligible', 'whole-card-only')
-        AND admission.materialization_disposition IN ('create-items', 'adopt-existing')
-      ORDER BY si.id
-    `).all();
+    return candidateRows.listCandidateRows(this.db);
   }
 
   _tagsByGeneration(rows) {
@@ -190,13 +154,7 @@ class LearningService {
     const keys = new Map(ids.map((id) => [id, new Set()]));
     const signals = new Map(ids.map((id) => [id, []]));
     if (!ids.length) return { keys, signals };
-    const tags = this.db.prepare(`
-      SELECT generation_id, namespace, value, normalized_value, source,
-             rule_version, rule_key, evidence_json
-      FROM card_tags
-      WHERE status = 'active' AND generation_id IN (${ids.map(() => '?').join(',')})
-      ORDER BY generation_id, namespace, normalized_value
-    `).all(...ids);
+    const tags = candidateRows.listActiveTagsForGenerations(this.db, ids);
     for (const tag of tags) {
       const generationId = Number(tag.generation_id);
       keys.get(generationId)?.add(`${tag.namespace}:${String(tag.normalized_value).toLowerCase()}`);
@@ -227,18 +185,14 @@ class LearningService {
   }
 
   _admissionSummary() {
-    const rows = this.db.prepare(`
-      SELECT status, COUNT(*) AS count
-      FROM learning_source_admissions
-      GROUP BY status
-    `).all();
+    const rows = planRows.countAdmissionsByStatus(this.db);
     return Object.fromEntries(rows.map((row) => [row.status, Number(row.count)]));
   }
 
   previewPlan(input = {}) {
     const scope = normalizeScope(input.scope || DEFAULT_SCOPE);
-    const plan = this.db.prepare('SELECT revision FROM learning_plans WHERE id = 1').get() || null;
-    const profile = this.db.prepare('SELECT revision FROM learning_profiles WHERE id = 1').get() || null;
+    const plan = planRows.getPlanRevision(this.db) || null;
+    const profile = planRows.getProfileRevision(this.db) || null;
     return {
       scope,
       scopePreview: this._scopePreview(scope),
@@ -251,30 +205,11 @@ class LearningService {
   getScopeOptions() {
     const rows = this._candidateRows();
     const generationIds = [...new Set(rows.map((row) => Number(row.generation_id)))];
-    const tags = generationIds.length ? this.db.prepare(`
-      SELECT namespace, normalized_value AS value, COUNT(DISTINCT generation_id) AS generation_count
-      FROM card_tags
-      WHERE status = 'active' AND generation_id IN (${generationIds.map(() => '?').join(',')})
-      GROUP BY namespace, normalized_value
-      ORDER BY namespace, generation_count DESC, normalized_value
-    `).all(...generationIds) : [];
-    const dates = rows.length ? this.db.prepare(`
-      SELECT MIN(generation_date) AS min_date, MAX(generation_date) AS max_date
-      FROM generations
-      WHERE id IN (${generationIds.map(() => '?').join(',')})
-    `).get(...generationIds) : { min_date: null, max_date: null };
-    const textbookTracks = this.db.prepare(`
-      SELECT t.id, t.track_number, t.title, t.status, c.course_key, c.title AS course_title,
-        COUNT(si.id) AS study_item_count
-      FROM textbook_tracks t
-      JOIN textbook_courses c ON c.id = t.course_id
-      JOIN study_items si ON si.generation_id = t.generation_id
-      WHERE t.status = 'published'
-        AND si.lifecycle = 'active'
-        AND si.unit_kind IN ('textbook_en', 'textbook_ja')
-      GROUP BY t.id
-      ORDER BY c.course_key, t.display_order, t.track_number
-    `).all();
+    const tags = generationIds.length ? planRows.countActiveTagsByValue(this.db, generationIds) : [];
+    const dates = rows.length
+      ? planRows.generationDateRange(this.db, generationIds)
+      : { min_date: null, max_date: null };
+    const textbookTracks = planRows.listPublishedTextbookTrackOptions(this.db);
     return {
       dateRange: { min: dates?.min_date || null, max: dates?.max_date || null },
       tags: tags.map((row) => ({
@@ -295,8 +230,8 @@ class LearningService {
   }
 
   getPlan() {
-    const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get() || null;
-    const profile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get() || null;
+    const plan = planRows.getPlan(this.db) || null;
+    const profile = planRows.getProfile(this.db) || null;
     const scope = plan ? parseJson(plan.scope_json, DEFAULT_SCOPE) : normalizeScope(DEFAULT_SCOPE);
     return {
       plan: this._planDto(plan),
@@ -317,7 +252,7 @@ class LearningService {
 
     this._write(() => {
       this._assertNoActiveSession();
-      const existing = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
+      const existing = planRows.getPlan(this.db);
       const actualRevision = existing ? Number(existing.revision) : 0;
       if (actualRevision !== expectedRevision) {
         throw learningError(
@@ -328,26 +263,10 @@ class LearningService {
         );
       }
       this._ensureProfile(nowUtc, timeZone);
-      if (!existing) {
-        this.db.prepare(`
-          INSERT INTO learning_plans(
-            id, status, scope_json, daily_action_goal, daily_new_limit,
-            revision, created_at_utc, updated_at_utc
-          ) VALUES (1, 'active', ?, ?, ?, 1, ?, ?)
-        `).run(stableJson(scope), dailyActionGoal, dailyNewLimit, nowUtc, nowUtc);
-      } else {
-        this.db.prepare(`
-          UPDATE learning_plans
-          SET status = 'active', scope_json = ?, daily_action_goal = ?, daily_new_limit = ?,
-              revision = revision + 1, updated_at_utc = ?
-          WHERE id = 1
-        `).run(stableJson(scope), dailyActionGoal, dailyNewLimit, nowUtc);
-      }
-      this.db.prepare(`
-        UPDATE learning_daily_queues
-        SET status = 'superseded', updated_at_utc = ?
-        WHERE status = 'ready'
-      `).run(nowUtc);
+      const planValues = { scopeJson: stableJson(scope), dailyActionGoal, dailyNewLimit, nowUtc };
+      if (!existing) planRows.insertPlan(this.db, planValues);
+      else planRows.updatePlan(this.db, planValues);
+      queueRows.supersedeReadyQueues(this.db, nowUtc);
     });
     return this.getPlan();
   }
@@ -357,34 +276,23 @@ class LearningService {
     const nowUtc = this._now();
     this._write(() => {
       this._assertNoActiveSession();
-      const existing = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
+      const existing = planRows.getPlan(this.db);
       if (!existing) throw learningError('LEARNING_PLAN_REQUIRED', 'Create a learning plan first', 404);
       if (existing.status === status) return;
-      this.db.prepare(`
-        UPDATE learning_plans SET status = ?, revision = revision + 1, updated_at_utc = ? WHERE id = 1
-      `).run(status, nowUtc);
-      this.db.prepare(`
-        UPDATE learning_daily_queues SET status = 'superseded', updated_at_utc = ? WHERE status = 'ready'
-      `).run(nowUtc);
+      planRows.setPlanStatus(this.db, status, nowUtc);
+      queueRows.supersedeReadyQueues(this.db, nowUtc);
     });
     return this.getPlan();
   }
 
   _queueProgress(queueId) {
-    const counts = this.db.prepare(`
-      SELECT status, COUNT(*) AS count FROM learning_queue_entries
-      WHERE queue_id = ? GROUP BY status
-    `).all(queueId);
+    const counts = queueRows.countEntriesByStatus(this.db, queueId);
     const byStatus = Object.fromEntries(counts.map((row) => [row.status, Number(row.count)]));
     const total = Object.values(byStatus).reduce((sum, value) => sum + value, 0);
-    const queue = this.db.prepare(`
-      SELECT q.*, p.daily_action_goal FROM learning_daily_queues q
-      JOIN learning_plans p ON p.id = q.plan_id WHERE q.id = ?
-    `).get(queueId);
-    const actionCount = queue ? Number(this.db.prepare(`
-      SELECT COUNT(*) AS count FROM learning_review_events
-      WHERE learning_day = ? AND time_zone = ?
-    `).get(queue.learning_day, queue.time_zone).count) : 0;
+    const queue = queueRows.getQueueWithGoal(this.db, queueId);
+    const actionCount = queue
+      ? reviewRows.countReviewEventsForDay(this.db, queue.learning_day, queue.time_zone)
+      : 0;
     return {
       total,
       byStatus,
@@ -410,20 +318,7 @@ class LearningService {
       updatedAtUtc: row.updated_at_utc,
     };
     if (includeEntries) {
-      dto.entries = this.db.prepare(`
-        SELECT entry.id, entry.study_item_id, entry.reason, entry.bucket,
-               entry.provider_score, entry.explanation_json, entry.available_at_utc,
-               entry.due_at_utc, entry.status, entry.attempts, entry.last_event_id,
-               item.unit_kind, item.unit_key, generation.phrase AS source_title,
-               generation.card_type
-        FROM learning_queue_entries entry
-        JOIN study_items item ON item.id = entry.study_item_id
-        LEFT JOIN generations generation ON generation.id = item.generation_id
-        WHERE entry.queue_id = ?
-        ORDER BY entry.bucket, COALESCE(entry.available_at_utc, ''),
-                 COALESCE(entry.due_at_utc, ''), COALESCE(entry.provider_score, 0) DESC,
-                 entry.study_item_id
-      `).all(row.id).map((entry) => this._entryDto(entry));
+      dto.entries = queueRows.listQueueEntries(this.db, row.id).map((entry) => this._entryDto(entry));
     }
     return dto;
   }
@@ -477,37 +372,26 @@ class LearningService {
 
   _manualIntentCapacity(planId, learningDay, dailyActionGoal) {
     const limit = Math.min(Number(dailyActionGoal), MANUAL_INTENT_MAX_PER_DAY);
-    const used = Number(this.db.prepare(`
-      SELECT COUNT(*) AS count
-      FROM learning_manual_queue_intents
-      WHERE plan_id = ? AND learning_day = ? AND status <> 'cancelled'
-    `).get(planId, learningDay).count);
+    const used = queueRows.countManualIntentsForDay(this.db, planId, learningDay);
     return { policyVersion: MANUAL_INTENT_POLICY_VERSION, limit, used, remaining: Math.max(0, limit - used) };
   }
 
   _expireManualIntents(learningDayValue, nowUtc) {
-    this.db.prepare(`
-      UPDATE learning_manual_queue_intents
-      SET status = 'expired', expired_at_utc = ?, updated_at_utc = ?
-      WHERE status = 'active' AND learning_day < ?
-    `).run(nowUtc, nowUtc, learningDayValue);
+    queueRows.expireManualIntentsBefore(this.db, learningDayValue, nowUtc);
   }
 
   ensureTodayQueue() {
     const nowUtc = this._now();
     let queueId;
     this._write(() => {
-      const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
+      const plan = planRows.getPlan(this.db);
       if (!plan) throw learningError('LEARNING_PLAN_REQUIRED', 'Create a learning plan first', 404);
       if (plan.status !== 'active') throw learningError('LEARNING_PLAN_PAUSED', 'Resume the learning plan before creating a queue', 409);
-      const currentProfile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+      const currentProfile = planRows.getProfile(this.db);
       const profile = this._ensureProfile(nowUtc, currentProfile?.time_zone || DEFAULT_TIME_ZONE);
       const day = learningDay(nowUtc, profile.time_zone);
       this._expireManualIntents(day, nowUtc);
-      const existing = this.db.prepare(`
-        SELECT * FROM learning_daily_queues
-        WHERE plan_id = 1 AND learning_day = ? AND plan_revision = ? AND profile_revision = ?
-      `).get(day, plan.revision, profile.revision);
+      const existing = queueRows.findQueueForRevision(this.db, day, plan.revision, profile.revision);
       if (existing) {
         queueId = Number(existing.id);
         return;
@@ -516,10 +400,7 @@ class LearningService {
       const rows = this._candidateRows();
       const tagData = this._tagDataByGeneration(rows);
       const bounds = dayBounds(day, profile.time_zone);
-      const completedActions = Number(this.db.prepare(`
-        SELECT COUNT(*) AS count FROM learning_review_events
-        WHERE learning_day = ? AND time_zone = ?
-      `).get(day, profile.time_zone).count);
+      const completedActions = reviewRows.countReviewEventsForDay(this.db, day, profile.time_zone);
       const selection = buildQueueCandidates(
         rows,
         tagData.keys,
@@ -532,10 +413,7 @@ class LearningService {
         this.planningSignalProvider,
         tagData.signals
       );
-      this.db.prepare(`
-        UPDATE learning_daily_queues SET status = 'superseded', updated_at_utc = ?
-        WHERE plan_id = 1 AND learning_day = ? AND status = 'ready'
-      `).run(nowUtc, day);
+      queueRows.supersedeReadyQueuesForDay(this.db, day, nowUtc);
       const snapshot = {
         version: 2,
         scope,
@@ -546,53 +424,39 @@ class LearningService {
         planning: selection.planning,
         builtAtUtc: nowUtc,
       };
-      const result = this.db.prepare(`
-        INSERT INTO learning_daily_queues(
-          plan_id, learning_day, time_zone, plan_revision, profile_revision,
-          status, snapshot_json, created_at_utc, updated_at_utc
-        ) VALUES (1, ?, ?, ?, ?, 'ready', ?, ?, ?)
-      `).run(day, profile.time_zone, plan.revision, profile.revision, stableJson(snapshot), nowUtc, nowUtc);
-      queueId = Number(result.lastInsertRowid);
-      const insert = this.db.prepare(`
-        INSERT INTO learning_queue_entries(
-          queue_id, study_item_id, reason, bucket, provider_score, explanation_json,
-          available_at_utc, due_at_utc, status, attempts, created_at_utc, updated_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)
-      `);
-      for (const entry of selection.entries) {
-        insert.run(
-          queueId,
-          entry.studyItemId,
-          entry.reason,
-          entry.bucket,
-          entry.providerScore,
-          stableJson(entry.explanation),
-          entry.availableAtUtc,
-          entry.dueAtUtc,
-          nowUtc,
-          nowUtc
-        );
-      }
+      queueId = queueRows.insertQueue(this.db, {
+        learningDay: day,
+        timeZone: profile.time_zone,
+        planRevision: plan.revision,
+        profileRevision: profile.revision,
+        snapshotJson: stableJson(snapshot),
+        nowUtc,
+      });
+      queueRows.insertQueueEntries(this.db, queueId, selection.entries.map((entry) => ({
+        studyItemId: entry.studyItemId,
+        reason: entry.reason,
+        bucket: entry.bucket,
+        providerScore: entry.providerScore,
+        explanationJson: stableJson(entry.explanation),
+        availableAtUtc: entry.availableAtUtc,
+        dueAtUtc: entry.dueAtUtc,
+      })), nowUtc);
     });
-    return this._queueDto(this.db.prepare('SELECT * FROM learning_daily_queues WHERE id = ?').get(queueId));
+    return this._queueDto(queueRows.getQueue(this.db, queueId));
   }
 
   getTodayQueue() {
-    const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
-    const profile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+    const plan = planRows.getPlan(this.db);
+    const profile = planRows.getProfile(this.db);
     if (!plan || !profile) return { queue: null, emptyReason: 'not-created' };
     const day = learningDay(this._now(), profile.time_zone);
-    const row = this.db.prepare(`
-      SELECT * FROM learning_daily_queues
-      WHERE plan_id = 1 AND learning_day = ? AND plan_revision = ? AND profile_revision = ?
-      ORDER BY id DESC LIMIT 1
-    `).get(day, plan.revision, profile.revision);
+    const row = queueRows.findLatestQueueForRevision(this.db, day, plan.revision, profile.revision);
     return row ? { queue: this._queueDto(row) } : { queue: null, emptyReason: 'not-ensured' };
   }
 
   getTodayManualQueueIntents() {
-    const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
-    const profile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+    const plan = planRows.getPlan(this.db);
+    const profile = planRows.getProfile(this.db);
     if (!plan || !profile) {
       return {
         intents: [],
@@ -601,18 +465,7 @@ class LearningService {
       };
     }
     const day = learningDay(this._now(), profile.time_zone);
-    const rows = this.db.prepare(`
-      SELECT intent.*, item.unit_kind, item.unit_key, generation.phrase AS source_title,
-             generation.card_type, entry.reason, entry.bucket, entry.provider_score,
-             entry.explanation_json, entry.available_at_utc, entry.due_at_utc,
-             entry.status AS entry_status, entry.attempts, entry.last_event_id
-      FROM learning_manual_queue_intents intent
-      JOIN learning_queue_entries entry ON entry.id = intent.queue_entry_id
-      JOIN study_items item ON item.id = intent.study_item_id
-      LEFT JOIN generations generation ON generation.id = item.generation_id
-      WHERE intent.plan_id = ? AND intent.learning_day = ?
-      ORDER BY intent.created_at_utc, intent.id
-    `).all(plan.id, day);
+    const rows = queueRows.listManualIntentsForDay(this.db, plan.id, day);
     return {
       intents: rows.map((row) => ({
         ...this._manualIntentDto(row),
@@ -641,16 +494,13 @@ class LearningService {
       confirmed: true,
       policyVersion: MANUAL_INTENT_POLICY_VERSION,
     }));
-    const existingByKey = this.db.prepare(
-      'SELECT * FROM learning_manual_queue_intents WHERE intent_key = ?'
-    ).get(intentKey);
+    const existingByKey = queueRows.getManualIntentByKey(this.db, intentKey);
     if (existingByKey) {
       if (existingByKey.request_hash !== requestHash) {
         throw learningError('LEARNING_IDEMPOTENCY_CONFLICT', 'The intent key was used for a different request', 409);
       }
-      const entry = this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?')
-        .get(existingByKey.queue_entry_id);
-      const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = ?').get(existingByKey.plan_id);
+      const entry = queueRows.getEntry(this.db, existingByKey.queue_entry_id);
+      const plan = planRows.getPlanById(this.db, existingByKey.plan_id);
       return {
         idempotent: true,
         reused: false,
@@ -669,14 +519,14 @@ class LearningService {
     const nowUtc = this._now();
     let result;
     this._write(() => {
-      const plan = this.db.prepare('SELECT * FROM learning_plans WHERE id = 1').get();
-      const profile = this.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+      const plan = planRows.getPlan(this.db);
+      const profile = planRows.getProfile(this.db);
       if (!plan || plan.status !== 'active' || !profile) {
         throw learningError('LEARNING_MANUAL_INTENT_INELIGIBLE', 'An active learning plan and profile are required', 409);
       }
       const day = learningDay(nowUtc, profile.time_zone);
       this._expireManualIntents(day, nowUtc);
-      const queue = this.db.prepare('SELECT * FROM learning_daily_queues WHERE id = ?').get(ensuredQueue.id);
+      const queue = queueRows.getQueue(this.db, ensuredQueue.id);
       if (!queue
         || queue.learning_day !== day
         || Number(queue.plan_revision) !== Number(plan.revision)
@@ -702,11 +552,7 @@ class LearningService {
           { studyItemId }
         );
       }
-      const reviewedToday = this.db.prepare(`
-        SELECT id FROM learning_review_events
-        WHERE study_item_id = ? AND learning_day = ? AND time_zone = ?
-        LIMIT 1
-      `).get(studyItemId, day, profile.time_zone);
+      const reviewedToday = reviewRows.findReviewEventForItemOnDay(this.db, studyItemId, day, profile.time_zone);
       if (reviewedToday) {
         throw learningError(
           'LEARNING_MANUAL_INTENT_ALREADY_REVIEWED_TODAY',
@@ -716,13 +562,9 @@ class LearningService {
         );
       }
 
-      const existingIntent = this.db.prepare(`
-        SELECT * FROM learning_manual_queue_intents
-        WHERE plan_id = ? AND learning_day = ? AND study_item_id = ?
-      `).get(plan.id, day, studyItemId);
+      const existingIntent = queueRows.findManualIntentForItem(this.db, plan.id, day, studyItemId);
       if (existingIntent) {
-        const existingEntry = this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?')
-          .get(existingIntent.queue_entry_id);
+        const existingEntry = queueRows.getEntry(this.db, existingIntent.queue_entry_id);
         result = {
           idempotent: false,
           reused: true,
@@ -734,9 +576,7 @@ class LearningService {
         return;
       }
 
-      const queueEntry = this.db.prepare(`
-        SELECT * FROM learning_queue_entries WHERE queue_id = ? AND study_item_id = ?
-      `).get(queue.id, studyItemId);
+      const queueEntry = queueRows.findEntryForItem(this.db, queue.id, studyItemId);
       if (queueEntry) {
         result = {
           idempotent: false,
@@ -762,51 +602,34 @@ class LearningService {
       if (!entry) {
         throw learningError('LEARNING_MANUAL_INTENT_INELIGIBLE', 'The saved schedule is invalid', 409);
       }
-      const insertedEntry = this.db.prepare(`
-        INSERT INTO learning_queue_entries(
-          queue_id, study_item_id, reason, bucket, provider_score, explanation_json,
-          available_at_utc, due_at_utc, status, attempts, created_at_utc, updated_at_utc
-        ) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'pending', 0, ?, ?)
-      `).run(
-        queue.id,
+      const queueEntryId = queueRows.insertManualEntry(this.db, {
+        queueId: queue.id,
         studyItemId,
-        entry.reason,
-        entry.bucket,
-        stableJson(entry.explanation),
-        entry.availableAtUtc,
-        entry.dueAtUtc,
+        reason: entry.reason,
+        bucket: entry.bucket,
+        explanationJson: stableJson(entry.explanation),
+        availableAtUtc: entry.availableAtUtc,
+        dueAtUtc: entry.dueAtUtc,
         nowUtc,
-        nowUtc
-      );
-      const queueEntryId = Number(insertedEntry.lastInsertRowid);
-      const insertedIntent = this.db.prepare(`
-        INSERT INTO learning_manual_queue_intents(
-          intent_key, request_hash, plan_id, learning_day, time_zone,
-          queue_id, queue_entry_id, study_item_id, policy_version, status,
-          created_at_utc, updated_at_utc
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)
-      `).run(
+      });
+      const intentId = queueRows.insertManualIntent(this.db, {
         intentKey,
         requestHash,
-        plan.id,
-        day,
-        profile.time_zone,
-        queue.id,
+        planId: plan.id,
+        learningDay: day,
+        timeZone: profile.time_zone,
+        queueId: queue.id,
         queueEntryId,
         studyItemId,
-        MANUAL_INTENT_POLICY_VERSION,
+        policyVersion: MANUAL_INTENT_POLICY_VERSION,
         nowUtc,
-        nowUtc
-      );
-      this.db.prepare(`
-        UPDATE learning_daily_queues SET status = ?, updated_at_utc = ? WHERE id = ?
-      `).run(activeSession ? 'active' : 'ready', nowUtc, queue.id);
+      });
+      queueRows.setQueueStatus(this.db, queue.id, activeSession ? 'active' : 'ready', nowUtc);
       if (activeSession && !activeSession.current_entry_id) {
         this._activateNext(Number(activeSession.id), Number(queue.id), nowUtc);
       }
-      const intentRow = this.db.prepare('SELECT * FROM learning_manual_queue_intents WHERE id = ?')
-        .get(insertedIntent.lastInsertRowid);
-      const entryRow = this.db.prepare('SELECT * FROM learning_queue_entries WHERE id = ?').get(queueEntryId);
+      const intentRow = queueRows.getManualIntent(this.db, intentId);
+      const entryRow = queueRows.getEntry(this.db, queueEntryId);
       result = {
         idempotent: false,
         reused: false,
@@ -825,14 +648,7 @@ class LearningService {
     if (!IDEMPOTENCY_KEY_PATTERN.test(requestKey) || requestKey.length > 96) {
       throw learningError('LEARNING_INVALID_REQUEST', 'requestKey must be 8-96 safe characters', 400);
     }
-    const items = this.db.prepare(`
-      SELECT item.id,
-             CASE WHEN schedule.study_item_id IS NULL THEN 0 ELSE 1 END AS already_scheduled
-      FROM study_items item
-      LEFT JOIN learning_schedule_states schedule ON schedule.study_item_id = item.id
-      WHERE item.generation_id = ? AND item.lifecycle = 'active'
-      ORDER BY item.id
-    `).all(generationId);
+    const items = candidateRows.listGenerationStudyItems(this.db, generationId);
     const outcomes = [];
     for (const item of items) {
       if (!item.already_scheduled) {
