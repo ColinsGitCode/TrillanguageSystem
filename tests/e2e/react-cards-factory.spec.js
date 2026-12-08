@@ -303,14 +303,20 @@ test.describe.serial('React Cards Factory P3 + P4 + CA-P5', () => {
   });
 
   test('remembers the last card type and switches types from the keyboard', async ({ page }) => {
+    // The composer loads on first open and focuses its input a frame later. Its
+    // Alt+digit shortcuts belong to the panel, so a key pressed before that focus
+    // lands on the trigger button instead of testing the shortcut.
+    const input = page.getByTestId('react-phrase-input');
     await page.goto('/');
     await page.getByTestId('factory-composer-trigger').click();
+    await expect(input).toBeFocused();
     await page.keyboard.press('Alt+2');
     await expect(page.getByTestId('react-card-type-grammar_ja')).toHaveAttribute('aria-checked', 'true');
-    await expect(page.getByTestId('react-phrase-input')).toHaveAttribute('placeholder', /语法点/u);
+    await expect(input).toHaveAttribute('placeholder', /语法点/u);
 
     await page.reload();
     await page.getByTestId('factory-composer-trigger').click();
+    await expect(input).toBeFocused();
     await expect(page.getByTestId('react-card-type-grammar_ja')).toHaveAttribute('aria-checked', 'true');
     await page.keyboard.press('Alt+1');
     await expect(page.getByTestId('react-card-type-trilingual')).toHaveAttribute('aria-checked', 'true');
