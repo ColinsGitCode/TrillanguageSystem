@@ -1,6 +1,7 @@
 'use strict';
 
 const { annotationError } = require('./annotationErrors');
+const { createAnnotationStore } = require('./annotationStore');
 
 const PROJECTION_VERSION = 'card-visible-text-v1';
 const TARGET_KINDS = new Set(['generation', 'textbook_track', 'textbook_expression']);
@@ -77,16 +78,16 @@ function validateBody(annotationKind, color, noteText) {
 }
 
 class AnnotationService {
-  constructor({ dbService, now = () => new Date().toISOString() } = {}) {
-    if (!dbService) throw new TypeError('AnnotationService requires dbService');
-    this.dbService = dbService;
+  constructor({ dbService, store, now = () => new Date().toISOString() } = {}) {
+    if (!dbService && !store) throw new TypeError('AnnotationService requires dbService');
+    this.store = store || createAnnotationStore({ dbService });
     this.now = now;
   }
 
   resolveTarget(targetKind, targetId) {
     if (!TARGET_KINDS.has(targetKind)) throw annotationError('ANNOTATION_TARGET_KIND_INVALID', 400);
     const id = integer(targetId, 'ANNOTATION_TARGET_ID_INVALID', { min: 1 });
-    const target = this.dbService.resolveCardAnnotationTarget(targetKind, id);
+    const target = this.store.resolveTarget(targetKind, id);
     if (!target) throw annotationError('ANNOTATION_TARGET_NOT_FOUND', 404);
     if (!target.targetRevision) {
       throw annotationError('ANNOTATION_TARGET_REVISION_UNAVAILABLE', 409);
@@ -96,13 +97,13 @@ class AnnotationService {
 
   list(targetKind, targetId, options = {}) {
     const target = this.resolveTarget(targetKind, targetId);
-    const annotations = this.dbService.listCardAnnotations(targetKind, target.targetId, options)
+    const annotations = this.store.listByTarget(targetKind, target.targetId, options)
       .map((annotation) => publicAnnotation(annotation, options));
     return { target, annotations };
   }
 
   get(id, options = {}) {
-    const annotation = this.dbService.getCardAnnotation(id);
+    const annotation = this.store.getById(id);
     if (!annotation || annotation.status === 'deleted') {
       throw annotationError('ANNOTATION_NOT_FOUND', 404);
     }
@@ -123,7 +124,7 @@ class AnnotationService {
     const body = validateBody(annotationKind, payload.color, payload.noteText);
     const timestamp = this.now();
     try {
-      return publicAnnotation(this.dbService.createCardAnnotation({
+      return publicAnnotation(this.store.insert({
         id,
         targetKind: target.targetKind,
         targetId: target.targetId,
@@ -152,7 +153,7 @@ class AnnotationService {
       Object.hasOwn(payload, 'color') ? payload.color : current.color,
       Object.hasOwn(payload, 'noteText') ? payload.noteText : current.noteText
     );
-    const updated = this.dbService.updateCardAnnotation(
+    const updated = this.store.update(
       current.id,
       expectedVersion,
       body,
@@ -165,7 +166,7 @@ class AnnotationService {
   remove(id, payload = {}) {
     const current = this.get(id, { includeLegacyPayload: true });
     const expectedVersion = integer(payload.expectedVersion, 'ANNOTATION_VERSION_INVALID', { min: 1 });
-    const deleted = this.dbService.deleteCardAnnotation(
+    const deleted = this.store.softDelete(
       current.id,
       expectedVersion,
       this.now()

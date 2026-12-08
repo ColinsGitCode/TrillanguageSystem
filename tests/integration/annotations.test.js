@@ -10,6 +10,7 @@ const {
   dbService,
   closeServer,
 } = require('./_harness');
+const annotationRows = require('../../services/storage/db/annotations');
 
 const HASH = '6'.repeat(64);
 const MARKDOWN = '# hello\n\nfoo bar baz';
@@ -107,7 +108,7 @@ test('rejects stale target revisions before any write', async () => {
   });
   assert.equal(response.status, 409);
   assert.equal(response.body.code, 'ANNOTATION_TARGET_REVISION_CONFLICT');
-  assert.equal(dbService.listCardAnnotations('generation', generationId).length, 0);
+  assert.equal(annotationRows.listByTarget(dbService.db, 'generation', generationId).length, 0);
 });
 
 test('keeps expression-level textbook annotations behind their later phase gate', async () => {

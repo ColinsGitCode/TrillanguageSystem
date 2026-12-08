@@ -22,6 +22,7 @@ const {
   getBaseUrl,
   closeServer,
 } = require('./_harness');
+const annotationRows = require('../../services/storage/db/annotations');
 const { TextbookTtsService } = require('../../services/textbooks/textbookTtsService');
 const { TextbookService } = require('../../services/textbooks/application/textbookService');
 const {
@@ -593,7 +594,7 @@ test('verified textbook track publishes textbook study items and creates derivat
   });
   assert.equal(deletedAnnotation.status, 200);
   assert.equal(deletedAnnotation.body.annotation.status, 'deleted');
-  assert.equal(dbService.listCardAnnotations('textbook_track', trackId).length, 0);
+  assert.equal(annotationRows.listByTarget(dbService.db, 'textbook_track', trackId).length, 0);
 });
 
 test('official audio endpoint supports HEAD, range, etag, and hash drift protection', async () => {

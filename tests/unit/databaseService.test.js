@@ -8,6 +8,7 @@ process.env.DB_PATH = ':memory:';
 process.env.LOG_SILENT = '1';
 
 const test = require('node:test');
+const annotationRows = require('../../services/storage/db/annotations');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -687,7 +688,7 @@ test.describe('databaseService — truncateAllForTests', () => {
         }]
       }));
       db.createGenerationJob(buildJobPayload());
-      db.appendCardAnnotationMigrationEvent({
+      annotationRows.appendMigrationEvent(db.db, {
         migrationPlanHash: 'a'.repeat(64),
         legacyHighlightId: 1,
         legacyRunOrdinal: 1,

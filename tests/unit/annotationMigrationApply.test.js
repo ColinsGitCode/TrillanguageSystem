@@ -6,6 +6,7 @@ process.env.LOG_SILENT = '1';
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const databaseModule = require('../../services/storage/databaseService');
+const annotationRows = require('../../services/storage/db/annotations');
 const { DatabaseService } = databaseModule;
 const {
   applyAnnotationMigrationPlan,
@@ -88,7 +89,7 @@ test('applies an approved migration plan transactionally and idempotently', asyn
     assert.equal(count(dbService.db, 'card_annotations'), 1);
     assert.equal(count(dbService.db, 'card_annotation_migration_events'), 1);
 
-    const annotation = dbService.listCardAnnotations('generation', generationId)[0];
+    const annotation = annotationRows.listByTarget(dbService.db, 'generation', generationId)[0];
     assert.equal(annotation.selector.textQuote.exact, 'bar');
     assert.equal(annotation.legacyHighlightId, 1);
 

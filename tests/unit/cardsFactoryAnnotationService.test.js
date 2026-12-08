@@ -7,6 +7,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { JSDOM } = require('jsdom');
 const databaseModule = require('../../services/storage/databaseService');
+const annotationRows = require('../../services/storage/db/annotations');
 const { DatabaseService } = databaseModule;
 const {
   CardsFactoryAnnotationService,
@@ -84,7 +85,7 @@ test('creates a canonical annotation without writing legacy HTML', async () => {
     const result = await service.create(await createPayload(generationId));
 
     assert.equal(result.annotation.selector.textQuote.exact, 'bar');
-    assert.equal(dbService.listCardAnnotations('generation', generationId).length, 1);
+    assert.equal(annotationRows.listByTarget(dbService.db, 'generation', generationId).length, 1);
     assert.equal(dbService.db.prepare('SELECT COUNT(*) AS count FROM card_highlights').get().count, 0);
   } finally {
     dbService.close();
@@ -104,7 +105,7 @@ test('rejects a selector that cannot be resolved against current Markdown', asyn
       () => service.create(invalid),
       (error) => error.code === 'ANNOTATION_SELECTOR_ORPHANED' && error.status === 409
     );
-    assert.equal(dbService.listCardAnnotations('generation', generationId).length, 0);
+    assert.equal(annotationRows.listByTarget(dbService.db, 'generation', generationId).length, 0);
     assert.equal(dbService.db.prepare('SELECT COUNT(*) AS count FROM card_highlights').get().count, 0);
   } finally {
     dbService.close();
@@ -120,7 +121,7 @@ test('soft-delete updates only the canonical annotation', async () => {
     const removed = await service.remove(created.annotation.id, { expectedVersion: 1 });
 
     assert.equal(removed.annotation.status, 'deleted');
-    assert.equal(dbService.listCardAnnotations('generation', generationId).length, 0);
+    assert.equal(annotationRows.listByTarget(dbService.db, 'generation', generationId).length, 0);
     assert.equal(dbService.db.prepare('SELECT COUNT(*) AS count FROM card_highlights').get().count, 0);
   } finally {
     dbService.close();

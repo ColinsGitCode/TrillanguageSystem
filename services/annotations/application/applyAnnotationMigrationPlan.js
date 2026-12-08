@@ -1,6 +1,7 @@
 'use strict';
 
 const { annotationError } = require('../annotationErrors');
+const { createAnnotationStore } = require('../annotationStore');
 
 function selectorFields(selector) {
   return {
@@ -47,7 +48,8 @@ function applyAnnotationMigrationPlan({
     throw annotationError('ANNOTATION_MIGRATION_PLAN_INVALID', 400);
   }
 
-  const previousEvents = dbService.listCardAnnotationMigrationEvents(plan.planHash);
+  const store = createAnnotationStore({ dbService });
+  const previousEvents = store.listMigrationEvents(plan.planHash);
   if (previousEvents.length) {
     if (previousEvents.length !== plan.items.length) {
       throw annotationError('ANNOTATION_MIGRATION_PARTIAL_APPLY', 409, {
@@ -67,14 +69,14 @@ function applyAnnotationMigrationPlan({
   const execute = dbService.db.transaction(() => {
     for (const item of plan.items) {
       if (item.outcome === 'migrated' || item.outcome === 'orphaned') {
-        const existing = dbService.getCardAnnotation(item.annotationId);
+        const existing = store.getById(item.annotationId);
         if (existing && !matchesExisting(existing, item)) {
           throw annotationError('ANNOTATION_MIGRATION_ID_CONFLICT', 409, {
             annotationId: item.annotationId,
           });
         }
         if (!existing) {
-          dbService.createCardAnnotation({
+          store.insert({
             id: item.annotationId,
             targetKind: item.targetKind,
             targetId: item.targetId,
@@ -96,7 +98,7 @@ function applyAnnotationMigrationPlan({
           });
         }
       }
-      dbService.appendCardAnnotationMigrationEvent({
+      store.appendMigrationEvent({
         migrationPlanHash: plan.planHash,
         legacyHighlightId: item.legacyHighlightId,
         legacyRunOrdinal: item.legacyRunOrdinal,

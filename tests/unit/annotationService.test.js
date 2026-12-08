@@ -6,6 +6,7 @@ process.env.LOG_SILENT = '1';
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const databaseModule = require('../../services/storage/databaseService');
+const annotationRows = require('../../services/storage/db/annotations');
 const { DatabaseService } = databaseModule;
 const { AnnotationService } = require('../../services/annotations/annotationService');
 
@@ -159,7 +160,7 @@ test.describe('AnnotationService', () => {
     const dbService = new DatabaseService(':memory:');
     try {
       const planHash = 'c'.repeat(64);
-      const event = dbService.appendCardAnnotationMigrationEvent({
+      const event = annotationRows.appendMigrationEvent(dbService.db, {
         migrationPlanHash: planHash,
         legacyHighlightId: 1,
         legacyRunOrdinal: 1,
@@ -170,7 +171,7 @@ test.describe('AnnotationService', () => {
         createdAtUtc: NOW,
       });
       assert.equal(event.outcome, 'skipped');
-      assert.equal(dbService.listCardAnnotationMigrationEvents(planHash).length, 1);
+      assert.equal(annotationRows.listMigrationEvents(dbService.db, planHash).length, 1);
       assert.throws(
         () => dbService.db.prepare(
           'UPDATE card_annotation_migration_events SET outcome = ? WHERE id = ?'
@@ -207,7 +208,7 @@ test.describe('AnnotationService', () => {
         expectedTargetRevision: 'b'.repeat(64),
       }));
 
-      let stats = dbService.getAnnotationStats({
+      let stats = annotationRows.getStats(dbService.db, {
         provider: 'deepseek',
         cardType: 'trilingual',
       });
@@ -226,7 +227,7 @@ test.describe('AnnotationService', () => {
       }]);
 
       service.remove(first.id, { expectedVersion: first.version });
-      stats = dbService.getAnnotationStats();
+      stats = annotationRows.getStats(dbService.db);
       assert.equal(stats.overview.totalAnnotations, 1);
       assert.equal(stats.overview.annotatedTargets, 1);
       assert.equal(stats.overview.highlights, 1);
