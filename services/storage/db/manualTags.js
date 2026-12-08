@@ -1,5 +1,12 @@
 'use strict';
 
+const TARGET_TABLES = Object.freeze({
+  generation: 'generations',
+  textbook_track: 'textbook_tracks',
+  textbook_expression: 'textbook_expressions',
+  knowledge_point: 'kg_points',
+});
+
 function nowUtc() {
   return new Date().toISOString();
 }
@@ -142,13 +149,52 @@ function listTargets(db, tagId, { targetKind = null, limit = 100, offset = 0 } =
   }));
 }
 
+function targetExists(db, targetKind, targetId) {
+  const table = TARGET_TABLES[targetKind];
+  if (!table) throw new Error(`Unsupported tag target kind: ${targetKind}`);
+  return Boolean(db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(targetId));
+}
+
+function describeTarget(db, targetKind, targetId) {
+  if (targetKind === 'generation') {
+    const row = db.prepare(
+      'SELECT phrase, folder_name, base_filename FROM generations WHERE id = ?'
+    ).get(targetId);
+    return { title: row?.phrase || row?.base_filename || `卡片 #${targetId}`, subtitle: row?.folder_name || '' };
+  }
+  if (targetKind === 'textbook_track') {
+    const row = db.prepare(
+      'SELECT title, track_number FROM textbook_tracks WHERE id = ?'
+    ).get(targetId);
+    return { title: row?.title || `Track #${targetId}`, subtitle: row ? `Track ${row.track_number}` : '' };
+  }
+  if (targetKind === 'textbook_expression') {
+    const row = db.prepare(`
+      SELECT revision.official_en_text, expression.expression_key
+      FROM textbook_expressions expression
+      LEFT JOIN textbook_expression_revisions revision
+        ON revision.expression_id = expression.id
+      WHERE expression.id = ?
+      ORDER BY revision.revision_id DESC LIMIT 1
+    `).get(targetId);
+    return { title: row?.official_en_text || `教材表达 #${targetId}`, subtitle: row?.expression_key || '' };
+  }
+  const row = db.prepare(
+    'SELECT canonical_form, language, kp_kind FROM kg_points WHERE id = ?'
+  ).get(targetId);
+  return { title: row?.canonical_form || `知识点 #${targetId}`, subtitle: row ? `${row.language} · ${row.kp_kind}` : '' };
+}
+
 module.exports = {
+  TARGET_KINDS: Object.freeze(Object.keys(TARGET_TABLES)),
   archiveDefinition,
   createDefinition,
+  describeTarget,
   getDefinition,
   listAssigned,
   listDefinitions,
   listTargets,
   replaceAssignments,
+  targetExists,
   updateDefinition,
 };

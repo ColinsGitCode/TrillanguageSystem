@@ -5,7 +5,7 @@ const dbService = require('../services/storage/databaseService');
 const { ManualTagService } = require('../services/manualTags/manualTagService');
 
 const router = express.Router();
-const service = new ManualTagService({ database: dbService });
+const service = new ManualTagService({ dbService });
 
 router.get('/api/manual-tags', (req, res, next) => {
   try {

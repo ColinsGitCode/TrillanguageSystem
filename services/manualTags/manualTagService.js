@@ -1,13 +1,11 @@
 'use strict';
 
+const manualTags = require('../storage/db/manualTags');
+const { bindRepository } = require('../storage/repositoryBinding');
+
 const CATEGORIES = new Set(['priority', 'status', 'skill', 'topic', 'custom']);
 const COLORS = new Set(['gray', 'blue', 'cyan', 'green', 'yellow', 'orange', 'red', 'purple']);
-const TARGET_TABLES = Object.freeze({
-  generation: 'generations',
-  textbook_track: 'textbook_tracks',
-  textbook_expression: 'textbook_expressions',
-  knowledge_point: 'kg_points',
-});
+const TARGET_KINDS = new Set(manualTags.TARGET_KINDS);
 
 function manualTagError(code, message, status = 400, details = undefined) {
   const error = new Error(message);
@@ -33,19 +31,36 @@ function parsePositiveInteger(value, field) {
   return parsed;
 }
 
+function createManualTagStore({ dbService }) {
+  return bindRepository(dbService, {
+    reads: {
+      describeTarget: manualTags.describeTarget,
+      getDefinition: manualTags.getDefinition,
+      listAssigned: manualTags.listAssigned,
+      listDefinitions: manualTags.listDefinitions,
+      listTargets: manualTags.listTargets,
+      targetExists: manualTags.targetExists,
+    },
+    writes: {
+      archiveDefinition: manualTags.archiveDefinition,
+      createDefinition: manualTags.createDefinition,
+      replaceAssignments: manualTags.replaceAssignments,
+      updateDefinition: manualTags.updateDefinition,
+    },
+  });
+}
+
 class ManualTagService {
-  constructor({ database }) {
-    this.database = database;
+  constructor({ dbService, store = createManualTagStore({ dbService }) }) {
+    this.store = store;
   }
 
   validateTarget(targetKind, targetId) {
-    const table = TARGET_TABLES[targetKind];
-    if (!table) {
+    if (!TARGET_KINDS.has(targetKind)) {
       throw manualTagError('MANUAL_TAG_TARGET_KIND_INVALID', 'Unsupported tag target kind');
     }
     const id = parsePositiveInteger(targetId, 'targetId');
-    const exists = this.database.db.prepare(`SELECT 1 FROM ${table} WHERE id = ?`).get(id);
-    if (!exists) {
+    if (!this.store.targetExists(targetKind, id)) {
       throw manualTagError('MANUAL_TAG_TARGET_NOT_FOUND', 'Tag target not found', 404);
     }
     return { targetKind, targetId: id };
@@ -69,17 +84,17 @@ class ManualTagService {
   }
 
   list({ targetKind, targetId, includeArchived = false } = {}) {
-    const tags = this.database.listManualTagDefinitions({ includeArchived });
+    const tags = this.store.listDefinitions({ includeArchived });
     if (targetKind === undefined && targetId === undefined) return { tags, assignedTagIds: [] };
     const target = this.validateTarget(String(targetKind || ''), targetId);
-    const assigned = this.database.listManualTagsForTarget(target.targetKind, target.targetId);
+    const assigned = this.store.listAssigned(target.targetKind, target.targetId);
     return { tags, assignedTagIds: assigned.map((tag) => tag.id) };
   }
 
   create(input = {}) {
     const definition = this.validateDefinition(input);
     try {
-      return this.database.createManualTagDefinition(definition);
+      return this.store.createDefinition(definition);
     } catch (error) {
       if (String(error.code || '').startsWith('SQLITE_CONSTRAINT')) {
         throw manualTagError('MANUAL_TAG_NAME_CONFLICT', 'A tag with this name already exists', 409);
@@ -91,7 +106,7 @@ class ManualTagService {
   update(idValue, input = {}) {
     const id = parsePositiveInteger(idValue, 'tagId');
     const expectedVersion = parsePositiveInteger(input.expectedVersion, 'expectedVersion');
-    const current = this.database.getManualTagDefinition(id);
+    const current = this.store.getDefinition(id);
     if (!current || current.status !== 'active') {
       throw manualTagError('MANUAL_TAG_NOT_FOUND', 'Tag not found', 404);
     }
@@ -101,10 +116,10 @@ class ManualTagService {
       color: input.color ?? current.color,
     });
     try {
-      const updated = this.database.updateManualTagDefinition(id, expectedVersion, definition);
+      const updated = this.store.updateDefinition(id, expectedVersion, definition);
       if (!updated) {
         throw manualTagError('MANUAL_TAG_VERSION_CONFLICT', 'Tag was updated elsewhere', 409, {
-          current: this.database.getManualTagDefinition(id),
+          current: this.store.getDefinition(id),
         });
       }
       return updated;
@@ -120,14 +135,14 @@ class ManualTagService {
   archive(idValue, input = {}) {
     const id = parsePositiveInteger(idValue, 'tagId');
     const expectedVersion = parsePositiveInteger(input.expectedVersion, 'expectedVersion');
-    const current = this.database.getManualTagDefinition(id);
+    const current = this.store.getDefinition(id);
     if (!current || current.status !== 'active') {
       throw manualTagError('MANUAL_TAG_NOT_FOUND', 'Tag not found', 404);
     }
-    const archived = this.database.archiveManualTagDefinition(id, expectedVersion);
+    const archived = this.store.archiveDefinition(id, expectedVersion);
     if (!archived) {
       throw manualTagError('MANUAL_TAG_VERSION_CONFLICT', 'Tag was updated elsewhere', 409, {
-        current: this.database.getManualTagDefinition(id),
+        current: this.store.getDefinition(id),
       });
     }
     return archived;
@@ -141,11 +156,11 @@ class ManualTagService {
     if (tagIds.length > 20) {
       throw manualTagError('MANUAL_TAG_ASSIGNMENT_LIMIT', 'A page can have at most 20 tags');
     }
-    const definitions = tagIds.map((id) => this.database.getManualTagDefinition(id));
+    const definitions = tagIds.map((id) => this.store.getDefinition(id));
     if (definitions.some((tag) => !tag || tag.status !== 'active')) {
       throw manualTagError('MANUAL_TAG_NOT_FOUND', 'One or more tags are unavailable', 404);
     }
-    const assigned = this.database.replaceManualTagsForTarget(
+    const assigned = this.store.replaceAssignments(
       target.targetKind, target.targetId, tagIds
     );
     return { ...target, tags: assigned };
@@ -153,48 +168,18 @@ class ManualTagService {
 
   listTargets(tagIdValue, options = {}) {
     const tagId = parsePositiveInteger(tagIdValue, 'tagId');
-    const tag = this.database.getManualTagDefinition(tagId);
+    const tag = this.store.getDefinition(tagId);
     if (!tag) throw manualTagError('MANUAL_TAG_NOT_FOUND', 'Tag not found', 404);
     const targetKind = options.targetKind ? String(options.targetKind) : null;
-    if (targetKind && !TARGET_TABLES[targetKind]) {
+    if (targetKind && !TARGET_KINDS.has(targetKind)) {
       throw manualTagError('MANUAL_TAG_TARGET_KIND_INVALID', 'Unsupported tag target kind');
     }
     const limit = Math.min(200, Math.max(1, Number(options.limit) || 100));
     const offset = Math.max(0, Number(options.offset) || 0);
-    const targets = this.database.listManualTagTargets(tagId, { targetKind, limit, offset })
-      .map((target) => ({ ...target, ...this.describeTarget(target.targetKind, target.targetId) }));
+    const targets = this.store.listTargets(tagId, { targetKind, limit, offset })
+      .map((target) => ({ ...target, ...this.store.describeTarget(target.targetKind, target.targetId) }));
     return { tag, targets, limit, offset };
-  }
-
-  describeTarget(targetKind, targetId) {
-    if (targetKind === 'generation') {
-      const row = this.database.db.prepare(
-        'SELECT phrase, folder_name, base_filename FROM generations WHERE id = ?'
-      ).get(targetId);
-      return { title: row?.phrase || row?.base_filename || `卡片 #${targetId}`, subtitle: row?.folder_name || '' };
-    }
-    if (targetKind === 'textbook_track') {
-      const row = this.database.db.prepare(
-        'SELECT title, track_number FROM textbook_tracks WHERE id = ?'
-      ).get(targetId);
-      return { title: row?.title || `Track #${targetId}`, subtitle: row ? `Track ${row.track_number}` : '' };
-    }
-    if (targetKind === 'textbook_expression') {
-      const row = this.database.db.prepare(`
-        SELECT revision.official_en_text, expression.expression_key
-        FROM textbook_expressions expression
-        LEFT JOIN textbook_expression_revisions revision
-          ON revision.expression_id = expression.id
-        WHERE expression.id = ?
-        ORDER BY revision.revision_id DESC LIMIT 1
-      `).get(targetId);
-      return { title: row?.official_en_text || `教材表达 #${targetId}`, subtitle: row?.expression_key || '' };
-    }
-    const row = this.database.db.prepare(
-      'SELECT canonical_form, language, kp_kind FROM kg_points WHERE id = ?'
-    ).get(targetId);
-    return { title: row?.canonical_form || `知识点 #${targetId}`, subtitle: row ? `${row.language} · ${row.kp_kind}` : '' };
   }
 }
 
-module.exports = { ManualTagService, manualTagError, normalizeName };
+module.exports = { ManualTagService, createManualTagStore, manualTagError, normalizeName };
