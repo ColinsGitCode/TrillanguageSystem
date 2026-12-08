@@ -1,6 +1,7 @@
 'use strict';
 
 const defaultDbService = require('../storage/databaseService');
+const { createGenerationJobStore } = require('./generationJobStore');
 const { GENERATION_WORKER_SHUTDOWN_TIMEOUT_MS } = require('../../lib/serverConfig');
 const { errorCodeOf, isRetriableCode } = require('../llm/llmErrors');
 const { CARD_VALIDATION_FAILED_CODE } = require('../../lib/generationHelpers');
@@ -8,7 +9,7 @@ const log = require('../../lib/logger').child({ module: 'svc/generation-worker' 
 
 class GenerationJobService {
   constructor(options = {}) {
-    this.dbService = options.dbService || defaultDbService;
+    this.store = options.store || createGenerationJobStore({ dbService: options.dbService || defaultDbService });
     this.executor = typeof options.executor === 'function' ? options.executor : null;
     this.running = false;
     this.currentJobId = null;
@@ -36,7 +37,7 @@ class GenerationJobService {
   bootstrap() {
     if (this.bootstrapDone) return 0;
     this.bootstrapDone = true;
-    const recovered = this.dbService.recoverStaleRunningGenerationJobs();
+    const recovered = this.store.recoverStaleRunning();
     this.scheduleProcess(100);
     return recovered;
   }
@@ -53,12 +54,12 @@ class GenerationJobService {
     if (!phraseNormalized) {
       throw new Error('phraseNormalized is required');
     }
-    if (this.dbService.hasActiveDuplicateGenerationJob(phraseNormalized, jobType)) {
+    if (this.store.hasActiveDuplicate(phraseNormalized, jobType)) {
       throw new Error('duplicate_active_generation_job');
     }
 
-    const job = this.dbService.createGenerationJob(payload);
-    this.dbService.appendGenerationJobEvent(job.id, 'created', {
+    const job = this.store.create(payload);
+    this.store.appendEvent(job.id, 'created', {
       phrase: job.phraseNormalized,
       jobType: job.jobType,
       sourceMode: job.sourceMode,
@@ -67,30 +68,36 @@ class GenerationJobService {
       llmModel: job.llmModel
     });
     this.scheduleProcess();
-    return this.dbService.getGenerationJobById(job.id);
+    return this.store.getById(job.id);
   }
 
   listJobs(limit = 30) {
-    return this.dbService.listGenerationJobs(limit);
+    return this.store.list(limit);
   }
 
   getJob(jobId) {
-    return this.dbService.getGenerationJobById(Number(jobId || 0));
+    return this.store.getById(Number(jobId || 0));
+  }
+
+  // Changes a job's stored fields. Textbook derivations use it to point a failed
+  // job at the current target folder before retrying it.
+  updateJob(jobId, patch = {}) {
+    return this.store.update(Number(jobId || 0), patch);
   }
 
   getSummary() {
-    return this.dbService.getGenerationJobSummary();
+    return this.store.getSummary();
   }
 
   listEvents({ jobId = 0, limit = 20 } = {}) {
-    return this.dbService.listGenerationJobEvents({ jobId, limit });
+    return this.store.listEvents({ jobId, limit });
   }
 
   retryJob(jobId) {
     if (this.shuttingDown) return null;
-    const job = this.dbService.retryGenerationJob(Number(jobId || 0));
+    const job = this.store.retry(Number(jobId || 0));
     if (job) {
-      this.dbService.appendGenerationJobEvent(job.id, 'retry_scheduled', {
+      this.store.appendEvent(job.id, 'retry_scheduled', {
         attempts: job.attempts,
         maxRetries: job.maxRetries,
         manual: true
@@ -102,14 +109,14 @@ class GenerationJobService {
   }
 
   clearCompleted() {
-    const cleared = this.dbService.clearCompletedGenerationJobs();
+    const cleared = this.store.clearCompleted();
     return { cleared };
   }
 
   cancelJob(jobId) {
-    const job = this.dbService.cancelGenerationJob(Number(jobId || 0));
+    const job = this.store.cancel(Number(jobId || 0));
     if (job) {
-      this.dbService.appendGenerationJobEvent(job.id, 'cancelled', {
+      this.store.appendEvent(job.id, 'cancelled', {
         status: job.status
       });
       this.syncLinkedTextbookDerivation(job.id);
@@ -118,9 +125,9 @@ class GenerationJobService {
   }
 
   syncLinkedTextbookDerivation(jobId) {
-    if (typeof this.dbService.syncTextbookDerivationJobStatus !== 'function') return null;
+    if (typeof this.store.syncLinkedTextbookDerivation !== 'function') return null;
     try {
-      return this.dbService.syncTextbookDerivationJobStatus(jobId);
+      return this.store.syncLinkedTextbookDerivation(jobId);
     } catch (err) {
       log.warn({ err, jobId }, 'textbook derivation status sync failed');
       return null;
@@ -151,7 +158,7 @@ class GenerationJobService {
   scheduleRetryWakeup() {
     this.clearRetryTimer();
     if (this.shuttingDown) return;
-    const nextRetryTs = this.dbService.getNextQueuedGenerationRetryTs();
+    const nextRetryTs = this.store.getNextQueuedRetryTs();
     if (!nextRetryTs) return;
     const delayMs = Math.max(0, nextRetryTs - Date.now());
     this.retryTimer = setTimeout(() => {
@@ -256,7 +263,7 @@ class GenerationJobService {
     if (canRetry) {
       const retryDelayMs = this.getRetryDelayMs(nextJob, transient.code);
       const retryAfterTs = Date.now() + retryDelayMs;
-      this.dbService.updateGenerationJob(nextJob.id, {
+      this.store.update(nextJob.id, {
         status: 'queued',
         errorMessage: message,
         retryAfterTs,
@@ -271,7 +278,7 @@ class GenerationJobService {
           retryAfterTs
         }
       });
-      this.dbService.appendGenerationJobEvent(nextJob.id, 'retry_scheduled', {
+      this.store.appendEvent(nextJob.id, 'retry_scheduled', {
         error: message,
         status: transient.status,
         code: transient.code,
@@ -285,7 +292,7 @@ class GenerationJobService {
       return;
     }
 
-    this.dbService.updateGenerationJob(nextJob.id, {
+    this.store.update(nextJob.id, {
       status: 'failed',
       errorMessage: message,
       retryAfterTs: null,
@@ -296,7 +303,7 @@ class GenerationJobService {
         code: transient.code || null
       }
     });
-    this.dbService.appendGenerationJobEvent(nextJob.id, 'failed', {
+    this.store.appendEvent(nextJob.id, 'failed', {
       error: message,
       status: transient.status,
       code: transient.code || null
@@ -310,7 +317,7 @@ class GenerationJobService {
 
     let nextJob;
     try {
-      nextJob = this.dbService.takeNextQueuedGenerationJob();
+      nextJob = this.store.takeNextQueued();
     } catch (err) {
       log.warn({ err }, 'generation queue claim failed; retrying');
       this.scheduleProcess(this.getRetryDelayMs(null, 'SQLITE_BUSY'));
@@ -331,7 +338,7 @@ class GenerationJobService {
     this.currentJobId = nextJob.id;
 
     try {
-      this.dbService.appendGenerationJobEvent(nextJob.id, 'picked', {
+      this.store.appendEvent(nextJob.id, 'picked', {
         attempts: nextJob.attempts,
         startedAt: nextJob.startedAt
       });
@@ -350,7 +357,7 @@ class GenerationJobService {
         duplicatePolicy: result?.duplicate_policy || nextJob.duplicatePolicy || 'reject'
       };
 
-      this.dbService.updateGenerationJob(nextJob.id, {
+      this.store.update(nextJob.id, {
         status: 'success',
         finishedAt: new Date().toISOString(),
         resultGenerationId: resultSummary.generationId,
@@ -358,7 +365,7 @@ class GenerationJobService {
         resultBaseFilename: resultSummary.baseName,
         resultSummary
       });
-      this.dbService.appendGenerationJobEvent(nextJob.id, 'succeeded', resultSummary);
+      this.store.appendEvent(nextJob.id, 'succeeded', resultSummary);
       this.syncLinkedTextbookDerivation(nextJob.id);
     } catch (err) {
       try {

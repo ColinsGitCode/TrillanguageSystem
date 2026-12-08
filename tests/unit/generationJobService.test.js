@@ -7,6 +7,12 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DatabaseService } = require('../../services/storage/databaseService');
 const { GenerationJobService } = require('../../services/generation/generationJobService');
+const { createGenerationJobStore } = require('../../services/generation/generationJobStore');
+
+// The persistent queue as the generation job service uses it, bound to this database.
+function jobRows(db) {
+  return createGenerationJobStore({ dbService: db });
+}
 
 function jobPayload(phrase, overrides = {}) {
   return {
@@ -38,9 +44,12 @@ test.describe('GenerationJobService', () => {
     const db = new DatabaseService(':memory:');
     const calls = [];
     const synced = [];
-    db.syncTextbookDerivationJobStatus = (jobId) => { synced.push(jobId); return null; };
+    const store = {
+      ...jobRows(db),
+      syncLinkedTextbookDerivation: (jobId) => { synced.push(jobId); return null; },
+    };
     const service = new GenerationJobService({
-      dbService: db,
+      store,
       executor: async (job) => {
         calls.push(job.id);
         return {
@@ -54,7 +63,7 @@ test.describe('GenerationJobService', () => {
     try {
       const job = service.enqueue(jobPayload('handoff'));
       const completed = await waitFor(() => {
-        const current = db.getGenerationJobById(job.id);
+        const current = jobRows(db).getById(job.id);
         return current.status === 'success' ? current : null;
       });
       await waitFor(() => !service.running);
@@ -65,7 +74,7 @@ test.describe('GenerationJobService', () => {
       assert.equal(completed.resultFolder, '2026.07.13');
       assert.equal(completed.resultBaseFilename, 'handoff');
       assert.deepEqual(
-        db.listGenerationJobEvents({ jobId: job.id, limit: 10 }).map((event) => event.eventType),
+        jobRows(db).listEvents({ jobId: job.id, limit: 10 }).map((event) => event.eventType),
         ['created', 'picked', 'succeeded']
       );
     } finally {
@@ -77,15 +86,18 @@ test.describe('GenerationJobService', () => {
   test.it('syncs a linked textbook derivation after a terminal failure', async () => {
     const db = new DatabaseService(':memory:');
     const synced = [];
-    db.syncTextbookDerivationJobStatus = (jobId) => { synced.push(jobId); return null; };
+    const store = {
+      ...jobRows(db),
+      syncLinkedTextbookDerivation: (jobId) => { synced.push(jobId); return null; },
+    };
     const service = new GenerationJobService({
-      dbService: db,
+      store,
       executor: async () => { throw new Error('terminal failure'); },
     });
     try {
       const job = service.enqueue(jobPayload('failed textbook selection', { maxRetries: 0 }));
       const failed = await waitFor(() => {
-        const current = db.getGenerationJobById(job.id);
+        const current = jobRows(db).getById(job.id);
         return current.status === 'failed' ? current : null;
       });
       assert.equal(failed.errorMessage, 'terminal failure');
@@ -125,8 +137,8 @@ test.describe('GenerationJobService', () => {
 
       assert.deepEqual(shutdownResult, { drained: true, currentJobId: null });
       assert.deepEqual(executed, ['first']);
-      assert.equal(db.getGenerationJobById(first.id).status, 'success');
-      assert.equal(db.getGenerationJobById(second.id).status, 'queued');
+      assert.equal(jobRows(db).getById(first.id).status, 'success');
+      assert.equal(jobRows(db).getById(second.id).status, 'queued');
       assert.throws(
         () => service.enqueue(jobPayload('third')),
         { code: 'GENERATION_WORKER_SHUTTING_DOWN' }
@@ -169,13 +181,13 @@ test.describe('GenerationJobService', () => {
 
   test.it('recovers stale running jobs during bootstrap', () => {
     const db = new DatabaseService(':memory:');
-    const queued = db.createGenerationJob(jobPayload('recover-on-start'));
-    db.takeNextQueuedGenerationJob();
+    const queued = jobRows(db).create(jobPayload('recover-on-start'));
+    jobRows(db).takeNextQueued();
     const service = new GenerationJobService({ dbService: db });
     try {
       assert.equal(service.bootstrap(), 1);
       assert.equal(service.bootstrap(), 0);
-      assert.equal(db.getGenerationJobById(queued.id).status, 'queued');
+      assert.equal(jobRows(db).getById(queued.id).status, 'queued');
     } finally {
       service.resetForTests();
       db.close();

@@ -12,11 +12,9 @@ const Database = require('better-sqlite3');
 const fs = require('fs');
 const path = require('path');
 const log = require('../../lib/logger').child({ module: 'svc/database' });
-const generationJobsDomain = require('./db/generationJobs');
 const generationsDomain = require('./db/generations');
 const testResetDomain = require('./db/testReset');
 const cardTagsDomain = require('./db/cardTags');
-const textbooksDomain = require('./db/textbooks');
 const localDictionaryDomain = require('./db/localDictionary');
 const { readCatalog } = require('./db/localDictionaryCatalog');
 const migrationRunner = require('./db/migrationRunner');
@@ -127,10 +125,6 @@ class DatabaseService {
     );
   }
 
-  syncTextbookDerivationJobStatus(jobId) {
-    return this.withBusyRetry(() => textbooksDomain.syncDerivationJobStatus(this.db, jobId));
-  }
-
   /**
    * 统计分析（增强版）
    */
@@ -174,75 +168,6 @@ class DatabaseService {
 
   seedLocalDictionary() {
     localDictionaryDomain.seedCatalog(this.db, readCatalog());
-  }
-
-  // ========== Generation jobs ==========
-  // Domain extracted to services/db/generationJobs.js; these are thin
-  // delegations so external callers (routes, generationJobService, server.js)
-  // keep their dbService.METHOD(...) call shape unchanged.
-
-  mapGenerationJobRow(row) {
-    return generationJobsDomain.mapRow(row);
-  }
-
-  mapGenerationJobEventRow(row) {
-    return generationJobsDomain.mapEventRow(row);
-  }
-
-  createGenerationJob(payload = {}) {
-    return this.withBusyRetry(() => generationJobsDomain.create(this.db, payload));
-  }
-
-  appendGenerationJobEvent(jobId, eventType, payload = {}) {
-    return this.withBusyRetry(() => generationJobsDomain.appendEvent(this.db, jobId, eventType, payload));
-  }
-
-  listGenerationJobEvents(opts = {}) {
-    return generationJobsDomain.listEvents(this.db, opts);
-  }
-
-  getGenerationJobById(jobId) {
-    return generationJobsDomain.getById(this.db, jobId);
-  }
-
-  listGenerationJobs(limit = 30) {
-    return generationJobsDomain.list(this.db, limit);
-  }
-
-  getGenerationJobSummary() {
-    return generationJobsDomain.getSummary(this.db);
-  }
-
-  hasActiveDuplicateGenerationJob(phraseNormalized, jobType = 'trilingual') {
-    return generationJobsDomain.hasActiveDuplicate(this.db, phraseNormalized, jobType);
-  }
-
-  updateGenerationJob(jobId, patch = {}) {
-    return this.withBusyRetry(() => generationJobsDomain.update(this.db, jobId, patch));
-  }
-
-  recoverStaleRunningGenerationJobs() {
-    return this.withBusyRetry(() => generationJobsDomain.recoverStaleRunning(this.db));
-  }
-
-  takeNextQueuedGenerationJob() {
-    return this.withBusyRetry(() => generationJobsDomain.takeNextQueued(this.db));
-  }
-
-  retryGenerationJob(jobId) {
-    return this.withBusyRetry(() => generationJobsDomain.retry(this.db, jobId));
-  }
-
-  clearCompletedGenerationJobs() {
-    return this.withBusyRetry(() => generationJobsDomain.clearCompleted(this.db));
-  }
-
-  cancelGenerationJob(jobId) {
-    return this.withBusyRetry(() => generationJobsDomain.cancel(this.db, jobId));
-  }
-
-  getNextQueuedGenerationRetryTs() {
-    return generationJobsDomain.getNextQueuedRetryTs(this.db);
   }
 
   withBusyRetry(operation) {

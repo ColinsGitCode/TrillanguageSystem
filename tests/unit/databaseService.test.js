@@ -16,6 +16,12 @@ const path = require('node:path');
 
 const { DatabaseService } = require('../../services/storage/databaseService');
 const { buildOnlineStudyUnits } = require('../../services/learning/application/materializeStudyItems');
+const { createGenerationJobStore } = require('../../services/generation/generationJobStore');
+
+// The persistent queue as the generation job service uses it, bound to this database.
+function jobRows(db) {
+  return createGenerationJobStore({ dbService: db });
+}
 
 function freshDb() {
   return new DatabaseService(':memory:');
@@ -487,7 +493,7 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('createGenerationJob returns the full job row with status=queued, attempts=0', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload());
+      const job = jobRows(db).create(buildJobPayload());
       assert.ok(job);
       assert.equal(job.status, 'queued');
       assert.equal(job.attempts, 0);
@@ -501,7 +507,7 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('createGenerationJob defaults missing provider metadata to DeepSeek', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload({ provider: undefined, llmModel: undefined }));
+      const job = jobRows(db).create(buildJobPayload({ provider: undefined, llmModel: undefined }));
       assert.ok(job);
       assert.equal(job.provider, 'deepseek');
       assert.equal(job.llmModel, '');
@@ -511,18 +517,18 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('getGenerationJobById returns null for an unknown id', () => {
     const db = freshDb();
     try {
-      assert.equal(db.getGenerationJobById(99999), null);
+      assert.equal(jobRows(db).getById(99999), null);
     } finally { db.close(); }
   });
 
   test.it('listGenerationJobs returns active jobs newest-first and hides cleared', () => {
     const db = freshDb();
     try {
-      const j1 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'a' }));
-      const j2 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'b' }));
-      const j3 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'c' }));
-      db.updateGenerationJob(j1.id, { status: 'success', clearedAt: new Date().toISOString() });
-      const listed = db.listGenerationJobs(10);
+      const j1 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'a' }));
+      const j2 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'b' }));
+      const j3 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'c' }));
+      jobRows(db).update(j1.id, { status: 'success', clearedAt: new Date().toISOString() });
+      const listed = jobRows(db).list(10);
       const ids = listed.map((j) => j.id);
       assert.ok(!ids.includes(j1.id), 'cleared job should be hidden');
       // Active jobs newest-first.
@@ -534,10 +540,10 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('getGenerationJobSummary counts by status', () => {
     const db = freshDb();
     try {
-      db.createGenerationJob(buildJobPayload({ phraseNormalized: 'a' }));
-      const j2 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'b' }));
-      db.updateGenerationJob(j2.id, { status: 'failed', errorMessage: 'boom' });
-      const summary = db.getGenerationJobSummary();
+      jobRows(db).create(buildJobPayload({ phraseNormalized: 'a' }));
+      const j2 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'b' }));
+      jobRows(db).update(j2.id, { status: 'failed', errorMessage: 'boom' });
+      const summary = jobRows(db).getSummary();
       assert.equal(summary.total, 2);
       assert.equal(summary.queued, 1);
       assert.equal(summary.failed, 1);
@@ -547,18 +553,18 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('hasActiveDuplicateGenerationJob matches phrase + type, ignores cleared', () => {
     const db = freshDb();
     try {
-      db.createGenerationJob(buildJobPayload({ phraseNormalized: 'dup' }));
-      assert.equal(db.hasActiveDuplicateGenerationJob('dup', 'trilingual'), true);
-      assert.equal(db.hasActiveDuplicateGenerationJob('other', 'trilingual'), false);
-      assert.equal(db.hasActiveDuplicateGenerationJob('dup', 'grammar_ja'), false);
+      jobRows(db).create(buildJobPayload({ phraseNormalized: 'dup' }));
+      assert.equal(jobRows(db).hasActiveDuplicate('dup', 'trilingual'), true);
+      assert.equal(jobRows(db).hasActiveDuplicate('other', 'trilingual'), false);
+      assert.equal(jobRows(db).hasActiveDuplicate('dup', 'grammar_ja'), false);
     } finally { db.close(); }
   });
 
   test.it('updateGenerationJob patches the requested fields only', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload());
-      const updated = db.updateGenerationJob(job.id, { status: 'running', startedAt: '2026-05-15 10:00:00' });
+      const job = jobRows(db).create(buildJobPayload());
+      const updated = jobRows(db).update(job.id, { status: 'running', startedAt: '2026-05-15 10:00:00' });
       assert.equal(updated.status, 'running');
       // attempts wasn't touched by the patch.
       assert.equal(updated.attempts, 0);
@@ -568,9 +574,9 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('takeNextQueuedGenerationJob FIFO-pulls and flips status to running with attempts+1', () => {
     const db = freshDb();
     try {
-      const j1 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'first' }));
-      db.createGenerationJob(buildJobPayload({ phraseNormalized: 'second' }));
-      const taken = db.takeNextQueuedGenerationJob();
+      const j1 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'first' }));
+      jobRows(db).create(buildJobPayload({ phraseNormalized: 'second' }));
+      const taken = jobRows(db).takeNextQueued();
       assert.equal(taken.id, j1.id);
       assert.equal(taken.status, 'running');
       assert.equal(taken.attempts, 1);
@@ -580,12 +586,12 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('retryGenerationJob only re-queues a failed job', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload());
+      const job = jobRows(db).create(buildJobPayload());
       // queued -> retry is a no-op (returns null)
-      assert.equal(db.retryGenerationJob(job.id), null);
+      assert.equal(jobRows(db).retry(job.id), null);
       // failed -> retry flips it back to queued
-      db.updateGenerationJob(job.id, { status: 'failed' });
-      const retried = db.retryGenerationJob(job.id);
+      jobRows(db).update(job.id, { status: 'failed' });
+      const retried = jobRows(db).retry(job.id);
       assert.ok(retried);
       assert.equal(retried.status, 'queued');
     } finally { db.close(); }
@@ -594,27 +600,27 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('cancelGenerationJob only cancels a queued job', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload());
-      const cancelled = db.cancelGenerationJob(job.id);
+      const job = jobRows(db).create(buildJobPayload());
+      const cancelled = jobRows(db).cancel(job.id);
       assert.equal(cancelled.status, 'cancelled');
       // Cancelling a running job is a no-op.
-      const job2 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'b' }));
-      db.updateGenerationJob(job2.id, { status: 'running' });
-      assert.equal(db.cancelGenerationJob(job2.id), null);
+      const job2 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'b' }));
+      jobRows(db).update(job2.id, { status: 'running' });
+      assert.equal(jobRows(db).cancel(job2.id), null);
     } finally { db.close(); }
   });
 
   test.it('clearCompletedGenerationJobs hides success + cancelled jobs', () => {
     const db = freshDb();
     try {
-      const j1 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'a' }));
-      const j2 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'b' }));
-      const j3 = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'c' }));
-      db.updateGenerationJob(j1.id, { status: 'success' });
-      db.cancelGenerationJob(j2.id);
-      const cleared = db.clearCompletedGenerationJobs();
+      const j1 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'a' }));
+      const j2 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'b' }));
+      const j3 = jobRows(db).create(buildJobPayload({ phraseNormalized: 'c' }));
+      jobRows(db).update(j1.id, { status: 'success' });
+      jobRows(db).cancel(j2.id);
+      const cleared = jobRows(db).clearCompleted();
       assert.ok(cleared >= 2);
-      const remaining = db.listGenerationJobs(20).map((j) => j.id);
+      const remaining = jobRows(db).list(20).map((j) => j.id);
       assert.deepEqual(remaining, [j3.id]);
     } finally { db.close(); }
   });
@@ -622,11 +628,11 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('appendGenerationJobEvent + listGenerationJobEvents round-trip in insertion order', () => {
     const db = freshDb();
     try {
-      const job = db.createGenerationJob(buildJobPayload());
-      db.appendGenerationJobEvent(job.id, 'queued', { note: 'a' });
-      db.appendGenerationJobEvent(job.id, 'running', { note: 'b' });
-      db.appendGenerationJobEvent(job.id, 'success', { note: 'c' });
-      const events = db.listGenerationJobEvents({ jobId: job.id, limit: 10 });
+      const job = jobRows(db).create(buildJobPayload());
+      jobRows(db).appendEvent(job.id, 'queued', { note: 'a' });
+      jobRows(db).appendEvent(job.id, 'running', { note: 'b' });
+      jobRows(db).appendEvent(job.id, 'success', { note: 'c' });
+      const events = jobRows(db).listEvents({ jobId: job.id, limit: 10 });
       assert.equal(events.length, 3);
       assert.deepEqual(events.map((e) => e.eventType), ['queued', 'running', 'success']);
     } finally { db.close(); }
@@ -638,10 +644,10 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
     const first = new DatabaseService(dbPath);
     const second = new DatabaseService(dbPath);
     try {
-      const queued = first.createGenerationJob(buildJobPayload({ phraseNormalized: 'atomic-claim' }));
+      const queued = jobRows(first).create(buildJobPayload({ phraseNormalized: 'atomic-claim' }));
       const claims = [
-        first.takeNextQueuedGenerationJob(),
-        second.takeNextQueuedGenerationJob(),
+        jobRows(first).takeNextQueued(),
+        jobRows(second).takeNextQueued(),
       ].filter(Boolean);
 
       assert.equal(claims.length, 1);
@@ -658,16 +664,16 @@ test.describe('databaseService — generation_jobs lifecycle', () => {
   test.it('requeues stale running jobs and records a restart recovery event', () => {
     const db = freshDb();
     try {
-      const queued = db.createGenerationJob(buildJobPayload({ phraseNormalized: 'restart-recovery' }));
-      const running = db.takeNextQueuedGenerationJob();
+      const queued = jobRows(db).create(buildJobPayload({ phraseNormalized: 'restart-recovery' }));
+      const running = jobRows(db).takeNextQueued();
       assert.equal(running.id, queued.id);
       assert.equal(running.status, 'running');
 
-      assert.equal(db.recoverStaleRunningGenerationJobs(), 1);
-      const recovered = db.getGenerationJobById(queued.id);
+      assert.equal(jobRows(db).recoverStaleRunning(), 1);
+      const recovered = jobRows(db).getById(queued.id);
       assert.equal(recovered.status, 'queued');
       assert.equal(recovered.startedAt, null);
-      const events = db.listGenerationJobEvents({ jobId: queued.id, limit: 10 });
+      const events = jobRows(db).listEvents({ jobId: queued.id, limit: 10 });
       assert.deepEqual(events.map((event) => event.eventType), ['recovered']);
       assert.equal(events[0].payload.reason, 'process_restart');
       assert.equal(events[0].payload.attempts, 1);
@@ -687,7 +693,7 @@ test.describe('databaseService — truncateAllForTests', () => {
           ttsProvider: 't', ttsModel: 't', status: 'ready'
         }]
       }));
-      db.createGenerationJob(buildJobPayload());
+      jobRows(db).create(buildJobPayload());
       annotationRows.appendMigrationEvent(db.db, {
         migrationPlanHash: 'a'.repeat(64),
         legacyHighlightId: 1,

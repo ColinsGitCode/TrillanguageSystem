@@ -23,6 +23,8 @@ const {
   closeServer,
 } = require('./_harness');
 const annotationRows = require('../../services/storage/db/annotations');
+const generationJobRows = require('../../services/storage/db/generationJobs');
+const textbookRows = require('../../services/storage/db/textbooks');
 const { TextbookTtsService } = require('../../services/textbooks/textbookTtsService');
 const { TextbookService } = require('../../services/textbooks/application/textbookService');
 const {
@@ -566,12 +568,12 @@ test('verified textbook track publishes textbook study items and creates derivat
       '20260715', 'get-up', '/tmp/get-up.md', '/tmp/get-up.html', '/tmp/get-up.meta.json',
       '# Get up', ?, '2026-07-15', ?)
   `).run('Get up', 'a'.repeat(64), `derived-${Date.now()}`).lastInsertRowid);
-  dbService.updateGenerationJob(derivation.body.job.id, {
+  generationJobRows.update(dbService.db, derivation.body.job.id, {
     status: 'success',
     resultGenerationId: targetGenerationId,
     finishedAt: new Date().toISOString(),
   });
-  const completedDerivation = dbService.syncTextbookDerivationJobStatus(derivation.body.job.id);
+  const completedDerivation = textbookRows.syncDerivationJobStatus(dbService.db, derivation.body.job.id);
   assert.equal(completedDerivation.status, 'completed');
   assert.equal(completedDerivation.target_generation_id, targetGenerationId);
   const repeatedDerivation = await api('POST', `/api/textbooks/expressions/${expressionId}/derivations`, {

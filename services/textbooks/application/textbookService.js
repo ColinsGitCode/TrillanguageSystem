@@ -164,15 +164,15 @@ class TextbookService {
     const { request, expression, derivation } = created;
     const targetFolder = derivationCommands.textbookDerivationFolder(expression);
     if (derivation.target_job_id && ['running', 'completed'].includes(derivation.status)) {
-      const existingJob = this.dbService.getGenerationJobById(derivation.target_job_id);
+      const existingJob = jobs.getJob(derivation.target_job_id);
       if (existingJob) {
         return { derivation, job: existingJob, reused: true, summary: jobs.getSummary() };
       }
     }
     if (derivation.target_job_id && derivation.status === 'pending') {
-      const existingJob = this.dbService.getGenerationJobById(derivation.target_job_id);
+      const existingJob = jobs.getJob(derivation.target_job_id);
       if (existingJob?.status === 'failed') {
-        const repairedJob = this.dbService.updateGenerationJob(existingJob.id, {
+        const repairedJob = jobs.updateJob(existingJob.id, {
           targetFolder,
           requestPayload: {
             ...(existingJob.requestPayload || {}),
