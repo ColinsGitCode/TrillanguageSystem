@@ -181,7 +181,7 @@ knowledge_point_key = (
 
 ### 5.2 已在基础队列中的项目：provider 只做受限细排
 
-既有 `buildQueueCandidates()` 先过滤未到期项目、截取每日新单元，再调用 provider；最终排序依次为 `bucket → available_at → due_at → provider_score → study_item_id`（[learningService.js](../../services/learning/application/learningService.js)）。因此 KG 信号的真实能力边界是：
+既有 `buildQueueCandidates()` 先过滤未到期项目、截取每日新单元，再调用 provider；最终排序依次为 `bucket → available_at → due_at → provider_score → study_item_id`（[learningQueues.js](../../services/storage/db/learningQueues.js)）。因此 KG 信号的真实能力边界是：
 
 ```text
 显式 lookup 事实

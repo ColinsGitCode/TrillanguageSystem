@@ -50,6 +50,10 @@ function getPlanRevision(db) {
   return db.prepare('SELECT revision FROM learning_plans WHERE id = 1').get();
 }
 
+function getPlanScope(db) {
+  return db.prepare('SELECT scope_json FROM learning_plans WHERE id = 1').get();
+}
+
 function insertPlan(db, { scopeJson, dailyActionGoal, dailyNewLimit, nowUtc }) {
   db.prepare(`
     INSERT INTO learning_plans(
@@ -123,6 +127,7 @@ module.exports = {
   getPlan,
   getPlanById,
   getPlanRevision,
+  getPlanScope,
   getProfile,
   getProfileRevision,
   insertPlan,

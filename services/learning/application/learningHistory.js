@@ -5,6 +5,8 @@ const { DEFAULT_TIME_ZONE, dayBounds, learningDay } = require('../time/learningT
 const { learningError } = require('../domain/learningErrors');
 const { DEFAULT_SCOPE, itemMatchesScope } = require('../domain/planScope');
 const { parseJson } = require('./learningSupport');
+const historyRows = require('../../storage/db/learningHistory');
+const planRows = require('../../storage/db/learningPlans');
 
 // Read-only learning history and outcome metrics (GET /api/learning/history),
 // derived from Review Events, queue snapshots and sessions. It never writes.
@@ -65,83 +67,20 @@ function getLearningHistory(service, input = {}) {
   }
 
   const nowUtc = service._now();
-  const profile = service.db.prepare('SELECT * FROM learning_profiles WHERE id = 1').get();
+  const profile = planRows.getProfile(service.db);
   const timeZone = profile?.time_zone || DEFAULT_TIME_ZONE;
   const endDay = learningDay(nowUtc, timeZone);
-  const available = service.db.prepare(`
-    SELECT MIN(day) AS start_day, MAX(day) AS end_day
-    FROM (
-      SELECT learning_day AS day FROM learning_review_events
-      UNION ALL
-      SELECT learning_day AS day FROM learning_daily_queues
-      UNION ALL
-      SELECT learning_day AS day FROM learning_manual_queue_intents
-      UNION ALL
-      SELECT learning_day AS day FROM card_engagement_events
-    )
-  `).get();
+  const available = historyRows.availableDayRange(service.db);
   const presetDays = HISTORY_PRESETS.get(preset);
   const candidateStart = presetDays
     ? Temporal.PlainDate.from(endDay).subtract({ days: presetDays - 1 }).toString()
     : (available.start_day || endDay);
   const startDay = candidateStart > endDay ? endDay : candidateStart;
-  const rangeParameters = [startDay, endDay];
-  const unitClause = unitKind ? ' AND item.unit_kind = ?' : '';
-  const eventRows = service.db.prepare(`
-    SELECT event.id, event.event_key, event.study_item_id, event.session_id,
-           event.queue_entry_id, event.rating, event.response_ms,
-           event.occurred_at_utc, event.learning_day,
-           item.unit_kind, item.unit_key, item.lifecycle, item.generation_id,
-           generation.card_type, generation.phrase AS source_title
-    FROM learning_review_events event
-    JOIN study_items item ON item.id = event.study_item_id
-    LEFT JOIN generations generation ON generation.id = item.generation_id
-    WHERE event.learning_day BETWEEN ? AND ?${unitClause}
-    ORDER BY event.occurred_at_utc DESC, event.id DESC
-  `).all(...rangeParameters, ...(unitKind ? [unitKind] : []));
-
-  const queueRows = service.db.prepare(`
-    SELECT queue.id, queue.learning_day, queue.snapshot_json,
-           entry.id AS entry_id, entry.study_item_id, entry.bucket,
-           item.unit_kind,
-           CASE WHEN event.id IS NULL THEN 0 ELSE 1 END AS reviewed
-    FROM learning_daily_queues queue
-    LEFT JOIN learning_queue_entries entry ON entry.queue_id = queue.id
-    LEFT JOIN study_items item ON item.id = entry.study_item_id
-    LEFT JOIN learning_review_events event ON event.queue_entry_id = entry.id
-    WHERE queue.learning_day BETWEEN ? AND ?${unitClause}
-    ORDER BY queue.learning_day, queue.id, entry.id
-  `).all(...rangeParameters, ...(unitKind ? [unitKind] : []));
-
-  const sessionRows = service.db.prepare(`
-    SELECT session.id, session.status, queue.learning_day,
-           COUNT(event.id) AS review_count
-    FROM learning_sessions session
-    JOIN learning_daily_queues queue ON queue.id = session.queue_id
-    LEFT JOIN learning_review_events event ON event.session_id = session.id
-    ${unitKind ? 'LEFT JOIN study_items item ON item.id = event.study_item_id' : ''}
-    WHERE queue.learning_day BETWEEN ? AND ?${unitKind ? ' AND (item.unit_kind = ? OR event.id IS NULL)' : ''}
-    GROUP BY session.id
-    ORDER BY session.id
-  `).all(...rangeParameters, ...(unitKind ? [unitKind] : []));
-
-  const manualIntentRows = service.db.prepare(`
-    SELECT intent.learning_day, intent.status, intent.study_item_id, item.unit_kind
-    FROM learning_manual_queue_intents intent
-    JOIN study_items item ON item.id = intent.study_item_id
-    WHERE intent.learning_day BETWEEN ? AND ?
-      AND intent.status <> 'cancelled'${unitKind ? ' AND item.unit_kind = ?' : ''}
-    ORDER BY intent.learning_day, intent.id
-  `).all(...rangeParameters, ...(unitKind ? [unitKind] : []));
-  const engagementRows = unitKind ? [] : service.db.prepare(`
-    SELECT event.id, event.event_kind, event.learning_day, event.created_at_utc,
-           event.generation_id, event.phrase_normalized, event.card_type,
-           generation.folder_name, generation.base_filename
-    FROM card_engagement_events event
-    LEFT JOIN generations generation ON generation.id = event.generation_id
-    WHERE event.learning_day BETWEEN ? AND ?
-    ORDER BY event.id DESC
-  `).all(...rangeParameters);
+  const eventRows = historyRows.listReviewEvents(service.db, startDay, endDay, unitKind);
+  const queueRows = historyRows.listQueueAssignments(service.db, startDay, endDay, unitKind);
+  const sessionRows = historyRows.listSessions(service.db, startDay, endDay, unitKind);
+  const manualIntentRows = historyRows.listManualIntents(service.db, startDay, endDay, unitKind);
+  const engagementRows = unitKind ? [] : historyRows.listEngagementEvents(service.db, startDay, endDay);
 
   const daily = new Map(dateSequence(startDay, endDay).map((day) => [day, {
     learningDay: day,
@@ -242,7 +181,7 @@ function getLearningHistory(service, input = {}) {
     breakdownMap.set(key, group);
   }
 
-  const planRow = service.db.prepare('SELECT scope_json FROM learning_plans WHERE id = 1').get();
+  const planRow = planRows.getPlanScope(service.db);
   const currentScope = parseJson(planRow?.scope_json, DEFAULT_SCOPE);
   const currentCandidates = service._candidateRows();
   const currentTags = service._tagsByGeneration(currentCandidates);

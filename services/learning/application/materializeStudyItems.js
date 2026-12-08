@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const { LEARNING_P0_TABLES, assertLearningP0Postconditions } = require('../../storage/db/migrationRunner');
+const materializationRows = require('../../storage/db/learningMaterialization');
 const {
   LEGACY_SCENARIO_EXPRESSION_COUNT,
   getScenarioExpressionCount,
@@ -185,9 +186,8 @@ function compareItem(existing, expected) {
 function materializeLearningP0(db, { report, apply = false, now = () => new Date().toISOString() }) {
   assertLearningP0Postconditions(db);
   const plan = buildMaterializationPlan(report);
-  const generations = new Map(db.prepare(
-    "SELECT id, card_type, content_hash FROM generations WHERE card_type <> 'textbook_track' ORDER BY id"
-  ).all().map((row) => [Number(row.id), row]));
+  const generations = new Map(materializationRows.listMaterializableGenerations(db)
+    .map((row) => [Number(row.id), row]));
   if (generations.size !== report.cards.length) {
     throw new Error(`Eligibility report card count ${report.cards.length} does not match database ${generations.size}`);
   }
@@ -202,17 +202,10 @@ function materializeLearningP0(db, { report, apply = false, now = () => new Date
     }
   }
 
-  const existingAdmissions = new Map(db.prepare(
-    'SELECT * FROM learning_source_admissions'
-  ).all().map((row) => [Number(row.generation_id), row]));
-  const existingItems = new Map(db.prepare(
-    `
-      SELECT item.*
-      FROM study_items item
-      JOIN generations generation ON generation.id = item.source_generation_id
-      WHERE generation.card_type <> 'textbook_track'
-    `
-  ).all().map((row) => [`${row.source_generation_id}:${row.unit_key}`, row]));
+  const existingAdmissions = new Map(materializationRows.listAdmissions(db)
+    .map((row) => [Number(row.generation_id), row]));
+  const existingItems = new Map(materializationRows.listCardStudyItems(db)
+    .map((row) => [`${row.source_generation_id}:${row.unit_key}`, row]));
   const admissionActions = { insert: 0, update: 0, unchanged: 0 };
   const itemActions = { insert: 0, update: 0, unchanged: 0, suspend: 0 };
   for (const admission of plan.admissions) {
@@ -230,69 +223,24 @@ function materializeLearningP0(db, { report, apply = false, now = () => new Date
 
   if (apply) {
     const timestamp = now();
-    const insertAdmission = db.prepare(`
-      INSERT INTO learning_source_admissions(
-        generation_id, status, content_hash, reasons_json, decision_version, state_version,
-        dp_state_hash, materialization_disposition, identity_anchor_generation_id,
-        admission_source, evaluated_at_utc, created_at_utc, updated_at_utc
-      ) VALUES (
-        @generationId, @status, @contentHash, @reasonsJson, @decisionVersion, @stateVersion,
-        @dpStateHash, @disposition, @identityAnchorGenerationId,
-        'dp7', @timestamp, @timestamp, @timestamp
-      )
-    `);
-    const updateAdmission = db.prepare(`
-      UPDATE learning_source_admissions SET
-        status=@status, content_hash=@contentHash, reasons_json=@reasonsJson,
-        decision_version=@decisionVersion, state_version=@stateVersion, dp_state_hash=@dpStateHash,
-        materialization_disposition=@disposition,
-        identity_anchor_generation_id=@identityAnchorGenerationId,
-        admission_source='dp7', evaluated_at_utc=@timestamp, updated_at_utc=@timestamp
-      WHERE generation_id=@generationId
-    `);
-    const insertItem = db.prepare(`
-      INSERT INTO study_items(
-        generation_id, source_generation_id, unit_key, unit_kind, unit_locator_json,
-        content_hash, content_revision, lifecycle, created_at_utc, updated_at_utc
-      ) VALUES (
-        @generationId, @sourceGenerationId, @unitKey, @unitKind, @locatorJson,
-        @contentHash, 1, 'active', @timestamp, @timestamp
-      )
-    `);
-    const updateItem = db.prepare(`
-      UPDATE study_items SET
-        generation_id=@generationId, unit_kind=@unitKind, unit_locator_json=@locatorJson,
-        content_revision=content_revision + CASE
-          WHEN content_hash <> @contentHash OR unit_locator_json <> @locatorJson OR unit_kind <> @unitKind THEN 1
-          ELSE 0 END,
-        content_hash=@contentHash, lifecycle='active', lifecycle_reason=NULL, updated_at_utc=@timestamp
-      WHERE source_generation_id=@sourceGenerationId AND unit_key=@unitKey
-    `);
-    const suspendItem = db.prepare(`
-      UPDATE study_items SET lifecycle='suspended', lifecycle_reason='source-ineligible', updated_at_utc=?
-      WHERE id=?
-    `);
-    const transaction = db.transaction(() => {
-      for (const admission of plan.admissions) {
-        const action = compareAdmission(existingAdmissions.get(admission.generationId), admission);
-        if (action === 'unchanged') continue;
-        const payload = { ...admission, reasonsJson: stableJson(admission.reasons), timestamp };
-        if (action === 'insert') insertAdmission.run(payload);
-        else updateAdmission.run(payload);
-      }
-      for (const item of plan.items) {
-        const key = `${item.sourceGenerationId}:${item.unitKey}`;
-        const action = compareItem(existingItems.get(key), item);
-        if (action === 'unchanged') continue;
-        const payload = { ...item, timestamp };
-        if (action === 'insert') insertItem.run(payload);
-        else updateItem.run(payload);
-      }
-      for (const [key, item] of existingItems) {
-        if (!expectedItemKeys.has(key) && item.lifecycle === 'active') suspendItem.run(timestamp, item.id);
-      }
-    });
-    transaction();
+    const admissions = [];
+    for (const admission of plan.admissions) {
+      const action = compareAdmission(existingAdmissions.get(admission.generationId), admission);
+      if (action === 'unchanged') continue;
+      admissions.push({ action, payload: { ...admission, reasonsJson: stableJson(admission.reasons), timestamp } });
+    }
+    const items = [];
+    for (const item of plan.items) {
+      const key = `${item.sourceGenerationId}:${item.unitKey}`;
+      const action = compareItem(existingItems.get(key), item);
+      if (action === 'unchanged') continue;
+      items.push({ action, payload: { ...item, timestamp } });
+    }
+    const suspendItemIds = [];
+    for (const [key, item] of existingItems) {
+      if (!expectedItemKeys.has(key) && item.lifecycle === 'active') suspendItemIds.push(item.id);
+    }
+    materializationRows.applyMaterialization(db, { admissions, items, suspendItemIds, timestamp });
   }
 
   return {

@@ -7,6 +7,8 @@ const {
   scenarioAudioMatches,
 } = require('../domain/studyItemContent');
 const { integer, mapSchedule, parseJson } = require('./learningSupport');
+const reviewRows = require('../../storage/db/learningReviews');
+const studyItemRows = require('../../storage/db/studyItems');
 
 // The Study Item view model (GET /api/learning/items/:id): the item, its card
 // content, schedule, review history, annotations and pronunciation overlay.
@@ -26,14 +28,7 @@ function annotationReference(target, annotations, count = null) {
 
 async function getStudyItemView(service, itemId) {
   const id = integer(itemId, 'itemId', { min: 1 });
-  const row = service.db.prepare(`
-    SELECT si.*, g.phrase, g.card_type, g.folder_name, g.base_filename,
-      g.markdown_content, g.en_translation, g.ja_translation, g.zh_translation,
-      g.generation_date
-    FROM study_items si
-    LEFT JOIN generations g ON g.id = si.generation_id
-    WHERE si.id = ?
-  `).get(id);
+  const row = studyItemRows.getStudyItemWithSource(service.db, id);
   if (!row) throw learningError('LEARNING_ITEM_NOT_FOUND', 'Study Item not found', 404);
   if (row.lifecycle === 'archived') throw learningError('LEARNING_ITEM_ARCHIVED', 'The Study Item is archived', 410);
   if (row.lifecycle !== 'active' || !row.generation_id) {
@@ -41,17 +36,10 @@ async function getStudyItemView(service, itemId) {
   }
   const locator = parseJson(row.unit_locator_json, {});
   if (row.unit_kind === 'textbook_en' || row.unit_kind === 'textbook_ja') {
-    const expression = service.db.prepare(`
-      SELECT er.*, e.expression_key, rev.projection_hash, tr.id AS track_id, tr.track_number, tr.title AS track_title,
-        c.course_key, c.title AS course_title
-      FROM textbook_expression_revisions er
-      JOIN textbook_expressions e ON e.id = er.expression_id
-      JOIN textbook_track_revisions rev ON rev.id = er.revision_id
-      JOIN textbook_tracks tr ON tr.id = rev.track_id
-      JOIN textbook_courses c ON c.id = tr.course_id
-      WHERE er.id = ?
-      LIMIT 1
-    `).get(Number(locator.expressionRevisionId || 0));
+    const expression = studyItemRows.getTextbookExpressionRevision(
+      service.db,
+      Number(locator.expressionRevisionId || 0)
+    );
     if (!expression) {
       throw learningError('LEARNING_SOURCE_INELIGIBLE', 'The textbook expression backing this Study Item is missing', 409);
     }
@@ -97,20 +85,10 @@ async function getStudyItemView(service, itemId) {
         expression.official_ja_text
       )
       : null;
-    const scheduleRow = service.db.prepare(`
-      SELECT *, version AS schedule_version, last_event_id AS schedule_last_event_id,
-        algorithm_id AS schedule_algorithm_id, algorithm_version AS schedule_algorithm_version,
-        parameters_hash AS schedule_parameters_hash, updated_at_utc AS schedule_updated_at_utc
-      FROM learning_schedule_states WHERE study_item_id = ?
-    `).get(row.id);
+    const scheduleRow = reviewRows.getScheduleState(service.db, row.id);
     const scheduleState = mapSchedule(scheduleRow ? { ...scheduleRow, study_item_id: row.id } : null);
     const audioSuffix = `_${direction}_expr_${String(expression.expression_key || '').replace(/^expr:/u, '').replace(/[^a-z0-9]+/giu, '_')}`;
-    const audioFiles = service.db.prepare(`
-      SELECT id, language, text, filename_suffix, tts_provider, tts_model, tts_voice, status
-      FROM audio_files
-      WHERE generation_id = ? AND filename_suffix = ?
-      ORDER BY id DESC
-    `).all(row.generation_id, audioSuffix).map((audio) => ({
+    const audioFiles = studyItemRows.listTextbookExpressionAudio(service.db, row.generation_id, audioSuffix).map((audio) => ({
       ...audio,
       playback_url: `/api/textbooks/audio/${audio.id}/content`,
     }));
@@ -159,10 +137,8 @@ async function getStudyItemView(service, itemId) {
     ja: labeledValue(unitMarkdown, '日本語'),
   } : row.unit_kind === 'trilingual_en' ? row.en_translation
     : row.unit_kind === 'trilingual_ja' || row.unit_kind === 'grammar_ja' ? row.ja_translation : null;
-  const audioFiles = service.db.prepare(`
-    SELECT id, language, text, filename_suffix, file_path, tts_provider, tts_model, tts_voice, status
-    FROM audio_files WHERE generation_id = ? ORDER BY language, filename_suffix
-  `).all(row.generation_id).filter((audio) => targetLanguages.includes(audio.language))
+  const audioFiles = studyItemRows.listCardAudio(service.db, row.generation_id)
+    .filter((audio) => targetLanguages.includes(audio.language))
     .filter((audio) => row.unit_kind !== 'scenario_bilingual' || scenarioAudioMatches(audio, locator));
   let currentAnnotationReference = null;
   if (service.annotationsEnabled) {
@@ -179,12 +155,7 @@ async function getStudyItemView(service, itemId) {
       annotationResult.annotations
     );
   }
-  const scheduleRow = service.db.prepare(`
-    SELECT *, version AS schedule_version, last_event_id AS schedule_last_event_id,
-      algorithm_id AS schedule_algorithm_id, algorithm_version AS schedule_algorithm_version,
-      parameters_hash AS schedule_parameters_hash, updated_at_utc AS schedule_updated_at_utc
-    FROM learning_schedule_states WHERE study_item_id = ?
-  `).get(row.id);
+  const scheduleRow = reviewRows.getScheduleState(service.db, row.id);
   const scheduleState = mapSchedule(scheduleRow ? { ...scheduleRow, study_item_id: row.id } : null);
   const pronunciationProjection = service.pronunciationService && targetLanguages.includes('ja')
     ? await service.pronunciationService.readGeneration(row.generation_id)
