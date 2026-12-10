@@ -543,3 +543,76 @@ test('saved list exposes direct audio clips, card overlays and cross-lesson save
   assert.deepEqual(cardSecond.prev, { slug: 'lesson-b', id: second.id, title: '第二课卡' });
   assert.equal(cardSecond.next, null);
 });
+
+test('card positions read only numbering peers, reuse only verified metadata and track active revisions', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'handbook-card-place-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  async function publish(slug, order, title = slug) {
+    const dir = path.join(tmp, slug);
+    await fixture(dir, slug, title, order);
+    const file = path.join(dir, 'lesson.json');
+    const data = JSON.parse(await fs.readFile(file));
+    data.units[0].fullCard = { title, point: 'P', structure: 'S', scene: 'B', usage: 'U', mistakes: ['M'], examples: [{ id: data.units[0].id, zh: 'Z' }] };
+    await fs.writeFile(file, JSON.stringify(data));
+    const { digest } = await inspect(dir);
+    await change('publish', root, slug, digest, dir);
+    return digest;
+  }
+
+  const current = 'sample';
+  const peer = 'alpha';
+  await publish(current, 2);
+  const original = await publish(peer, 2);
+  await publish('grammar-a', 1);
+  await publish('life-cross', 1);
+  const app = express();
+  app.use(createNurseryHandbookRouter({ mode: 'owner' }, { env: { TEXTBOOK_SOURCE_ROOT: root } }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port + '/handbook/nursery/lessons/sample';
+  const card = () => fetch(base + '/cards/word-031');
+  async function label(n) {
+    const res = await card();
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).lessonLabel, '场景 · 第 ' + String(n).padStart(2, '0') + ' 课');
+  }
+
+  const reads = [];
+  const readFile = fs.readFile;
+  t.mock.method(fs, 'readFile', (...args) => {
+    if (typeof args[0] === 'string' && args[0].endsWith('/lesson.json') && args[0].includes('/releases/')) {
+      reads.push(args[0].split('/releases/')[1].split('/')[0]);
+    }
+    return readFile(...args);
+  });
+  await label(2); // Equal order: alpha precedes sample.
+  assert.deepEqual(reads.sort(), [peer, current]);
+  reads.length = 0;
+  await label(2);
+  assert.deepEqual(reads, [current]);
+
+  const revised = await publish(peer, 3, 'New next lesson');
+  await label(1);
+  assert.match(await (await fetch(base)).text(), /下一课：New next lesson/);
+  await change('activate', root, peer, original);
+  await label(2);
+  await change('withdraw', root, peer, original);
+  await label(1);
+  await change('activate', root, peer, revised);
+  await label(1);
+  await change('activate', root, peer, original);
+  const file = path.join(root, 'personal-handbooks/nursery/library-v1/releases', peer, original, 'lesson.json');
+  const bytes = await fs.readFile(file);
+  await fs.writeFile(file, Buffer.alloc(bytes.length, 32));
+  await label(1);
+  await fs.writeFile(file, bytes);
+  await label(2);
+
+  const added = await publish('before', 1);
+  await label(3);
+  await change('withdraw', root, 'before', added);
+  await label(2);
+});

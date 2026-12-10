@@ -92,29 +92,37 @@ async function readVersion(root, slug, digest) {
     return readPinned(root, dir + '/audio/' + name, c.sha256, c.bytes);
   } };
 }
-async function readActive(root, slug) {
+async function readActiveDigest(root, slug) {
   ensure(slugOK(slug));
   let bytes;
   try { bytes = await readBounded(root, library + '/active/' + slug + '.json', 1024); }
   catch (error) { if (error.code === 'ENOENT') return null; throw error; }
-  return readVersion(root, slug, JSON.parse(bytes).digest);
+  const { digest } = JSON.parse(bytes);
+  ensure(typeof digest === 'string' && digestPattern.test(digest));
+  return digest;
 }
-async function listLessons(root) {
+async function readActive(root, slug) {
+  const digest = await readActiveDigest(root, slug);
+  return digest === null ? null : readVersion(root, slug, digest);
+}
+async function activeSlugs(root) {
   const dir = path.join(await fs.realpath(root), library, 'active');
   let names;
   try {
     ensure(await fs.realpath(dir) === dir);
     names = await fs.readdir(dir);
   } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return names.filter(name => name.endsWith('.json')).map(name => name.slice(0, -5)).filter(slugOK);
+}
+const compareLessons = (a, b) => a.order - b.order || a.slug.localeCompare(b.slug);
+async function listLessons(root) {
   const out = [];
-  for (const name of names) {
-    const slug = name.slice(0, -5);
-    if (!name.endsWith('.json') || !slugOK(slug)) continue;
+  for (const slug of await activeSlugs(root)) {
     // One damaged release cannot suppress independently published lessons.
     const entry = await readActive(root, slug).catch(() => null);
     if (entry) out.push(entry.data);
   }
-  return out.sort((a, b) => a.order - b.order || a.slug.localeCompare(b.slug));
+  return out.sort(compareLessons);
 }
 
-module.exports = { library, maxPack, maxClip, speeds, tracksFor, speakers, slugOK, validateLesson, releaseDir, readVersion, readActive, listLessons };
+module.exports = { library, maxPack, maxClip, speeds, tracksFor, speakers, slugOK, validateLesson, releaseDir, readVersion, readActiveDigest, readActive, activeSlugs, compareLessons, listLessons };

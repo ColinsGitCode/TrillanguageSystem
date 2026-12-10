@@ -1,11 +1,10 @@
 'use strict';
 
-const { nursery, forSlug } = require('./collections');
+const { nursery, forSlug, groupOf } = require('./collections');
 const { escape, page, header, chevron } = require('./lessonShell');
 
 // Scene and grammar lessons are numbered separately, so publishing a scene lesson never renumbers a grammar lesson.
 const lessonGroups = [{ key: 'scene', label: '场景与表达', short: '场景' }, { key: 'grammar', label: '语法', short: '语法' }];
-const groupOf = slug => (slug.startsWith('grammar-') ? 'grammar' : 'scene');
 const pad = n => String(n).padStart(2, '0');
 function groupLessons(lessons) {
   return lessonGroups.map(g => ({ ...g, lessons: lessons.filter(l => groupOf(l.slug) === g.key) })).filter(g => g.lessons.length);

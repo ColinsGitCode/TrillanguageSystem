@@ -4,6 +4,7 @@ const express = require('express');
 const { nurseryEnabled, readReviewedPage } = require('../services/handbooks/nursery');
 const { openRelease, renderAudioPage, scriptHash, validClip } = require('../services/handbooks/nurseryAudio');
 const { listLessons, readActive, slugOK } = require('../services/handbooks/lessonLibrary');
+const { createLessonOutline } = require('../services/handbooks/lessonOutline');
 const views = require('../services/handbooks/lessonViews');
 const shell = require('../services/handbooks/lessonShell');
 const fullCard = require('../services/handbooks/fullCard');
@@ -44,12 +45,13 @@ function collectionRouter(scope, policy, { env = process.env, readPage = readRev
   const courses = async () => (await listLessons(source())).filter(l => belongs(l.slug));
   router.param('slug', (_req, res, next, slug) => belongs(slug) ? next() : res.sendStatus(404));
   // The catalog place is a label only: an unreadable catalog must not hide a readable lesson or card.
-  const placeOf = async slug => views.lessonPlace(await courses().catch(() => []), slug);
+  const outline = createLessonOutline();
+  const placeOf = async release => views.lessonPlace(await outline(source(), release).catch(() => []), release.data.slug);
   async function renderLesson(res, release) {
     let marked = null;
     try { if (marks) marked = new Map(marks.forLesson(release.data.slug).map(m => [m.id, m.token])); }
     catch { /* Fail closed for marks, but keep the lesson readable. */ }
-    const place = await placeOf(release.data.slug);
+    const place = await placeOf(release);
     return playable(res, views.lesson(release, marked, place), Boolean(marked), true, release.data.units.some(u => u.fullCard));
   }
   if (scope === nursery) router.use('/lesson-card', (_req, res, next) => {
@@ -76,7 +78,7 @@ function collectionRouter(scope, policy, { env = process.env, readPage = readRev
           mark = { url: base + '/saved/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id), token: row?.token || '' };
         } catch { /* Fail closed for marks, keep the card readable. */ }
       }
-      const projected = fullCard.project(release, unit, await placeOf(slug), mark);
+      const projected = fullCard.project(release, unit, await placeOf(release), mark);
       if (req.query.from === 'saved' && marks) {
         try {
           const rows = marks.list().filter(r => belongs(r.slug));
