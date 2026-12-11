@@ -94,6 +94,9 @@ function mountNurseryPlayer() {
   // allowed the first tap keeps playing the rest. A tap on any single clip stops it.
   if ((slug || isSaved) && items.length > 1) {
     const seqLabel = isSaved ? '整单连播' : '整课连播';
+    const shadowKey = 'three-lans-handbook-seq-shadow-v1';
+    let shadowPause = false;
+    try { shadowPause = window.localStorage.getItem(shadowKey) === '1'; } catch { /* Optional. */ }
     const liveItems = () => items.filter(el => el.isConnected);
     const bar = document.createElement('div');
     bar.className = 'lesson-sequence';
@@ -136,6 +139,7 @@ function mountNurseryPlayer() {
           run.step?.removeAttribute('data-sequence-current');
           run.step = entryOf(item);
           run.step.setAttribute('data-sequence-current', '');
+          if (shadowPause && item.tagName === 'DETAILS') item.open = true;
           const box = run.step.getBoundingClientRect();
           if (box.top < 0 || box.bottom > window.innerHeight) run.step.scrollIntoView({ block: 'center' });
           const speaker = run.step.querySelector('.speaker-tag')?.textContent;
@@ -148,7 +152,9 @@ function mountNurseryPlayer() {
         audio.addEventListener('ended', () => {
           if (current !== run) return;
           clearTimeout(timer);
-          timer = setTimeout(() => playAt(index + 1), 700);
+          const delay = shadowPause ? 1800 : 700;
+          if (shadowPause) status.textContent = '跟读停顿… 第 ' + (index + 1) + ' / ' + liveItems().length + ' 句';
+          timer = setTimeout(() => playAt(index + 1), delay);
         });
         button.setAttribute('aria-pressed', 'true');
         // The first play starts inside the tap handler.
@@ -156,6 +162,19 @@ function mountNurseryPlayer() {
       });
       bar.append(button);
     }
+    const shadowBtn = document.createElement('button');
+    shadowBtn.type = 'button';
+    shadowBtn.className = 'is-shadow-toggle';
+    shadowBtn.textContent = '⇄ 跟读停顿';
+    shadowBtn.setAttribute('aria-label', '跟读停顿：每句播完停顿 1.8 秒并展开当前句');
+    shadowBtn.setAttribute('aria-pressed', String(shadowPause));
+    shadowBtn.addEventListener('click', () => {
+      shadowPause = !shadowPause;
+      shadowBtn.setAttribute('aria-pressed', String(shadowPause));
+      try { window.localStorage.setItem(shadowKey, shadowPause ? '1' : '0'); } catch { /* Optional. */ }
+      if (!current) status.textContent = shadowPause ? '已开跟读停顿（1.8秒）' : '';
+    });
+    bar.append(shadowBtn);
     bar.append(status);
     if (isSaved) {
       const anchor = document.querySelector('.product-page-header');

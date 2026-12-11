@@ -10,6 +10,7 @@ const shell = require('../services/handbooks/lessonShell');
 const fullCard = require('../services/handbooks/fullCard');
 const { markHash, withMarks } = require('../services/handbooks/markControls');
 const { progressHash, withProgress } = require('../services/handbooks/catalogProgress');
+const { searchLessons } = require('../services/handbooks/catalogSearch');
 
 const { nursery, life, forSlug } = require('../services/handbooks/collections');
 const csp = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -104,6 +105,13 @@ function collectionRouter(scope, policy, { env = process.env, readPage = readRev
         } catch { /* Fail closed: keep single-lesson paging. */ }
       }
       return res.json(projected);
+    } catch { return res.sendStatus(503); }
+  });
+  router.get(base + '/search', async (req, res) => {
+    try {
+      const q = typeof req.query.q === 'string' ? req.query.q : '';
+      const lessons = q.trim() ? await courses() : [];
+      return res.json(searchLessons(lessons, q, scope));
     } catch { return res.sendStatus(503); }
   });
   router.get(base + '/lessons', async (_req, res) => {

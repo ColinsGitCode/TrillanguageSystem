@@ -616,3 +616,58 @@ test('card positions read only numbering peers, reuse only verified metadata and
   await change('withdraw', root, 'before', added);
   await label(2);
 });
+
+test('catalog search scopes to its collection, matches across languages and keeps strict CSP', async t => {
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'nursery-search-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  const publish = async (slug, title, cue, ja, en) => {
+    const dir = path.join(tmp, slug);
+    await fixture(dir, slug, title, 1);
+    const file = path.join(dir, 'lesson.json');
+    const data = JSON.parse(await fs.readFile(file));
+    const u = data.units[0];
+    u.cue = cue;
+    u.ja = ja;
+    u.reading = 'てすと';
+    if (en) {
+      u.parallel = { en, ruby: [ja] };
+      await fs.copyFile(path.join(dir, 'audio', u.id + '-normal.wav'), path.join(dir, 'audio', u.id + '-en.wav'));
+      u.audio.en = { ...u.audio.normal };
+    }
+    u.fullCard = { title: title + '卡', point: cue, structure: 'A', scene: 'S', usage: 'U', mistakes: ['M'], examples: [{ id: u.id, zh: cue }] };
+    await fs.writeFile(file, JSON.stringify(data));
+    const { digest } = await inspect(dir);
+    await change('publish', root, slug, digest, dir);
+  };
+  await publish('sick-demo', '请假演示', '发烧请假', 'ねつがあります', 'I have a fever.');
+  await publish('life-hair', '理发演示', '刘海剪短', 'まえがみをきる', 'Trim the bangs.');
+
+  const app = express();
+  app.use(createNurseryHandbookRouter({ mode: 'owner' }, { env: { NURSERY_HANDBOOK_ENABLED: 'true', TEXTBOOK_SOURCE_ROOT: root } }));
+  const srv = app.listen(0, '127.0.0.1');
+  await once(srv, 'listening');
+  t.after(() => new Promise(r => srv.close(r)));
+  const origin = 'http://127.0.0.1:' + srv.address().port;
+
+  const catalogRes = await fetch(origin + '/handbook/nursery/lessons');
+  assert.doesNotMatch(catalogRes.headers.get('Content-Security-Policy'), /unsafe-inline|connect-src/);
+  const catalogHtml = await catalogRes.text();
+  assert.match(catalogHtml, /id="catalog-search-index"/);
+  assert.match(catalogHtml, /发烧请假/);
+  assert.doesNotMatch(catalogHtml, /刘海剪短/);
+
+  const zhHit = await (await fetch(origin + '/handbook/nursery/search?q=' + encodeURIComponent('发烧'))).json();
+  assert.equal(zhHit.total, 1);
+  assert.equal(zhHit.results[0].slug, 'sick-demo');
+  assert.equal(zhHit.results[0].cardUrl, '/lesson-card/sick-demo/word-031');
+
+  const enHit = await (await fetch(origin + '/handbook/life/search?q=bangs')).json();
+  assert.equal(enHit.total, 1);
+  assert.equal(enHit.results[0].slug, 'life-hair');
+
+  // Cross-collection isolation: nursery search must not return life-hair.
+  const cross = await (await fetch(origin + '/handbook/nursery/search?q=bangs')).json();
+  assert.equal(cross.total, 0);
+});

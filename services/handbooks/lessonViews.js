@@ -2,6 +2,7 @@
 
 const { nursery, forSlug, groupOf } = require('./collections');
 const { escape, page, header, chevron } = require('./lessonShell');
+const { buildSearchIndex } = require('./catalogSearch');
 
 // Scene and grammar lessons are numbered separately, so publishing a scene lesson never renumbers a grammar lesson.
 const lessonGroups = [{ key: 'scene', label: '场景与表达', short: '场景' }, { key: 'grammar', label: '语法', short: '语法' }];
@@ -77,6 +78,13 @@ function catalog(lessons, saved = null, scope = nursery) {
     // Filled in by the catalog script from where this browser last read; hidden otherwise.
     '<a class="course-resume surface" data-resume hidden href="' + home + '"><span class="course-resume-label">接着学</span>' +
     '<span class="course-resume-title" data-resume-title></span><span class="course-resume-place" data-resume-place></span>' + chevron + '</a>' +
+    (lessons.length ? '<div class="catalog-search surface" data-catalog-search-box>' +
+      '<label class="catalog-search-field"><span class="catalog-search-label">跨课搜句</span>' +
+      '<input type="search" placeholder="输入中文、日语或英语关键词（如：发烧、刘海、予約）" aria-label="跨课搜索句子" autocomplete="off" /></label>' +
+      '<button type="button" class="catalog-search-clear" data-catalog-search-clear hidden>清空</button>' +
+      '<span class="catalog-search-status" role="status"></span></div>' +
+      '<section class="catalog-search-results" data-catalog-search-results hidden aria-live="polite"></section>' +
+      '<script type="application/json" id="catalog-search-index">' + buildSearchIndex(lessons, scope) + '</script>' : '') +
     '<section aria-labelledby="courses"><h2 id="courses">课程目录 <small>（' + lessons.length + ' 门）</small></h2>' +
     (groups.length > 1 ? '<nav class="topic-links" aria-label="按类别跳转">' +
       groups.map(g => '<a href="#lessons-' + g.key + '">' + g.label + '（' + g.lessons.length + '）</a>').join('') + '</nav>' : '') +
@@ -108,6 +116,7 @@ function savedList(rows, lessons, scope = nursery, digests = null) {
   const courses = new Map(lessons.map(l => [l.slug, l]));
   return page('还想练清单', 'saved', header(scope.title + ' / 个人工作区', '还想练', '<b data-saved-count>' + rows.length +
     '</b> 句 · 最近标记的在前') +
+    (rows.length ? '<div class="saved-practice-bar"><a class="saved-practice-link" href="/practice?source=saved&amp;scope=' + scope.key + '">去「练一句」抽测清单' + chevron + '</a></div>' : '') +
     '<p class="surface handbook-empty" data-empty' + (rows.length ? ' hidden' : '') + '>清单还是空的。<a href="' + home + '">选一门课</a>，展开句子并点「还想练」，就能在这里找到。</p>' +
     rows.map(r => {
       const course = courses.get(r.slug);
