@@ -9,6 +9,29 @@ const MAX_ANSWER = 500;
 const DAY_MS = 86_400_000;
 const LANGUAGES = { ja: '日语', en: '英语' };
 const RATINGS = new Set(['independent', 'keep_practicing']);
+const SAVED_SCOPES = new Set(['all', 'nursery', 'life']);
+
+function savedCueLine(value) {
+  return cardLine(String(value || '').replace(/^(?:你说|老师说|理发师|店员|客服)[：:]\s*/u, ''), 240);
+}
+
+function savedMaterialFor(item, language) {
+  const inLanguage = language === 'ja' ? /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u : /[A-Za-z]/u;
+  const pickReference = unit => (language === 'ja' ? cardLine(unit?.ja, 350) : cardLine(unit?.parallel?.en, 350));
+  const rawList = [item.unit, ...(item.relatedUnits || [])];
+  const examples = [];
+  for (const unit of rawList) {
+    const cue = savedCueLine(unit?.originalZh || unit?.cue);
+    const reference = pickReference(unit);
+    if (!/\p{Script=Han}/u.test(cue) || !inLanguage.test(reference)) continue;
+    if (examples.some(row => row.cue === cue)) continue;
+    examples.push({ cue, reference });
+    if (examples.length >= 6) break;
+  }
+  if (!examples.length) return null;
+  const target = examples[0].reference.slice(0, 200);
+  return { target, examples, usedCues: [], source: 'saved' };
+}
 
 function fail(status, code, message) {
   throw Object.assign(new Error(message), { status, code });
@@ -80,7 +103,13 @@ async function callJson(instructions, input) {
   return JSON.parse(response.text);
 }
 
-function createSentencePracticeService({ db, runWrite = async operation => operation(), ask = callJson, now = () => new Date() }) {
+function createSentencePracticeService({
+  db,
+  runWrite = async operation => operation(),
+  ask = callJson,
+  now = () => new Date(),
+  loadSavedUnits = async () => [],
+}) {
   const select = db.prepare('SELECT * FROM sentence_practice_attempts WHERE id = ?');
   const selectCard = db.prepare("SELECT * FROM generations WHERE id = ? AND card_type = 'trilingual'");
   const selectCards = db.prepare("SELECT * FROM generations WHERE card_type = 'trilingual' ORDER BY RANDOM() LIMIT 40");
@@ -109,12 +138,26 @@ function createSentencePracticeService({ db, runWrite = async operation => opera
     return row;
   }
 
-  async function issue({ language, generationId, previousId } = {}) {
+  async function savedSummary() {
+    const items = await Promise.resolve(loadSavedUnits('all')).catch(() => []);
+    let ja = 0;
+    let en = 0;
+    const byScope = { nursery: 0, life: 0 };
+    for (const item of items) {
+      if (savedMaterialFor(item, 'ja')) ja += 1;
+      if (savedMaterialFor(item, 'en')) en += 1;
+      if (item.scope === 'life') byScope.life += 1;
+      else byScope.nursery += 1;
+    }
+    return { total: items.length, ja, en, byScope };
+  }
+
+  async function issue({ language, generationId, previousId, source = 'cards', scope = 'all' } = {}) {
     if (typeof language !== 'string' || !Object.hasOwn(LANGUAGES, language)) {
       fail(400, 'PRACTICE_LANGUAGE', '请选择日语或英语。');
     }
     let material;
-    let sourceId;
+    let sourceId = null;
     let example;
     let scene = '三语卡 · 例句场景';
     if (previousId) {
@@ -122,6 +165,7 @@ function createSentencePracticeService({ db, runWrite = async operation => opera
       if (!previous.answer || previous.language !== language) fail(409, 'PRACTICE_NEXT', '请先完成同一种语言的作答。');
       sourceId = previous.generation_id;
       material = JSON.parse(previous.material_json);
+      if (material.source === 'saved') scene = previous.scene;
       example = material.examples.find(row => !material.usedCues.includes(row.cue));
       if (!example) {
         try {
@@ -143,6 +187,20 @@ function createSentencePracticeService({ db, runWrite = async operation => opera
           fail(503, 'PRACTICE_SCENE_UNAVAILABLE', '新场景暂时没能生成。可以重试，已完成的作答仍在记录里。');
         }
       }
+    } else if (source === 'saved') {
+      const safeScope = SAVED_SCOPES.has(scope) ? scope : 'all';
+      const savedItems = await Promise.resolve(loadSavedUnits(safeScope)).catch(() => []);
+      const candidates = savedItems
+        .map(item => ({ item, material: savedMaterialFor(item, language) }))
+        .filter(entry => Boolean(entry.material));
+      if (!candidates.length) {
+        fail(404, 'PRACTICE_NO_SAVED', '「还想练」清单里还没有可用的' + LANGUAGES[language] + '句子，去课程里标记几句或切回三语卡练习吧。');
+      }
+      const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+      material = chosen.material;
+      sourceId = null;
+      example = material.examples[0];
+      scene = ('还想练 · ' + (chosen.item.courseTitle || chosen.item.slug) + (chosen.item.unit?.topic ? ' · ' + chosen.item.unit.topic : '')).slice(0, 90);
     } else {
       if (generationId !== undefined && (!Number.isSafeInteger(generationId) || generationId < 1)) {
         fail(400, 'PRACTICE_CARD_ID', '卡片编号不正确。');
@@ -221,7 +279,7 @@ function createSentencePracticeService({ db, runWrite = async operation => opera
     return attemptView(find(id));
   }
 
-  return { issue, submit, assess, history: () => recent.all().map(attemptView) };
+  return { issue, submit, assess, savedSummary, history: () => recent.all().map(attemptView) };
 }
 
 module.exports = { createSentencePracticeService };

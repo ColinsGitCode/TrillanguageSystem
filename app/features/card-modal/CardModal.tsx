@@ -248,6 +248,7 @@ export function CardModal({
   const [lessonMaskMode, setLessonMaskMode] = useState<LessonMaskMode>(() => (
     typeof window !== 'undefined' ? readStoredLessonMaskMode() : 'off'
   ));
+  const [cardMaskMode, setCardMaskMode] = useState<LessonMaskMode>('off');
   const [shadowLoop, setShadowLoop] = useState(false);
   const shadowLoopRef = useRef(false);
   shadowLoopRef.current = shadowLoop;
@@ -287,17 +288,24 @@ export function CardModal({
   ), [cardQuery.data?.markdown, selection.cardType]);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   // With translations or Japanese covered, a tap on one uncovers just that line.
+  const activeMaskMode = lesson ? lessonMaskMode : cardMaskMode;
   useEffect(() => {
-    if (!scrollRoot || !lesson || lessonMaskMode === 'off') return undefined;
-    const selector = lessonMaskMode === 'zh' ? '.lesson-card-zh' : '.lesson-card-ja';
+    if (!scrollRoot || activeMaskMode === 'off') return undefined;
+    const selector = lesson
+      ? (activeMaskMode === 'zh' ? '.lesson-card-zh' : '.lesson-card-ja')
+      : (activeMaskMode === 'zh'
+        ? '.card-summary-cell.lang-zh > p, li[data-card-field="zh"] > .card-field-body, h2[data-section-lang="zh"] + ul > li > .card-field-body'
+        : '.card-summary-cell.lang-ja > p, li[data-card-field="ja"] > .card-field-body, h2[data-section-lang="ja"] + ul > li[data-card-field="translation"] > .card-field-body, h2[data-section-lang="ja"] + ul > li[data-card-field="example"] > .card-field-body');
     const reveal = (event: MouseEvent) => {
       if (window.getSelection()?.isCollapsed === false) return;
-      const line = event.target instanceof Element ? event.target.closest(selector) : null;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('button, a')) return;
+      const line = target?.closest(selector) || null;
       if (line) line.classList.toggle('is-revealed');
     };
     scrollRoot.addEventListener('click', reveal);
     return () => scrollRoot.removeEventListener('click', reveal);
-  }, [scrollRoot, lesson, lessonMaskMode]);
+  }, [scrollRoot, lesson, activeMaskMode]);
   const cycleLessonMaskMode = () => {
     const next: LessonMaskMode = lessonMaskMode === 'off' ? 'zh' : lessonMaskMode === 'zh' ? 'ja' : 'off';
     setLessonMaskMode(next);
@@ -305,6 +313,36 @@ export function CardModal({
     scrollRoot?.querySelectorAll('.lesson-card-zh.is-revealed, .lesson-card-ja.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
     titleRef.current?.querySelectorAll('.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
   };
+  const cycleCardMaskMode = () => {
+    const next: LessonMaskMode = cardMaskMode === 'off' ? 'zh' : cardMaskMode === 'zh' ? 'ja' : 'off';
+    setCardMaskMode(next);
+    scrollRoot?.querySelectorAll('.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
+  };
+  useEffect(() => {
+    if (lesson || tab !== 'content' || !scrollRoot) return undefined;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (overlayStateRef.current.confirmDelete || overlayStateRef.current.knowledgeDraft || overlayStateRef.current.noteDraft || overlayStateRef.current.toolbar) return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('input, textarea, select, [contenteditable="true"], .manual-tag-dialog, .pronunciation-popover, .csa-gen-menu')) return;
+      const key = event.key.toLowerCase();
+      if (key === 'h') {
+        event.preventDefault();
+        cycleCardMaskMode();
+      } else if (key === 'r') {
+        event.preventDefault();
+        toggleReadings();
+      } else if (event.key === ' ' && !target?.closest('button, a')) {
+        const btn = scrollRoot.querySelector<HTMLButtonElement>('.card-summary-voice.lang-ja, h2[data-section-lang="ja"] + ul .audio-btn, .audio-btn');
+        if (btn) { event.preventDefault(); btn.click(); }
+      } else if (key === 'e') {
+        const btn = scrollRoot.querySelector<HTMLButtonElement>('.card-summary-voice.lang-en, h2[data-section-lang="en"] + ul .audio-btn');
+        if (btn) { event.preventDefault(); btn.click(); }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
   const getContentRoot = useCallback(() => contentRef.current, []);
   // Structured examples sit beside the Markdown. Read-only course selections can span both.
   const selectionRoot = () => lesson?.lead?.ruby
@@ -975,7 +1013,7 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && lessonMaskMode === 'zh' || undefined} data-hide-lesson-ja={lesson && lessonMaskMode === 'ja' || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
+      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && lessonMaskMode === 'zh' || undefined} data-hide-lesson-ja={lesson && lessonMaskMode === 'ja' || undefined} data-hide-card-zh={!lesson && cardMaskMode === 'zh' || undefined} data-hide-card-ja={!lesson && cardMaskMode === 'ja' || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
             <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={lesson && lessonMaskMode !== 'off' ? undefined : displayTitle}>{lesson && lessonTitleSub
@@ -1037,18 +1075,32 @@ export function CardModal({
               <PracticeEntry generationId={generationId} />
             )}
             {tab === 'content' && !lesson && (
-              <button
-                className="reading-toggle-button"
-                type="button"
-                aria-label={showReadings ? '隐藏注音' : '显示注音'}
-                title={showReadings ? '隐藏注音' : '显示注音'}
-                aria-pressed={showReadings}
-                data-testid="card-reading-toggle"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={toggleReadings}
-              >
-                <Languages aria-hidden="true" /> {showReadings ? '隐藏注音' : '显示注音'}
-              </button>
+              <>
+                <button
+                  className="reading-toggle-button"
+                  type="button"
+                  aria-label={showReadings ? '隐藏注音' : '显示注音'}
+                  title={showReadings ? '隐藏注音 (快捷键 R)' : '显示注音 (快捷键 R)'}
+                  aria-pressed={showReadings}
+                  data-testid="card-reading-toggle"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={toggleReadings}
+                >
+                  <Languages aria-hidden="true" /> {showReadings ? '隐藏注音' : '显示注音'}
+                </button>
+                <button
+                  className="reading-toggle-button card-recall-toggle"
+                  type="button"
+                  aria-pressed={cardMaskMode !== 'off'}
+                  aria-label={cardMaskMode === 'off' ? '自测遮罩：关闭，点击切换为遮住中文' : cardMaskMode === 'zh' ? '自测遮罩：遮住中文，点击切换为遮住日语' : '自测遮罩：遮住日语，点击恢复全部显示'}
+                  title="自测模式：全显 → 遮中文 → 遮日语 (快捷键 H)"
+                  data-testid="card-recall-toggle"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={cycleCardMaskMode}
+                >
+                  <EyeOff aria-hidden="true" /> {cardMaskMode === 'off' ? '自测' : cardMaskMode === 'zh' ? '遮中' : '遮日'}
+                </button>
+              </>
             )}
             {tab === 'content' && !readOnly && (
               <button
@@ -1109,9 +1161,9 @@ export function CardModal({
                 onPointerOver={(event) => { if (event.pointerType === 'mouse') prefetchExampleAudio(event.target); }}
                 onFocusCapture={(event) => prefetchExampleAudio(event.target)}
               >
-                {lesson && lessonMaskMode !== 'off' && (
+                {activeMaskMode !== 'off' && (
                   <p className="lesson-card-tools-hint">
-                    {lessonMaskMode === 'zh' ? '中文已遮住，点一下灰条就能看。' : '日语已遮住，看提示开口说或点朗读盲听，点灰条核对。'}
+                    {activeMaskMode === 'zh' ? '中文已遮住，点一下灰条就能看（快捷键 H 切换）。' : '日语已遮住，看提示开口说或点朗读盲听，点灰条核对（快捷键 H 切换）。'}
                   </p>
                 )}
                 {lesson?.lead && (

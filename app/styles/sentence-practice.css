@@ -50,6 +50,9 @@
   border-color: color-mix(in srgb, var(--color-practice-action) 45%, var(--color-border));
 }
 .practice-language { display: inline-flex; gap: 3px; }
+.practice-source { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+.practice-saved-hint { margin-top: 10px; color: var(--color-text-secondary); font-size: 14px; line-height: 1.55; }
+.practice-saved-hint a { color: var(--color-practice-action); text-underline-offset: .2em; }
 .practice-start {
   border-block: 1px solid var(--color-border);
   padding: 12px 0;

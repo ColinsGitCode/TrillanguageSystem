@@ -1256,8 +1256,17 @@ html:has(.lesson-card-host), body:has(.lesson-card-host) { background: transpare
 .lesson-card-tools-hint { margin: -10px 0 -14px; color: var(--color-text-tertiary); font-size: 12px; }
 /* Covered translations or Japanese keep their length, so the card does not jump when uncovered. */
 .react-card-modal[data-hide-lesson-zh] .lesson-card-zh:not(.is-revealed),
-.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed) { color: transparent; background: var(--color-bg-muted); border-radius: var(--radius-sm); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed) rt { visibility: hidden; }
+.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed),
+.react-card-modal[data-hide-card-zh] .card-summary-cell.lang-zh > p:not(.is-revealed),
+.react-card-modal[data-hide-card-zh] li[data-card-field="zh"] > .card-field-body:not(.is-revealed),
+.react-card-modal[data-hide-card-zh] h2[data-section-lang="zh"] + ul > li > .card-field-body:not(.is-revealed),
+.react-card-modal[data-hide-card-ja] .card-summary-cell.lang-ja > p:not(.is-revealed),
+.react-card-modal[data-hide-card-ja] li[data-card-field="ja"] > .card-field-body:not(.is-revealed),
+.react-card-modal[data-hide-card-ja] h2[data-section-lang="ja"] + ul > li[data-card-field="translation"] > .card-field-body:not(.is-revealed),
+.react-card-modal[data-hide-card-ja] h2[data-section-lang="ja"] + ul > li[data-card-field="example"] > .card-field-body:not(.is-revealed) { color: transparent; background: var(--color-bg-muted); border-radius: var(--radius-sm); cursor: pointer; -webkit-user-select: none; user-select: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.react-card-modal[data-hide-lesson-ja] .lesson-card-ja:not(.is-revealed) rt,
+.react-card-modal[data-hide-card-ja] :is(.card-summary-cell.lang-ja > p, li[data-card-field="ja"] > .card-field-body, h2[data-section-lang="ja"] + ul > li > .card-field-body):not(.is-revealed) :is(rt, small, .pronunciation-token, .pronunciation-reading) { color: transparent; visibility: hidden; }
+.react-card-modal[data-hide-card-ja] .card-field-body:not(.is-revealed) .audio-btn { color: var(--color-text-primary); visibility: visible; }
 @media (max-width: 960px), (pointer: coarse) {
   .lesson-shortcut-bar { display: none; }
 }

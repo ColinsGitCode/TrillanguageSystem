@@ -94,3 +94,62 @@ test('feedback failures and scored replies keep the answer without overwriting, 
   assert.equal((await service.submit(p.id, answer)).suggestion, '送っていただけますか。');
   assert.equal(service.history()[0].selfAssessment, 'keep_practicing');
 });
+
+test('saved handbook source issues ja and en prompts without leaking reference and supports scenario continuation', async t => {
+  const db = new Database(':memory:');
+  db.exec(fs.readFileSync(path.join(__dirname, '../../database/schema.sql'), 'utf8'));
+  db.exec('PRAGMA foreign_keys = ON');
+  t.after(() => db.close());
+
+  const savedUnits = [
+    {
+      slug: 'life-haircut',
+      scope: 'life',
+      courseTitle: '去理发店',
+      unit: {
+        id: '006',
+        topic: '整体长度',
+        cue: '你说：整体大概剪短两到三厘米就行。',
+        originalZh: '整体大概剪短两到三厘米就行。',
+        ja: '全体的に二、三センチくらい短くしてください。',
+        parallel: { en: 'Could you take about two to three centimeters off all over?' },
+      },
+      relatedUnits: [
+        {
+          id: '007',
+          cue: '你说：请尽量保持现在的发型轮廓。',
+          originalZh: '请尽量保持现在的发型轮廓。',
+          ja: '今の形をキープして整えてください。',
+          parallel: { en: 'Please keep the current shape and tidy it up.' },
+        },
+      ],
+    },
+  ];
+
+  const service = createSentencePracticeService({
+    db,
+    loadSavedUnits: async scope => (scope === 'nursery' ? [] : savedUnits),
+    ask: async () => ({ feedback: '自然而且礼貌。', suggestion: '' }),
+  });
+
+  const summary = await service.savedSummary();
+  assert.deepEqual(summary, { total: 1, ja: 1, en: 1, byScope: { nursery: 0, life: 1 } });
+
+  await assert.rejects(service.issue({ language: 'ja', source: 'saved', scope: 'nursery' }), { code: 'PRACTICE_NO_SAVED' });
+
+  const prompt = await service.issue({ language: 'ja', source: 'saved', scope: 'life' });
+  assert.equal(prompt.generationId, null);
+  assert.match(prompt.scene, /还想练 · 去理发店/);
+  assert.equal(prompt.cue, '整体大概剪短两到三厘米就行。');
+  assert.equal(prompt.reference_answer, undefined);
+
+  const answered = await service.submit(prompt.id, '全体的に二センチくらい短くしてください。');
+  assert.equal(answered.feedback, '自然而且礼貌。');
+
+  const next = await service.issue({ language: 'ja', previousId: prompt.id });
+  assert.equal(next.cue, '请尽量保持现在的发型轮廓。');
+
+  const enPrompt = await service.issue({ language: 'en', source: 'saved' });
+  assert.equal(enPrompt.language, 'en');
+  assert.equal(enPrompt.cue, '整体大概剪短两到三厘米就行。');
+});

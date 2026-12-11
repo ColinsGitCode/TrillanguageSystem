@@ -6,18 +6,24 @@ import { ProductShell } from '../../components/ProductShell';
 import {
   practiceApi, usePracticeAccess,
   type PracticeAttempt, type PracticeLanguage, type PracticePrompt, type PracticeRating,
+  type PracticeSavedScope, type PracticeSource,
 } from './practice-api';
 
 const languages = { ja: '日语', en: '英语' } as const;
 const ratings: Record<PracticeRating, string> = { independent: '能独立表达', keep_practicing: '还要练' };
 const historyKey = ['sentence-practice', 'history'] as const;
+const savedSummaryKey = ['sentence-practice', 'saved-summary'] as const;
 
 export function SentencePracticePage() {
   const [params] = useSearchParams();
   const sourceCard = params.has('card') ? Number(params.get('card')) : undefined;
+  const initialSource: PracticeSource = !sourceCard && params.get('source') === 'saved' ? 'saved' : 'cards';
+  const rawScope = params.get('scope');
+  const savedScope: PracticeSavedScope = rawScope === 'nursery' || rawScope === 'life' ? rawScope : 'all';
   const access = usePracticeAccess();
   const queryClient = useQueryClient();
   const [language, setLanguage] = useState<PracticeLanguage>('ja');
+  const [source, setSource] = useState<PracticeSource>(initialSource);
   const [prompt, setPrompt] = useState<PracticePrompt | null>(null);
   const [attempt, setAttempt] = useState<PracticeAttempt | null>(null);
   const [draft, setDraft] = useState('');
@@ -25,6 +31,10 @@ export function SentencePracticePage() {
   const [saveNotice, setSaveNotice] = useState('');
   const history = useQuery({
     queryKey: historyKey, queryFn: practiceApi.history, enabled: Boolean(access.data && showHistory),
+  });
+  const savedSummary = useQuery({
+    queryKey: savedSummaryKey, queryFn: practiceApi.savedSummary, enabled: Boolean(access.data && !sourceCard),
+    staleTime: 30_000,
   });
 
   const issue = useMutation({
@@ -56,13 +66,17 @@ export function SentencePracticePage() {
   const busy = issue.isPending || submit.isPending || assess.isPending;
   const error = issue.error || submit.error || assess.error;
 
-  function start(nextLanguage: PracticeLanguage = language, previous?: PracticeAttempt, fromCard = true) {
+  function start(nextLanguage: PracticeLanguage = language, previous?: PracticeAttempt, fromCard = true, nextSource: PracticeSource = source) {
     submit.reset();
     assess.reset();
     setSaveNotice('');
     issue.mutate({
       language: previous?.language ?? nextLanguage,
-      ...(previous ? { previousId: previous.id } : fromCard && sourceCard !== undefined ? { generationId: sourceCard } : {}),
+      ...(previous
+        ? { previousId: previous.id }
+        : fromCard && sourceCard !== undefined
+          ? { generationId: sourceCard }
+          : { source: nextSource, ...(nextSource === 'saved' ? { scope: savedScope } : {}) }),
     });
   }
 
@@ -74,6 +88,14 @@ export function SentencePracticePage() {
       setLanguage(nextLanguage);
     }
   }
+
+  function chooseSource(nextSource: PracticeSource) {
+    if (nextSource === source) return;
+    setSource(nextSource);
+    issue.reset();
+    if (prompt) start(language, undefined, false, nextSource);
+  }
+  const savedAvailable = savedSummary.data ? savedSummary.data.saved[language] : null;
 
   return (
     <ProductShell active="factory" title="练一句" focusMode>
@@ -105,13 +127,40 @@ export function SentencePracticePage() {
         {access.isError && <p role="alert">暂时无法读取工作区。 <button type="button" onClick={() => void access.refetch()}>重试</button></p>}
         {access.data === false && <p>练一句仅在个人工作区可用。</p>}
 
+        {access.data && !sourceCard && (
+          <div className="practice-source" role="group" aria-label="题库来源">
+            <button
+              type="button"
+              aria-pressed={source === 'cards'}
+              disabled={busy || Boolean(prompt && !attempt && draft.trim())}
+              onClick={() => chooseSource('cards')}
+            >
+              三语卡库
+            </button>
+            <button
+              type="button"
+              aria-pressed={source === 'saved'}
+              disabled={busy || Boolean(prompt && !attempt && draft.trim())}
+              onClick={() => chooseSource('saved')}
+            >
+              还想练清单{savedSummary.data ? ` (${savedSummary.data.saved[language]})` : ''}
+            </button>
+          </div>
+        )}
+
         {access.data && !prompt && (
           <div className="practice-start">
-            <span>{sourceCard ? '来自三语卡' : '今天练一句'} · {languages[language]}</span>
-            <button type="button" className="practice-primary" disabled={busy} onClick={() => start()}>
+            <span>{sourceCard ? '来自三语卡' : source === 'saved' ? '来自「还想练」清单' : '今天练一句'} · {languages[language]}</span>
+            <button type="button" className="practice-primary" disabled={busy || (source === 'saved' && savedAvailable === 0)} onClick={() => start()}>
               {issue.isPending ? '正在准备场景…' : '开始练习'} <ArrowRight aria-hidden="true" />
             </button>
           </div>
+        )}
+
+        {access.data && !prompt && source === 'saved' && savedAvailable === 0 && (
+          <p className="practice-saved-hint">
+            当前「还想练」清单还没有可用的{languages[language]}句子。去 <a href="/handbook/nursery/lessons">保育园日语</a> 或 <a href="/handbook/life/lessons">生活日语</a> 标记几句，或先切回「三语卡库」练习。
+          </p>
         )}
 
         {access.data && prompt && (
