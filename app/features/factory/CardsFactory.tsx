@@ -23,7 +23,7 @@ import {
   shellStatusForJob,
   type LibraryMode,
 } from './cards-factory-model';
-import type { CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from '../../lib/cards/types';
+import type { CardModalNavigation, CardSelection, CardType, DuplicateCardSummary, FolderFile, GenerationJob, SourceMode } from '../../lib/cards/types';
 
 const QuickComposer = lazy(() => import('./QuickComposer').then(module => ({ default: module.QuickComposer })));
 const QueuePanel = lazy(() => import('./QueuePanel').then(module => ({ default: module.QueuePanel })));
@@ -49,6 +49,7 @@ export function CardsFactory() {
     setDefaultFolder(folder);
   }, []);
   const [selectedCard, setSelectedCard] = useState<CardSelection | null>(null);
+  const [cardSequence, setCardSequence] = useState<CardSelection[]>([]);
   const [queueOpen, setQueueOpen] = useState(false);
   const [composerOpen, setComposerOpen] = useState(false);
   const composerTriggerRef = useRef<HTMLButtonElement>(null);
@@ -436,20 +437,24 @@ export function CardsFactory() {
     },
     onError: (error) => setNotice(`加入今日失败：${error.message}`),
   });
-  const openFile = (file: FolderFile) => {
+  const openCard = (card: CardSelection, sequence: CardSelection[] = []) => {
+    setSelectedCard(card);
+    setCardSequence(sequence);
+  };
+  const openFile = (file: FolderFile, sequence: CardSelection[] = []) => {
     const baseName = file.sourceBaseFilename || file.file.replace(/\.html$/i, '');
-    setSelectedCard({
+    openCard({
       folder: file.sourceFolder || selectedFolder,
       baseName,
       title: file.title || baseName,
       cardType: cardTypeOf(file),
       generationId: file.generationId,
-    });
+    }, sequence);
   };
 
   const openDuplicateCard = (card: DuplicateCardSummary) => {
     setSelectedFolder(card.folderName);
-    setSelectedCard({
+    openCard({
       folder: card.folderName,
       baseName: card.baseFilename,
       title: card.phrase,
@@ -461,7 +466,7 @@ export function CardsFactory() {
   const openGeneratedResult = (job: GenerationJob) => {
     if (!job.resultFolder || !job.resultBaseFilename) return;
     setSelectedFolder(job.resultFolder);
-    setSelectedCard({
+    openCard({
       folder: job.resultFolder,
       baseName: job.resultBaseFilename,
       title: job.phraseNormalized || job.resultBaseFilename,
@@ -469,6 +474,36 @@ export function CardsFactory() {
     });
     setQueueRoute(false);
   };
+
+  const modalNavigation = useMemo<CardModalNavigation | undefined>(() => {
+    if (!selectedCard || cardSequence.length < 2) return undefined;
+    const idx = cardSequence.findIndex((item) => item.folder === selectedCard.folder && item.baseName === selectedCard.baseName);
+    if (idx < 0) return undefined;
+    const prev = cardSequence[idx - 1] || null;
+    const next = cardSequence[idx + 1] || null;
+    return {
+      position: idx + 1,
+      total: cardSequence.length,
+      prevTitle: prev?.title || null,
+      nextTitle: next?.title || null,
+      onPrev: prev ? () => setSelectedCard(prev) : null,
+      onNext: next ? () => setSelectedCard(next) : null,
+    };
+  }, [selectedCard, cardSequence]);
+
+  useEffect(() => {
+    if (!selectedCard || cardSequence.length < 2) return;
+    const idx = cardSequence.findIndex((item) => item.folder === selectedCard.folder && item.baseName === selectedCard.baseName);
+    if (idx < 0) return;
+    for (const near of [cardSequence[idx - 1], cardSequence[idx + 1]]) {
+      if (!near) continue;
+      void queryClient.prefetchQuery({
+        queryKey: ['card', near.folder, near.baseName],
+        queryFn: () => cardsApi.card(near),
+        staleTime: 60_000,
+      });
+    }
+  }, [selectedCard, cardSequence, queryClient]);
 
   const healthServices = Array.isArray(healthQuery.data?.services)
     ? healthQuery.data.services
@@ -569,7 +604,7 @@ export function CardsFactory() {
               todayCardsQuery={todayCardsQuery}
               filesQuery={filesQuery}
               openFile={openFile}
-              onOpenCard={setSelectedCard}
+              onOpenCard={openCard}
             />
           </section>
           {composerOpen && (
@@ -608,7 +643,13 @@ export function CardsFactory() {
           onSelectJob={(jobId) => setQueueRoute(true, jobId)}
           onOpenResult={openGeneratedResult}
         /></Suspense>}
-        {selectedCard && <DeferredCardModal selection={selectedCard} onClose={() => setSelectedCard(null)} />}
+        {selectedCard && (
+          <DeferredCardModal
+            selection={selectedCard}
+            navigation={modalNavigation}
+            onClose={() => { setSelectedCard(null); setCardSequence([]); }}
+          />
+        )}
       </div>
     </ProductShell>
   );

@@ -30,7 +30,7 @@ import type {
   AnnotationTarget,
   CardAnnotation,
 } from '../../lib/cards/cards-api';
-import type { CardSelection, CardType } from '../../lib/cards/types';
+import type { CardModalNavigation, CardSelection, CardType } from '../../lib/cards/types';
 import { ApiError } from '../../lib/api/client';
 import { DialogSurface } from '../../components/overlays';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
@@ -151,10 +151,12 @@ const DeferredPronunciationCardContent = lazy(async () => {
   const module = await import('./PronunciationCardContent');
   return { default: module.PronunciationCardContent };
 });
+const DeferredCardModalPager = lazy(() => import('./CardModalPager').then((m) => ({ default: m.CardModalPager })));
 
 type Props = {
   selection: CardSelection;
   readOnly?: boolean;
+  navigation?: CardModalNavigation;
   onClose: () => void;
   restoreFocusTo?: HTMLElement | null;
 };
@@ -162,6 +164,7 @@ type Props = {
 export function CardModal({
   selection,
   readOnly = false,
+  navigation,
   onClose,
   restoreFocusTo = null,
 }: Props) {
@@ -343,6 +346,23 @@ export function CardModal({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+  const navigateLibraryCard = useCallback((go: () => void) => {
+    if (noteBusy || (noteDraft && noteDraft.text !== noteDraft.initialText)) {
+      showToast('请先保存或取消当前笔记修改再切卡');
+      focusNote();
+      return;
+    }
+    clearShadowTimer();
+    cardAudio.stop();
+    setToolbar(null);
+    setKnowledgeDraft(null);
+    setNoteDraft(null);
+    setCardMaskMode('off');
+    if (scrollRoot) scrollRoot.scrollTop = 0;
+    go();
+  }, [noteBusy, noteDraft, clearShadowTimer, cardAudio, scrollRoot]);
+
+  const cardPagerBlocked = Boolean(confirmDelete || knowledgeDraft || noteDraft || toolbar);
   const getContentRoot = useCallback(() => contentRef.current, []);
   // Structured examples sit beside the Markdown. Read-only course selections can span both.
   const selectionRoot = () => lesson?.lead?.ruby
@@ -1013,7 +1033,7 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-hide-lesson-zh={lesson && lessonMaskMode === 'zh' || undefined} data-hide-lesson-ja={lesson && lessonMaskMode === 'ja' || undefined} data-hide-card-zh={!lesson && cardMaskMode === 'zh' || undefined} data-hide-card-ja={!lesson && cardMaskMode === 'ja' || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
+      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-has-pager={!lesson && navigation && tab === 'content' ? '' : undefined} data-hide-lesson-zh={lesson && lessonMaskMode === 'zh' || undefined} data-hide-lesson-ja={lesson && lessonMaskMode === 'ja' || undefined} data-hide-card-zh={!lesson && cardMaskMode === 'zh' || undefined} data-hide-card-ja={!lesson && cardMaskMode === 'ja' || undefined} data-hide-lesson-readings={selection.lessonSource && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
         <header className="react-card-head">
           <div className="card-head-title">
             <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={lesson && lessonMaskMode !== 'off' ? undefined : displayTitle}>{lesson && lessonTitleSub
@@ -1236,6 +1256,17 @@ export function CardModal({
                   },
                 } : {}),
               }}
+            />
+          </Suspense>
+        )}
+
+        {!lesson && navigation && tab === 'content' && (
+          <Suspense fallback={null}>
+            <DeferredCardModalPager
+              navigation={navigation}
+              scrollRoot={scrollRoot}
+              disabled={cardPagerBlocked}
+              onNavigate={navigateLibraryCard}
             />
           </Suspense>
         )}

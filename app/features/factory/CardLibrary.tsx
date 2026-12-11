@@ -27,8 +27,8 @@ type CardLibraryProps = {
   foldersQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.folders>>>;
   todayCardsQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.todayCards>>>;
   filesQuery: UseQueryResult<Awaited<ReturnType<typeof cardsApi.files>>>;
-  openFile: (file: FolderFile) => void;
-  onOpenCard: (card: CardSelection) => void;
+  openFile: (file: FolderFile, sequence?: CardSelection[]) => void;
+  onOpenCard: (card: CardSelection, sequence?: CardSelection[]) => void;
 };
 
 // The card library: the selected date's cards or a title search across all
@@ -88,6 +88,23 @@ export function CardLibrary({
     () => filterAndSortFiles(files, cardSearch, cardSort),
     [cardSearch, cardSort, files],
   );
+  const folderSequence = useMemo<CardSelection[]>(() => visibleFiles.map(({ file, type }) => {
+    const baseName = file.sourceBaseFilename || file.file.replace(/\.html$/i, '');
+    return {
+      folder: file.sourceFolder || selectedFolder,
+      baseName,
+      title: file.title || baseName,
+      cardType: type,
+      generationId: file.generationId,
+    };
+  }), [visibleFiles, selectedFolder]);
+  const historySequence = useMemo<CardSelection[]>(() => (historyQuery.data?.records || []).map((record) => ({
+    folder: record.folder_name,
+    baseName: record.base_filename,
+    title: record.phrase,
+    cardType: record.card_type || 'trilingual',
+    generationId: record.id,
+  })), [historyQuery.data?.records]);
   const fileCountKnown = Boolean(filesQuery.data && (files.length || todayCardsQuery.isSuccess))
     || (!selectedFolder && !folders.length && foldersQuery.isSuccess && todayCardsQuery.isSuccess);
 
@@ -204,14 +221,8 @@ export function CardLibrary({
                   onRetry={() => void historyQuery.refetch()}
                   compact
                 />
-                {historyQuery.data?.records.map((record) => (
-                  <button key={record.id} type="button" className={`file-card type-${record.card_type || 'trilingual'}`} onClick={() => onOpenCard({
-                    folder: record.folder_name,
-                    baseName: record.base_filename,
-                    title: record.phrase,
-                    cardType: record.card_type || 'trilingual',
-                    generationId: record.id,
-                  })}>
+                {historyQuery.data?.records.map((record, index) => (
+                  <button key={record.id} type="button" className={`file-card type-${record.card_type || 'trilingual'}`} onClick={() => onOpenCard(historySequence[index], historySequence)}>
                     <span>{CARD_CONFIG[record.card_type || 'trilingual'].label}</span><strong>{record.phrase}</strong><small>{record.generation_date || record.folder_name}</small>
                   </button>
                 ))}
@@ -263,7 +274,7 @@ export function CardLibrary({
             ))}
             {visibleFiles.map(({ file, type }) => {
               return (
-                <button key={`${file.sourceFolder || selectedFolder}/${file.file}`} type="button" className={`file-card type-${type}`} onClick={() => openFile(file)}>
+                <button key={`${file.sourceFolder || selectedFolder}/${file.file}`} type="button" className={`file-card type-${type}`} onClick={() => openFile(file, folderSequence)}>
                   <span>{file.resurfacedToday ? '今日再次学习' : CARD_CONFIG[type].label}</span><strong>{file.title || file.file}</strong>
                 </button>
               );

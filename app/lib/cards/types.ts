@@ -124,6 +124,15 @@ export type LessonSentence = {
 
 export type LessonCardNeighbor = { id: string; title: string; slug?: string };
 
+export type CardModalNavigation = {
+  position: number;
+  total: number;
+  prevTitle: string | null;
+  nextTitle: string | null;
+  onPrev: (() => void) | null;
+  onNext: (() => void) | null;
+};
+
 export type CardSelection = {
   folder: string;
   baseName: string;
