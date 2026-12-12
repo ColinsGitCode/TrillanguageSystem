@@ -306,3 +306,35 @@ test('paging aborts the pending prefetch and releases completed audio blobs', as
   const { created, revoked } = await state();
   expect(revoked).toContain(created[0]);
 });
+
+test('course recall persists across cards but revealed lines and practice marks stay local to one sentence', async ({ page }) => {
+  const problems = watchPage(page);
+  await page.goto('/lesson-card/' + slug + '/morning-01');
+  const modal = page.locator('.react-card-modal');
+  const lead = page.getByRole('group', { name: '这一句', exact: true });
+  const zh = lead.locator('.lesson-lead-zh');
+  const mark = page.getByRole('button', { name: /标记.*还想练/ });
+  await expect(zh).toBeVisible();
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('m');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /自测遮罩：关闭/ }).click();
+  await zh.click();
+  await expect(zh).toHaveClass(/is-revealed/);
+  await expect(page.getByRole('group', { name: '例句1' }).locator('.lesson-lead-zh')).not.toHaveClass(/is-revealed/);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.lesson-card-position')).toHaveText('第 2 / 2 句');
+  await expect(modal).toHaveAttribute('data-hide-lesson-zh', 'true');
+  await expect(zh).not.toHaveClass(/is-revealed/);
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  await page.keyboard.press('h');
+  await expect(modal).toHaveAttribute('data-hide-lesson-ja', 'true');
+  await page.reload();
+  await expect(modal).toHaveAttribute('data-hide-lesson-ja', 'true');
+  await page.keyboard.press('ArrowLeft');
+  await expect(page.locator('.lesson-card-position')).toHaveText('第 1 / 2 句');
+  await expect(mark).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('m');
+  await expect(mark).toHaveAttribute('aria-pressed', 'false');
+  expect(problems).toEqual([]);
+});

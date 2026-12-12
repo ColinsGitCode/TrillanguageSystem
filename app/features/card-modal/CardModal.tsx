@@ -8,34 +8,17 @@ import {
   useRef,
   useState,
 } from 'react';
-import {
-  Highlighter,
-  EyeOff,
-  Languages,
-  X,
-} from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cardsApi, type AnnotationColor } from '../../lib/cards/cards-api';
-import { PracticeEntry } from '../practice/PracticeEntry';
 import type { CardModalNavigation, ReaderSelection } from '../../lib/cards/types';
 import { DialogSurface } from '../../components/overlays';
 import { markUiInteractionEnd } from '../../lib/performance';
 import { useCardSource } from './useCardSource';
-import { CardMoreMenu } from './CardMoreMenu';
-import { CARD_TYPE_LABEL } from './card-modal-model';
+import { CardModalHeader, useCardHeaderRefs, type CardTab } from './CardModalHeader';
+import { useCardReadingView } from './useCardReadingView';
 import { CardSelectionToolbar } from './CardSelectionToolbar';
 import { useCardSelection } from './useCardSelection';
 import { useSelectionCommands } from './useSelectionCommands';
-import {
-  DEFAULT_READINGS,
-  READINGS_KEYS,
-  readStoredLessonMaskMode,
-  readStoredShowReadings,
-  storeFlag,
-  storeLessonMaskMode,
-  type LessonMaskMode,
-  type ReadingsPreference,
-} from './card-view-preferences';
 import { useCardDialogKeyboard } from './useCardDialogKeyboard';
 import { useCardReaderCanary } from './useCardReaderCanary';
 import { useCardControls } from './useCardControls';
@@ -46,14 +29,9 @@ import '../../styles/card-modal.css';
 
 const DeferredLessonCardLead = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardLead })));
 const DeferredLessonCardPager = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardPager })));
-const DeferredLessonMarkButton = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonMarkButton })));
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
   return { default: module.IntelPanel };
-});
-const DeferredManualTagBar = lazy(async () => {
-  const module = await import('../manual-tags/ManualTagBar');
-  return { default: module.ManualTagBar };
 });
 const DeferredCardOpenRecorder = lazy(async () => {
   const module = await import('./CardEngagementMeta');
@@ -97,16 +75,17 @@ export function CardModal({
   restoreFocusTo = null,
 }: Props) {
   const queryClient = useQueryClient();
+  const source = useCardSource(selection, requestedReadOnly);
   const {
     lesson, libraryCard, markdown, record, generationId, readOnly, readingsKind, displayTitle,
-    lessonTitleMain, lessonTitleSub, summary, grammarSummary, outline, identity, audioUrl, loading, failed,
-  } = useCardSource(selection, requestedReadOnly);
+    summary, grammarSummary, outline, identity, audioUrl, loading, failed,
+  } = source;
   const onCloseRef = useRef(onClose);
   const overlayScope = useOverlayScope();
   const backdropRef = useRef<HTMLDivElement>(null);
   const tabsId = useId();
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const header = useCardHeaderRefs();
+  const { closeRef, titleRef } = header;
   const contentRef = useRef<HTMLDivElement>(null);
   // A course card opens on its title rather than the close button, so touch and mouse readers
   // do not see a focus ring on the close button; keyboard and screen readers still start inside.
@@ -118,10 +97,7 @@ export function CardModal({
   // is new on every return and the server can never dedupe it.
   const modalOpenIdRef = useRef('');
   if (!modalOpenIdRef.current) modalOpenIdRef.current = crypto.randomUUID();
-  const [tab, setTab] = useState<'content' | 'intel'>('content');
-  const [readingsPreference, setReadingsPreference] = useState<ReadingsPreference>(
-    () => (typeof window === 'undefined' ? DEFAULT_READINGS : readStoredShowReadings())
-  );
+  const [tab, setTab] = useState<CardTab>('content');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [pronunciationDetailTokenKey, setPronunciationDetailTokenKey] = useState<string | null>(null);
@@ -161,55 +137,16 @@ export function CardModal({
     },
   });
   const { selected, toolbar, captureSelection, handleContentContextMenuCapture, activateAnnotation } = textSelection;
-  const showReadings = readingsPreference[readingsKind];
-  const toggleReadings = () => {
-    const next = !showReadings;
-    setReadingsPreference((current) => ({ ...current, [readingsKind]: next }));
-    storeFlag(READINGS_KEYS[readingsKind], next);
-  };
-  const [lessonMaskMode, setLessonMaskMode] = useState<LessonMaskMode>(() => (
-    typeof window !== 'undefined' ? readStoredLessonMaskMode() : 'off'
-  ));
-  const [cardMaskMode, setCardMaskMode] = useState<LessonMaskMode>('off');
+  const view = useCardReadingView(readingsKind, backdropRef);
+  const { showReadings, toggleReadings, maskMode, cycleMask } = view;
   const cardReaderCanary = useCardReaderCanary(generationId, libraryCard?.cardType);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const audio = useCardAudio({ identity, audioUrl, scrollRoot, lesson, showToast });
-  // With translations or Japanese covered, a tap on one uncovers just that line.
-  const activeMaskMode = lesson ? lessonMaskMode : cardMaskMode;
-  useEffect(() => {
-    if (!scrollRoot || activeMaskMode === 'off') return undefined;
-    const selector = lesson
-      ? (activeMaskMode === 'zh' ? '.lesson-card-zh' : '.lesson-card-ja')
-      : (activeMaskMode === 'zh'
-        ? '.card-summary-cell.lang-zh > p, li[data-card-field="zh"] > .card-field-body, h2[data-section-lang="zh"] + ul > li > .card-field-body'
-        : '.card-summary-cell.lang-ja > p, li[data-card-field="ja"] > .card-field-body, h2[data-section-lang="ja"] + ul > li[data-card-field="translation"] > .card-field-body, h2[data-section-lang="ja"] + ul > li[data-card-field="example"] > .card-field-body');
-    const reveal = (event: MouseEvent) => {
-      if (window.getSelection()?.isCollapsed === false) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('button, a')) return;
-      const line = target?.closest(selector) || null;
-      if (line) line.classList.toggle('is-revealed');
-    };
-    scrollRoot.addEventListener('click', reveal);
-    return () => scrollRoot.removeEventListener('click', reveal);
-  }, [scrollRoot, lesson, activeMaskMode]);
-  const cycleLessonMaskMode = () => {
-    const next: LessonMaskMode = lessonMaskMode === 'off' ? 'zh' : lessonMaskMode === 'zh' ? 'ja' : 'off';
-    setLessonMaskMode(next);
-    storeLessonMaskMode(next);
-    scrollRoot?.querySelectorAll('.lesson-card-zh.is-revealed, .lesson-card-ja.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
-    titleRef.current?.querySelectorAll('.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
-  };
-  const cycleCardMaskMode = () => {
-    const next: LessonMaskMode = cardMaskMode === 'off' ? 'zh' : cardMaskMode === 'zh' ? 'ja' : 'off';
-    setCardMaskMode(next);
-    scrollRoot?.querySelectorAll('.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
-  };
   const navigateLibraryCard = (go: () => void) => {
     if (!notes.prepareNavigation()) return;
     audio.stopPlayback();
     textSelection.clear();
-    setCardMaskMode('off');
+    view.resetLibraryMask();
     if (scrollRoot) scrollRoot.scrollTop = 0;
     go();
   };
@@ -219,7 +156,7 @@ export function CardModal({
   useCardControls(scrollRoot, {
     previous: onPrev ? () => navigateLibraryCard(onPrev) : undefined,
     next: onNext ? () => navigateLibraryCard(onNext) : undefined,
-    cycleMask: cycleCardMaskMode,
+    cycleMask,
     toggleReadings,
     ...audio.shortcuts,
   }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
@@ -260,7 +197,7 @@ export function CardModal({
   const dismissDelete = () => {
     setConfirmDelete(false);
     window.requestAnimationFrame(() => {
-      backdropRef.current?.querySelector<HTMLButtonElement>('[data-testid="card-more-menu-trigger"]')?.focus({ preventScroll: true });
+      header.moreRef.current?.focus({ preventScroll: true });
     });
   };
 
@@ -362,113 +299,31 @@ export function CardModal({
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
     }}>
-      <section className="react-card-modal" data-lesson-card={lesson ? '' : undefined} data-has-pager={!lesson && navigation && tab === 'content' ? '' : undefined} data-hide-lesson-zh={lesson && lessonMaskMode === 'zh' || undefined} data-hide-lesson-ja={lesson && lessonMaskMode === 'ja' || undefined} data-hide-card-zh={!lesson && cardMaskMode === 'zh' || undefined} data-hide-card-ja={!lesson && cardMaskMode === 'ja' || undefined} data-hide-lesson-readings={lesson && !showReadings || undefined} role={overlayScope.native ? undefined : 'dialog'} aria-modal={overlayScope.native ? undefined : true} aria-labelledby="react-card-title">
-        <header className="react-card-head">
-          <div className="card-head-title">
-            <h1 id="react-card-title" ref={titleRef} tabIndex={lesson ? -1 : undefined} title={lesson && lessonMaskMode !== 'off' ? undefined : displayTitle}>{lesson && lessonTitleSub
-              ? <><span key={lessonTitleMain} className="lesson-title-main lesson-card-ja" onClick={(event) => { if (lessonMaskMode === 'ja') event.currentTarget.classList.toggle('is-revealed'); }}>{lessonTitleMain}</span><span className="lesson-title-sep">：</span><span key={lessonTitleSub} className="lesson-title-sub lesson-card-zh" onClick={(event) => { if (lessonMaskMode === 'zh') event.currentTarget.classList.toggle('is-revealed'); }}>{lessonTitleSub}</span></>
-              : displayTitle}</h1>
-            {lesson
-              ? <>
-                <span className="card-type-chip type-lesson">{lesson.lessonLabel || '课程卡'}</span>
-                {lesson.speaker && <span className="lesson-speaker" data-speaker={lesson.speaker}>{lesson.speaker === 'teacher' ? '老师说' : '你说'}</span>}
-              </>
-              : <>
-                <span className={`card-type-chip type-${selection.cardType}`}>{libraryCard ? CARD_TYPE_LABEL[libraryCard.cardType] : '学习卡'}</span>
-                {readOnly && <span className="card-modal-readonly">READ ONLY</span>}
-              </>}
-            {record?.id && (
-              <Suspense fallback={null}>
-                <DeferredManualTagBar
-                  targetKind="generation"
-                  targetId={record.id}
-                  readOnly={readOnly}
-                  inline
-                />
-              </Suspense>
-            )}
-          </div>
-          {!lesson && <nav className="card-modal-tabs" aria-label="学习卡片视图" role="tablist" onKeyDown={(event) => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            event.preventDefault();
-            const next = event.key === 'Home' ? 'content' : event.key === 'End' ? 'intel' : tab === 'content' ? 'intel' : 'content';
-            setTab(next);
-            event.currentTarget.querySelector<HTMLButtonElement>(`[data-card-tab="${next}"]`)?.focus();
-          }}>
-            <button id={`${tabsId}-content`} data-card-tab="content" type="button" role="tab" aria-controls={`${tabsId}-content-panel`} tabIndex={tab === 'content' ? 0 : -1} aria-selected={tab === 'content'} className={tab === 'content' ? 'active' : ''} onClick={() => setTab('content')}>学习内容</button>
-            <button id={`${tabsId}-intel`} data-card-tab="intel" type="button" role="tab" aria-controls={`${tabsId}-intel-panel`} tabIndex={tab === 'intel' ? 0 : -1} aria-selected={tab === 'intel'} className={tab === 'intel' ? 'active' : ''} onClick={() => setTab('intel')}>生成信息</button>
-          </nav>}
-          {lesson && (
-            <div className="lesson-card-tools" role="group" aria-label="学习卡操作">
-              {lesson.mark && lesson.slug && (
-                <Suspense fallback={null}>
-                  <DeferredLessonMarkButton slug={lesson.slug} id={selection.baseName} mark={lesson.mark} onToast={showToast} />
-                </Suspense>
-              )}
-              <button type="button" role="switch" aria-checked={showReadings} onClick={toggleReadings}>
-                <Languages aria-hidden="true" />显示注音<span className="lesson-tool-state" aria-hidden="true">{showReadings ? '开' : '关'}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={lessonMaskMode !== 'off'}
-                aria-label={lessonMaskMode === 'off' ? '自测遮罩：关闭，点击切换为遮住中文' : lessonMaskMode === 'zh' ? '自测遮罩：遮住中文，点击切换为遮住日语' : '自测遮罩：遮住日语，点击恢复全部显示'}
-                title="自测模式：全显 → 遮中文 → 遮日语 (快捷键 H)"
-                onClick={cycleLessonMaskMode}
-              >
-                <EyeOff aria-hidden="true" />自测<span className="lesson-tool-state" aria-hidden="true">{lessonMaskMode === 'off' ? '关' : lessonMaskMode === 'zh' ? '遮中' : '遮日'}</span>
-              </button>
-            </div>
-          )}
-          <div className="card-head-actions">
-            {!readOnly && selection.cardType === 'trilingual' && generationId && (
-              <PracticeEntry generationId={generationId} />
-            )}
-            {tab === 'content' && !lesson && (
-              <>
-                <button
-                  className="reading-toggle-button"
-                  type="button"
-                  aria-label={showReadings ? '隐藏注音' : '显示注音'}
-                  title={showReadings ? '隐藏注音 (快捷键 R)' : '显示注音 (快捷键 R)'}
-                  aria-pressed={showReadings}
-                  data-testid="card-reading-toggle"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={toggleReadings}
-                >
-                  <Languages aria-hidden="true" /> {showReadings ? '隐藏注音' : '显示注音'}
-                </button>
-                <button
-                  className="reading-toggle-button card-recall-toggle"
-                  type="button"
-                  aria-pressed={cardMaskMode !== 'off'}
-                  aria-label={cardMaskMode === 'off' ? '自测遮罩：关闭，点击切换为遮住中文' : cardMaskMode === 'zh' ? '自测遮罩：遮住中文，点击切换为遮住日语' : '自测遮罩：遮住日语，点击恢复全部显示'}
-                  title="自测模式：全显 → 遮中文 → 遮日语 (快捷键 H)"
-                  data-testid="card-recall-toggle"
-                  onMouseDown={(event) => event.preventDefault()}
-                  onClick={cycleCardMaskMode}
-                >
-                  <EyeOff aria-hidden="true" /> {cardMaskMode === 'off' ? '自测' : cardMaskMode === 'zh' ? '遮中' : '遮日'}
-                </button>
-              </>
-            )}
-            {tab === 'content' && !readOnly && (
-              <button
-                className="highlight-selection-button"
-                type="button"
-                aria-label="标记为高亮"
-                disabled={!selected?.range || annotationMode !== 'annotations' || isSavingAnnotation}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => void saveHighlight()}
-              >
-                <Highlighter aria-hidden="true" /> {isSavingAnnotation ? '保存中…' : '标记'}
-              </button>
-            )}
-            {!readOnly && <CardMoreMenu onDelete={() => requestNoteExit('delete')} />}
-            <button ref={closeRef} className="icon-button" type="button" aria-label="关闭学习卡片" data-testid="react-card-modal-close" onClick={() => requestNoteExit('card')}>
-              <X aria-hidden="true" />
-            </button>
-          </div>
-        </header>
+      <section
+        className="react-card-modal"
+        data-lesson-card={lesson ? '' : undefined}
+        data-has-pager={!lesson && navigation && tab === 'content' ? '' : undefined}
+        {...view.attributes}
+        role={overlayScope.native ? undefined : 'dialog'}
+        aria-modal={overlayScope.native ? undefined : true}
+        aria-labelledby="react-card-title"
+      >
+        <CardModalHeader
+          refs={header}
+          source={source}
+          baseName={selection.baseName}
+          recordId={record?.id}
+          view={view}
+          tabsId={tabsId}
+          tab={tab}
+          setTab={setTab}
+          canHighlight={Boolean(selected?.range) && annotationMode === 'annotations'}
+          isSavingAnnotation={isSavingAnnotation}
+          onHighlight={() => void saveHighlight()}
+          onDelete={() => requestNoteExit('delete')}
+          onClose={() => requestNoteExit('card')}
+          showToast={showToast}
+        />
 
         {libraryCard && <Suspense fallback={null}>
           <DeferredCardOpenRecorder
@@ -508,9 +363,9 @@ export function CardModal({
                 onPointerOver={(event) => { if (event.pointerType === 'mouse') audio.prefetchExampleAudio(event.target); }}
                 onFocusCapture={(event) => audio.prefetchExampleAudio(event.target)}
               >
-                {activeMaskMode !== 'off' && (
+                {maskMode !== 'off' && (
                   <p className="lesson-card-tools-hint">
-                    {activeMaskMode === 'zh' ? '中文已遮住，点一下灰条就能看（快捷键 H 切换）。' : '日语已遮住，看提示开口说或点朗读盲听，点灰条核对（快捷键 H 切换）。'}
+                    {maskMode === 'zh' ? '中文已遮住，点一下灰条就能看（快捷键 H 切换）。' : '日语已遮住，看提示开口说或点朗读盲听，点灰条核对（快捷键 H 切换）。'}
                   </p>
                 )}
                 {lesson?.lead && (
@@ -564,12 +419,8 @@ export function CardModal({
               shortcuts={{
                 ...audio.shortcuts,
                 toggleReadings,
-                cycleMask: cycleLessonMaskMode,
-                ...(lesson.mark ? {
-                  toggleMark: () => {
-                    titleRef.current?.closest('.react-card-head')?.querySelector<HTMLButtonElement>('.lesson-mark-btn')?.click();
-                  },
-                } : {}),
+                cycleMask,
+                toggleMark: lesson.mark ? () => header.markRef.current?.click() : undefined,
               }}
             />
           </Suspense>

@@ -6,9 +6,11 @@ import { nativeOverlaysEnabled, supportsAnchoredPopover } from '../../lib/platfo
  * "⋯" menu in the card header. Deleting used to be the first control a
  * reader saw, a red button alone in the top-left corner; it lives here now.
  */
-export function CardMoreMenu({ onDelete }: { onDelete: () => void }) {
+export function CardMoreMenu({ triggerRef, onDelete }: {
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  onDelete: () => void;
+}) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const [native] = useState(() => nativeOverlaysEnabled() && supportsAnchoredPopover());
   const anchorName = `--card-menu-${useId().replace(/[^a-z0-9]/gi, '')}`;
@@ -23,7 +25,7 @@ export function CardMoreMenu({ onDelete }: { onDelete: () => void }) {
     };
     document.addEventListener('pointerdown', onPointerDown);
     return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [open, native]);
+  }, [open, native, triggerRef]);
 
   const close = () => {
     setOpen(false);

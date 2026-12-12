@@ -461,9 +461,12 @@ test('UX19 keyboard context actions use the same toolbar for selected text and J
   await expect(content).toBeFocused();
   const token = content.locator('.pronunciation-token[data-pronunciation-status="accepted"]').first();
   const surface = await token.getAttribute('data-pronunciation-surface');
+  await page.clock.install();
   await token.press('Shift+F10');
   await expect(preview(page)).toHaveAttribute('title', surface);
   await expect(page.getByRole('button', { name: '标记选区' })).toBeFocused();
+  // Focus queues a delayed reading. Check again after it would have opened.
+  await page.clock.runFor(500);
   await expect(page.getByRole('tooltip', { name: '日语读音' })).toHaveCount(0);
   await expect(page.locator('.csa-context-menu')).toHaveCount(0);
 });
@@ -798,4 +801,34 @@ test('a late lookup cannot replace the new result or its source selection', asyn
   expect(submissions[0].sourceContext.positionStart).not.toBe(submissions[1].sourceContext.positionStart);
   await page.keyboard.press('Escape');
   await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+});
+
+test('library recall resets on paging without changing course preferences', async ({ page, request }) => {
+  await enqueueAndWait(request, 'adjacent recall card', 'trilingual');
+  await page.addInitScript(() => localStorage.setItem('three-lans:lesson-card-mask-mode', 'ja'));
+  await page.goto('/');
+  await page.getByTestId('react-file-list').getByRole('button').filter({ hasText: title }).click();
+  const modal = page.locator('.react-card-modal');
+  const mask = page.getByTestId('card-recall-toggle');
+  const zh = page.getByTestId('card-summary').locator('.lang-zh p');
+  const ja = page.getByTestId('card-summary').locator('.lang-ja p');
+  await expect(zh).toBeVisible();
+  await expect(mask).toHaveAttribute('aria-pressed', 'false');
+  await mask.click();
+  await expect(modal).toHaveAttribute('data-hide-card-zh', 'true');
+  await zh.click();
+  await expect(zh).toHaveClass(/is-revealed/);
+  await page.keyboard.press('h');
+  await expect(modal).toHaveAttribute('data-hide-card-ja', 'true');
+  await expect(zh).not.toHaveClass(/is-revealed/);
+  await ja.click();
+  await expect(ja).toHaveClass(/is-revealed/);
+  const pager = page.getByTestId('card-modal-pagerbar');
+  const old = await pager.locator('.lesson-card-position').innerText();
+  await pager.getByRole('button', { name: /^(上一张|下一张)/ }).click();
+  await expect(pager.locator('.lesson-card-position')).not.toHaveText(old);
+  await expect(ja).toBeVisible();
+  await expect(mask).toHaveAttribute('aria-pressed', 'false');
+  await expect(ja).not.toHaveClass(/is-revealed/);
+  expect(await page.evaluate(() => localStorage.getItem('three-lans:lesson-card-mask-mode'))).toBe('ja');
 });

@@ -178,6 +178,12 @@ export function PronunciationCardContent({
     closeTimerRef.current = null;
   };
 
+  const dismissForSelection = () => {
+    // Hover or focus may have queued a tooltip before the toolbar took over.
+    cancelClose();
+    setOverlay(null);
+  };
+
   const scheduleClose = () => {
     cancelClose();
     closeTimerRef.current = window.setTimeout(() => {
@@ -315,7 +321,11 @@ export function PronunciationCardContent({
         data-testid="react-card-content"
         tabIndex={0}
         aria-label="学习卡片正文，可选择文字后操作"
-        onMouseUp={(event) => { if (event.button === 0) onCaptureSelection(false); }}
+        onMouseUp={(event) => {
+          if (event.button !== 0) return;
+          if (window.getSelection()?.isCollapsed === false) dismissForSelection();
+          onCaptureSelection(false);
+        }}
         onClick={onContentClick}
         onMouseOver={(event) => {
           const token = (event.target as HTMLElement).closest<HTMLElement>('.pronunciation-token');
@@ -346,7 +356,7 @@ export function PronunciationCardContent({
               if (token) selectPronunciationToken(token);
               onCaptureSelection(true, Boolean(token));
             });
-            setOverlay(null);
+            dismissForSelection();
             return;
           }
           if (!token) return;
@@ -365,9 +375,9 @@ export function PronunciationCardContent({
           if (!token || !selectPronunciationToken(token)) return;
           event.preventDefault();
           onCaptureSelection(true, true);
-          setOverlay(null);
+          dismissForSelection();
         }}
-        onContextMenuCapture={(event) => { setOverlay(null); onContextMenuCapture(event); }}
+        onContextMenuCapture={(event) => { dismissForSelection(); onContextMenuCapture(event); }}
       >
         {cardDocument ? (
           <CanaryBoundary fallback={legacySurface} resetKey={canaryResetKey}>

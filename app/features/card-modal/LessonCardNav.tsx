@@ -133,11 +133,13 @@ export function LessonCardLead({
 
 /** Toggle the server-side "还想练" mark without leaving the card reader, syncing cache and parent lesson page. */
 export function LessonMarkButton({
+  buttonRef,
   slug,
   id,
   mark,
   onToast,
 }: {
+  buttonRef: React.Ref<HTMLButtonElement>;
   slug: string;
   id: string;
   mark: NonNullable<LessonSource['mark']>;
@@ -195,6 +197,7 @@ export function LessonMarkButton({
   return (
     <button
       type="button"
+      ref={buttonRef}
       className="lesson-mark-btn"
       aria-pressed={marked}
       aria-label={marked ? '已标记还想练，点击取消' : '标记为还想练'}
