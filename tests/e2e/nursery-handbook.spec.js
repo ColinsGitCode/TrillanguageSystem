@@ -220,3 +220,89 @@ test('saved lesson entry keeps its scope through summary, prompt and alternate e
   await page.getByRole('button', { name: /换个场景/ }).click();
   await expect(page.getByRole('heading', { name: units[1].cue })).toBeVisible();
 });
+
+test('shadow playback repeats only the lead and cancels pending audio on paging', async ({ page }) => {
+  await page.clock.install();
+  await page.addInitScript(() => {
+    window.plays = [];
+    window.Audio = class extends EventTarget {
+      constructor(src) { super(); this.src = src; }
+      play() { window.plays.push(this.src); window.playing = this; return Promise.resolve(); }
+      pause() { window.playing = null; }
+      removeAttribute() {}
+      load() {}
+    };
+  });
+  await page.goto('/lesson-card/' + slug + '/morning-01');
+  const position = page.locator('.lesson-card-position');
+  const count = () => page.evaluate(() => window.plays.length);
+  const end = () => page.evaluate(() => window.playing.dispatchEvent(new Event('ended')));
+  await expect(position).toHaveText('第 1 / 2 句');
+  await page.keyboard.press('l');
+  await page.keyboard.press('s');
+  await expect.poll(count).toBe(1);
+  await end();
+  await expect(page.locator('.audio-btn.is-waiting')).toHaveCount(1);
+  await page.clock.fastForward(1900);
+  expect(await count()).toBe(2);
+  await end();
+  await page.getByRole('button', { name: '例句1：英语朗读' }).click();
+  await expect.poll(count).toBe(3);
+  await end();
+  await page.clock.fastForward(2000);
+  expect(await count()).toBe(3);
+  await page.keyboard.press('e');
+  await expect.poll(count).toBe(4);
+  await end();
+  await expect(page.locator('.audio-btn.is-waiting')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('第 2 / 2 句');
+  await page.clock.fastForward(2000);
+  expect(await count()).toBe(4);
+  await expect(page.getByRole('button', { name: '开启单句跟读循环' })).toBeVisible();
+  await page.keyboard.press('s');
+  await expect.poll(count).toBe(5);
+  await page.keyboard.press('ArrowLeft');
+  await expect(position).toHaveText('第 1 / 2 句');
+  await expect.poll(() => page.evaluate(() => window.playing === null)).toBe(true);
+});
+
+test('paging aborts the pending prefetch and releases completed audio blobs', async ({ page }) => {
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    const create = URL.createObjectURL.bind(URL);
+    const revoke = URL.revokeObjectURL.bind(URL);
+    window.prefetchTest = { created: [], revoked: [], pending: false, aborted: false };
+    URL.createObjectURL = blob => {
+      const url = create(blob);
+      if (blob.type === 'audio/wav') window.prefetchTest.created.push(url);
+      return url;
+    };
+    URL.revokeObjectURL = url => {
+      window.prefetchTest.revoked.push(url);
+      revoke(url);
+    };
+    window.fetch = (url, options) => {
+      if (!String(url).endsWith('/morning-01-slow.wav')) return fetch(url, options);
+      window.prefetchTest.pending = true;
+      return new Promise((_resolve, reject) => {
+        options.signal.addEventListener('abort', () => {
+          window.prefetchTest.aborted = true;
+          reject(options.signal.reason);
+        }, { once: true });
+      });
+    };
+  });
+  await page.goto('/lesson-card/' + slug + '/morning-01');
+  const lead = page.getByRole('group', { name: '这一句', exact: true });
+  const state = () => page.evaluate(() => window.prefetchTest);
+  await lead.getByRole('button', { name: /正常朗读/ }).hover();
+  await expect.poll(async () => (await state()).created.length).toBe(1);
+  await lead.getByRole('button', { name: /慢速朗读/ }).hover();
+  await expect.poll(async () => (await state()).pending).toBe(true);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('.lesson-card-position')).toHaveText('第 2 / 2 句');
+  await expect.poll(async () => (await state()).aborted).toBe(true);
+  const { created, revoked } = await state();
+  expect(revoked).toContain(created[0]);
+});

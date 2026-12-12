@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import type { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { isolateDialogBackground } from '../../components/overlays/focus-management';
-import type { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 
 type ElementRef<T> = { readonly current: T | null };
 
@@ -14,11 +13,10 @@ type CardDialogKeyboardOptions = {
   backdropRef: ElementRef<HTMLDivElement>;
   contentRef: ElementRef<HTMLDivElement>;
   lookupTriggerRef: ElementRef<HTMLButtonElement>;
-  overlayStateRef: { readonly current: { toolbar: unknown; confirmDelete: boolean; knowledgeDraft: unknown; noteDraft: unknown } };
+  overlayStateRef: { readonly current: { toolbar: unknown; confirmDelete: boolean; knowledgeDraft: unknown; hasNote: boolean } };
   onCloseRef: { readonly current: () => void };
   setKnowledgeDraft: (draft: null) => void;
   setToolbar: (toolbar: null) => void;
-  cardAudio: Pick<ReturnType<typeof useExclusiveAudio>, 'stop'>;
 };
 
 /**
@@ -28,7 +26,7 @@ type CardDialogKeyboardOptions = {
  */
 export function useCardDialogKeyboard({
   restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
-  lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar, cardAudio,
+  lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar,
 }: CardDialogKeyboardOptions) {
   useEffect(() => {
     const previous = restoreFocusTo
@@ -55,7 +53,7 @@ export function useCardDialogKeyboard({
           return;
         }
         if (target?.closest('.csa-tts-language')) return;
-        if (overlayStateRef.current.noteDraft && !target?.closest('.card-selection-toolbar')) {
+        if (overlayStateRef.current.hasNote && !target?.closest('.card-selection-toolbar')) {
           event.preventDefault();
           onCloseRef.current();
           return;
@@ -91,9 +89,8 @@ export function useCardDialogKeyboard({
       document.removeEventListener('keydown', onKeyDown);
       if (!overlayScope.native) document.body.style.overflow = previousOverflow;
       restoreBackground();
-      cardAudio.stop();
       previous?.focus({ preventScroll: true });
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per open; only cardAudio.stop is stable
-  }, [cardAudio.stop, restoreFocusTo, overlayScope.native, focusTitleOnOpen]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per open; mutable dialog state is read through refs
+  }, [restoreFocusTo, overlayScope.native, focusTitleOnOpen]);
 }

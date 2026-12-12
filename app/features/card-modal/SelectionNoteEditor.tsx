@@ -1,20 +1,21 @@
-import { useId, useState } from 'react';
+import { useId, useState, type Ref } from 'react';
 import { ApiError } from '../../lib/api/client';
 import { cardsApi } from '../../lib/cards/cards-api';
-import type { CardAnnotation, AnnotationTarget } from '../../lib/cards/cards-api';
+import type { CardAnnotation } from '../../lib/cards/cards-api';
 import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
 
 export type NoteDraft = {
   initialText: string;
   text: string;
-  state: { annotations: CardAnnotation[]; target: AnnotationTarget };
+  targetRevision: string;
   selector: CardAnnotationSelector;
   generationId: number;
-  annotationId: string | null;
+  existing: Pick<CardAnnotation, 'id' | 'version'> | null;
 };
 
 type Props = {
   draft: NoteDraft;
+  inputRef: Ref<HTMLTextAreaElement>;
   onChange: (text: string) => void;
   onBusyChange: (busy: boolean) => void;
   onClose: () => void;
@@ -22,8 +23,8 @@ type Props = {
   onSaved: (annotation: CardAnnotation) => void;
 };
 
-export function SelectionNoteEditor({ draft, onChange, onBusyChange, onClose, onToast, onSaved }: Props) {
-  const { text, state, selector, generationId, annotationId } = draft;
+export function SelectionNoteEditor({ draft, inputRef, onChange, onBusyChange, onClose, onToast, onSaved }: Props) {
+  const { text, targetRevision, selector, generationId, existing } = draft;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const errorId = useId();
@@ -33,11 +34,10 @@ export function SelectionNoteEditor({ draft, onChange, onBusyChange, onClose, on
     setError('');
     onBusyChange(true);
     try {
-      const current = state.annotations.find((item) => item.id === annotationId);
-      const result = current
-        ? await cardsApi.updateAnnotation(current.id, { expectedVersion: current.version, noteText: text.trim() })
+      const result = existing
+        ? await cardsApi.updateAnnotation(existing.id, { expectedVersion: existing.version, noteText: text.trim() })
         : await cardsApi.createAnnotation({ id: crypto.randomUUID(), targetKind: 'generation', targetId: generationId,
-          expectedTargetRevision: state.target.targetRevision, selector, annotationKind: 'note', color: 'yellow', noteText: text.trim() });
+          expectedTargetRevision: targetRevision, selector, annotationKind: 'note', color: 'yellow', noteText: text.trim() });
       onSaved(result.annotation);
       onToast('笔记已保存，再次点击标记可查看');
     } catch (cause) {
@@ -50,7 +50,7 @@ export function SelectionNoteEditor({ draft, onChange, onBusyChange, onClose, on
   return <form className="csa-note-editor" aria-label="选区笔记编辑器" onSubmit={(event) => { event.preventDefault(); void save(); }}
     onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (!busy) onClose(); } }}>
     <blockquote title={selector.textQuote.exact}>{selector.textQuote.exact}</blockquote>
-    <label>阅读笔记<textarea aria-label="阅读笔记" autoFocus value={text} maxLength={2000}
+    <label>阅读笔记<textarea ref={inputRef} aria-label="阅读笔记" autoFocus value={text} maxLength={2000}
       aria-describedby={error ? errorId : undefined}
       onChange={(event) => onChange(event.target.value)} disabled={busy} /></label>
     {error && <p id={errorId} className="csa-note-error" role="alert">{error}</p>}

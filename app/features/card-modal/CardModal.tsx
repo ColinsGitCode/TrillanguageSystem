@@ -1,4 +1,3 @@
-import { useBlocker } from 'react-router';
 import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
@@ -24,25 +23,18 @@ import { knowledgeApi } from '../knowledge/knowledge-api';
 import { cardsApi } from '../../lib/cards/cards-api';
 import { PracticeEntry } from '../practice/PracticeEntry';
 import { rememberSubmittedJob } from '../../lib/cards/queue-cache';
-import type {
-  AnnotationColor,
-  AnnotationTarget,
-  CardAnnotation,
-} from '../../lib/cards/cards-api';
+import type { AnnotationColor, CardAnnotation } from '../../lib/cards/cards-api';
 import type { CardModalNavigation, ReaderSelection, CardType } from '../../lib/cards/types';
 import { ApiError } from '../../lib/api/client';
 import { DialogSurface } from '../../components/overlays';
-import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { markUiInteractionEnd } from '../../lib/performance';
 import { createAnchor, resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
-import { applyAnnotations } from '../../lib/annotations/annotation-render.mjs';
 import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
 import {
   buildSelectionCandidate,
   buildWordRangeAtPoint,
   selectionRangeContainsPoint,
 } from './selection';
-import { renderCardMarkdown } from '../../lib/cards/markdown';
 import { useCardSource } from './useCardSource';
 import { CardMoreMenu } from './CardMoreMenu';
 import {
@@ -58,10 +50,8 @@ import {
   rangeIntersectsPronunciationToken,
   selectPronunciationToken,
 } from '../../lib/pronunciation/pronunciation-overlay';
-import type { NoteDraft } from './SelectionNoteEditor';
 import {
   CARD_TYPE_LABEL,
-  COLOR_LABEL,
   HIGHLIGHT_COLORS,
   SELECTION_CARD_TYPES,
   lookupErrorMessage,
@@ -88,17 +78,15 @@ import {
 import { useCardDialogKeyboard } from './useCardDialogKeyboard';
 import { useCardReaderCanary } from './useCardReaderCanary';
 import { useCardControls } from './useCardControls';
-import { useExampleAudioPrefetch } from './useExampleAudioPrefetch';
+import { useCardAnnotations } from './useCardAnnotations';
+import { useCardNotes } from './useCardNotes';
+import { useCardAudio } from './useCardAudio';
 import '../../styles/card-modal.css';
 
 const DeferredSelectionMoreActions = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionMoreActions })));
 const DeferredSelectionScopeControls = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionScopeControls })));
 const DeferredSelectionHighlightAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionHighlightAction })));
 const DeferredSelectionGenerateAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionGenerateAction })));
-const DeferredSelectionNoteEditor = lazy(async () => {
-  const module = await import('./SelectionNoteEditor');
-  return { default: module.SelectionNoteEditor };
-});
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
   return { default: module.IntelPanel };
@@ -175,16 +163,12 @@ export function CardModal({
   // A course card opens on its title rather than the close button, so touch and mouse readers
   // do not see a focus ring on the close button; keyboard and screen readers still start inside.
   const focusTitleOnOpen = Boolean(lesson);
-  const cardAudio = useExclusiveAudio();
   const selectedRangeRef = useRef<Range | null>(null);
   const selectedAnchorRef = useRef<CardAnnotationSelector | null>(null);
   const selectedTextRef = useRef('');
   const originalScopeAnchorRef = useRef<CardAnnotationSelector | null>(null);
   const [selectionScope, setSelectionScope] = useState('original');
   const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
-  const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
-  const [noteBusy, setNoteBusy] = useState(false);
-  const [noteExit, setNoteExit] = useState<'note' | 'card' | 'delete' | 'route' | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const lookupSourceRef = useRef<Record<string, unknown>>({});
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -199,23 +183,10 @@ export function CardModal({
   // is new on every return and the server can never dedupe it.
   const modalOpenIdRef = useRef('');
   if (!modalOpenIdRef.current) modalOpenIdRef.current = crypto.randomUUID();
-  const routeBlocker = useBlocker(Boolean(noteBusy || (noteDraft && noteDraft.text !== noteDraft.initialText)));
-  useEffect(() => {
-    if (routeBlocker.state === 'blocked') setNoteExit('route');
-  }, [routeBlocker.state]);
-  const cancelNoteExit = () => {
-    if (routeBlocker.state === 'blocked') routeBlocker.reset();
-    setNoteExit(null);
-    focusNote();
-  };
   const [tab, setTab] = useState<'content' | 'intel'>('content');
   const [readingsPreference, setReadingsPreference] = useState<ReadingsPreference>(
     () => (typeof window === 'undefined' ? DEFAULT_READINGS : readStoredShowReadings())
   );
-  const [renderedHtml, setRenderedHtml] = useState('');
-  const [annotationSnapshot, setAnnotationSnapshot] = useState<CardAnnotation[]>([]);
-  const [annotationMode, setAnnotationMode] = useState<'pending' | 'annotations' | 'unavailable'>('pending');
-  const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
   const [hasSelection, setHasSelection] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
@@ -224,13 +195,31 @@ export function CardModal({
   const [colorMenuOpen, setColorMenuOpen] = useState(false);
   const [knowledgeDraft, setKnowledgeDraft] = useState<KnowledgeLookupDraft | null>(null);
   const [pronunciationDetailTokenKey, setPronunciationDetailTokenKey] = useState<string | null>(null);
-  const overlayStateRef = useRef({ toolbar, confirmDelete, knowledgeDraft, noteDraft });
-  overlayStateRef.current = { toolbar, confirmDelete, knowledgeDraft, noteDraft };
   const toastTimerRef = useRef<number | null>(null);
-  const annotationStateRef = useRef<{
-    target: AnnotationTarget;
-    annotations: CardAnnotation[];
-  } | null>(null);
+  const showToast = (message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
+  };
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+  }, []);
+  const annotation = useCardAnnotations({
+    selection, identity, markdown, targetId: record?.id, readOnly, showToast,
+  });
+  const { renderedHtml, annotations: annotationSnapshot, annotationMode, isSavingAnnotation } = annotation;
+  const notes = useCardNotes({
+    onClose, onDelete: () => setConfirmDelete(true), showToast,
+    restoreFocus: () => (lookupTriggerRef.current || contentRef.current)?.focus({ preventScroll: true }),
+    onSaved: saved => {
+      annotation.mergeAnnotation(saved);
+      clearSelectionActions();
+      contentRef.current?.focus({ preventScroll: true });
+    },
+  });
+  const { requestNoteExit } = notes;
+  const overlayStateRef = useRef({ toolbar, confirmDelete, knowledgeDraft, hasNote: notes.hasDraft });
+  overlayStateRef.current = { toolbar, confirmDelete, knowledgeDraft, hasNote: notes.hasDraft };
   const showReadings = readingsPreference[readingsKind];
   const toggleReadings = () => {
     const next = !showReadings;
@@ -241,30 +230,9 @@ export function CardModal({
     typeof window !== 'undefined' ? readStoredLessonMaskMode() : 'off'
   ));
   const [cardMaskMode, setCardMaskMode] = useState<LessonMaskMode>('off');
-  const [shadowLoop, setShadowLoop] = useState(false);
-  const shadowLoopRef = useRef(false);
-  shadowLoopRef.current = shadowLoop;
-  const shadowTimerRef = useRef<number | null>(null);
-  const clearShadowTimer = useCallback(() => {
-    if (shadowTimerRef.current !== null) {
-      window.clearTimeout(shadowTimerRef.current);
-      shadowTimerRef.current = null;
-    }
-  }, []);
-  useEffect(() => () => clearShadowTimer(), [clearShadowTimer]);
-  const toggleShadowLoop = () => {
-    setShadowLoop((current) => {
-      const next = !current;
-      if (!next) {
-        clearShadowTimer();
-        scrollRoot?.querySelectorAll('.audio-btn.is-waiting').forEach((node) => node.classList.remove('is-waiting'));
-      }
-      showToast(next ? '已开启单句跟读循环（播完停顿 1.8 秒自动重播）' : '已关闭单句跟读循环');
-      return next;
-    });
-  };
   const cardReaderCanary = useCardReaderCanary(generationId, libraryCard?.cardType);
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
+  const audio = useCardAudio({ identity, audioUrl, scrollRoot, lesson, showToast });
   // With translations or Japanese covered, a tap on one uncovers just that line.
   const activeMaskMode = lesson ? lessonMaskMode : cardMaskMode;
   useEffect(() => {
@@ -296,31 +264,23 @@ export function CardModal({
     setCardMaskMode(next);
     scrollRoot?.querySelectorAll('.is-revealed').forEach((line) => line.classList.remove('is-revealed'));
   };
-  const navigateLibraryCard = useCallback((go: () => void) => {
-    if (noteBusy || (noteDraft && noteDraft.text !== noteDraft.initialText)) {
-      showToast('请先保存或取消当前笔记修改再切卡');
-      focusNote();
-      return;
-    }
-    clearShadowTimer();
-    cardAudio.stop();
-    setToolbar(null);
-    setKnowledgeDraft(null);
-    setNoteDraft(null);
+  const navigateLibraryCard = (go: () => void) => {
+    if (!notes.prepareNavigation()) return;
+    audio.stopPlayback();
+    clearSelectionActions();
     setCardMaskMode('off');
     if (scrollRoot) scrollRoot.scrollTop = 0;
     go();
-  }, [noteBusy, noteDraft, clearShadowTimer, cardAudio, scrollRoot]);
+  };
 
-  const cardPagerBlocked = Boolean(confirmDelete || knowledgeDraft || noteDraft || toolbar);
+  const cardPagerBlocked = Boolean(confirmDelete || knowledgeDraft || notes.hasDraft || toolbar);
   const { onPrev, onNext } = navigation ?? {};
   useCardControls(scrollRoot, {
     previous: onPrev ? () => navigateLibraryCard(onPrev) : undefined,
     next: onNext ? () => navigateLibraryCard(onNext) : undefined,
     cycleMask: cycleCardMaskMode,
     toggleReadings,
-    playNormal: () => scrollRoot?.querySelector<HTMLButtonElement>('.card-summary-voice.lang-ja, h2[data-section-lang="ja"] + ul .audio-btn, .audio-btn')?.click(),
-    playEnglish: () => scrollRoot?.querySelector<HTMLButtonElement>('.card-summary-voice.lang-en, h2[data-section-lang="en"] + ul .audio-btn')?.click(),
+    ...audio.shortcuts,
   }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
   const getContentRoot = useCallback(() => contentRef.current, []);
   // Structured examples sit beside the Markdown. Read-only course selections can span both.
@@ -341,69 +301,12 @@ export function CardModal({
   useEffect(() => setPreviewExpanded(false), [toolbar?.phrase]);
 
   useEffect(() => {
-    if (!noteExit) return;
-    const frame = window.requestAnimationFrame(() => {
-      document.querySelector<HTMLButtonElement>('.note-exit-confirm button')?.focus({ preventScroll: true });
-    });
-    return () => window.cancelAnimationFrame(frame);
-  }, [noteExit]);
-
-  useEffect(() => {
     onCloseRef.current = () => requestNoteExit('card');
   });
 
-  useEffect(() => {
-    if (!noteDraft || (noteDraft.text === noteDraft.initialText && !noteBusy)) return;
-    const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
-    window.addEventListener('beforeunload', guard);
-    return () => window.removeEventListener('beforeunload', guard);
-  }, [noteDraft, noteBusy]);
-
-  useEffect(() => {
-    if (!markdown) return;
-    let cancelled = false;
-    const freshHtml = renderCardMarkdown(markdown, selection.cardType, selection.folder, { readingLayout: true });
-    annotationStateRef.current = null;
-    setAnnotationSnapshot([]);
-    setAnnotationMode('pending');
-    setRenderedHtml(freshHtml);
-
-    const renderAnnotations = (annotations: CardAnnotation[]) => {
-      const wrapper = document.createElement('div');
-      wrapper.innerHTML = freshHtml;
-      applyAnnotations(wrapper, annotations);
-      return wrapper.firstElementChild?.outerHTML || freshHtml;
-    };
-    const annotationId = record?.id;
-    if (!annotationId) {
-      setAnnotationMode('unavailable');
-    } else {
-      cardsApi.annotations('generation', annotationId)
-        .then((result) => {
-          if (cancelled) return;
-          annotationStateRef.current = {
-            target: result.target,
-            annotations: result.annotations,
-          };
-          setAnnotationSnapshot(result.annotations);
-          setRenderedHtml(renderAnnotations(result.annotations));
-          setAnnotationMode('annotations');
-        })
-        .catch(() => {
-          if (!cancelled) {
-            setAnnotationSnapshot([]);
-            setAnnotationMode('unavailable');
-          }
-        });
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [markdown, record?.id, readOnly, selection]);
-
   useCardDialogKeyboard({
     restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
-    lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar, cardAudio,
+    lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar,
   });
 
   useEffect(() => {
@@ -433,17 +336,6 @@ export function CardModal({
     },
   });
 
-  const showToast = (message: string) => {
-    setToast(message);
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 2400);
-  };
-  useEffect(() => () => {
-    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
-  }, []);
-
-  const { prefetchedAudioRef, exampleAudioUrl, prefetchExampleAudio } = useExampleAudioPrefetch(identity, audioUrl);
-
   useToolbarViewportClamp(toolbar, setToolbar, { toolbarRef, contentRef, selectedRangeRef });
 
   useEffect(() => {
@@ -471,16 +363,7 @@ export function CardModal({
     onSuccess: async (data, vars) => {
       rememberSubmittedJob(queryClient, data.job);
       await queryClient.invalidateQueries({ queryKey: ['queue'] });
-      window.getSelection()?.removeAllRanges();
-      selectedRangeRef.current = null;
-      selectedAnchorRef.current = null;
-      selectedTextRef.current = '';
-      originalScopeAnchorRef.current = null;
-      setToolbar(null);
-      setGenMenuOpen(false);
-      setColorMenuOpen(false);
-      setKnowledgeDraft(null);
-      setHasSelection(false);
+      clearSelectionActions();
       showToast(`✦ 已加入生成队列 · ${CARD_TYPE_LABEL[vars.cardType]}，完成后按生成日期归档`);
     },
     onError: (error) => {
@@ -506,22 +389,6 @@ export function CardModal({
     },
   });
 
-  const renderAnnotationSnapshot = (annotations: CardAnnotation[]) => {
-    const freshHtml = renderCardMarkdown(markdown || '', selection.cardType, selection.folder, { readingLayout: true });
-    const wrapper = document.createElement('div');
-    wrapper.innerHTML = freshHtml;
-    applyAnnotations(wrapper, annotations);
-    return wrapper.firstElementChild?.outerHTML || freshHtml;
-  };
-
-  const replaceAnnotationSnapshot = (annotations: CardAnnotation[]) => {
-    const state = annotationStateRef.current;
-    if (!state) return;
-    annotationStateRef.current = { ...state, annotations };
-    setAnnotationSnapshot(annotations);
-    setRenderedHtml(renderAnnotationSnapshot(annotations));
-  };
-
   const clearSelectionActions = () => {
     window.getSelection()?.removeAllRanges();
     selectedRangeRef.current = null;
@@ -538,109 +405,30 @@ export function CardModal({
   };
 
   const saveHighlight = async (color: AnnotationColor = 'red') => {
-    if (annotationMode !== 'annotations') {
-      showToast('当前卡片无法保存标记，请刷新后重试');
-      return;
-    }
-    const state = annotationStateRef.current;
-    const generationId = record?.id;
-    const selector = selectedAnchorRef.current;
-    if (!state || !generationId || !selector || isSavingAnnotation) return;
-    setIsSavingAnnotation(true);
-    try {
-      const currentId = toolbar?.annotationId;
-      if (currentId) {
-        const current = state.annotations.find((annotation) => annotation.id === currentId);
-        if (!current) throw new Error('Selected annotation is no longer available');
-        const result = await cardsApi.updateAnnotation(current.id, {
-          expectedVersion: current.version,
-          color,
-        });
-        replaceAnnotationSnapshot(state.annotations.map((annotation) => (
-          annotation.id === current.id ? result.annotation : annotation
-        )));
-        clearSelectionActions();
-        showToast(`已改为${COLOR_LABEL[color]}`);
-        return;
-      }
-
-      if (!selectedRangeRef.current) return;
-      const result = await cardsApi.createAnnotation({
-        id: crypto.randomUUID(),
-        targetKind: 'generation',
-        targetId: generationId,
-        expectedTargetRevision: state.target.targetRevision,
-        selector,
-        annotationKind: 'highlight',
-        color,
-      });
-      replaceAnnotationSnapshot([...state.annotations, result.annotation]);
+    const id = toolbar?.annotationId ?? null;
+    const anchor = selectedAnchorRef.current;
+    if (!id && !selectedRangeRef.current) return;
+    if (await annotation.saveHighlight(id, anchor, color) && anchor === selectedAnchorRef.current) {
       clearSelectionActions();
-      showToast(`${COLOR_LABEL[color]}已保存`);
-    } catch (error) {
-      console.error('Cards Factory annotation save failed', error);
-      const conflict = error instanceof ApiError && error.status === 409;
-      showToast(conflict ? '卡片内容或标记已变化，请重新选择' : '标记保存失败，请重试');
-    } finally {
-      setIsSavingAnnotation(false);
     }
   };
 
   const removeHighlight = async () => {
-    const state = annotationStateRef.current;
-    const currentId = toolbar?.annotationId;
-    if (!state || !currentId || isSavingAnnotation || noteBusy) return;
-    if (noteDraft?.annotationId === currentId && noteDraft.text !== noteDraft.initialText) {
-      showToast('请先保存或取消此标记的笔记修改');
-      focusNote();
-      return;
-    }
-    const current = state.annotations.find((annotation) => annotation.id === currentId);
-    if (!current) return;
-    setIsSavingAnnotation(true);
-    try {
-      await cardsApi.deleteAnnotation(current.id, current.version);
-      replaceAnnotationSnapshot(state.annotations.filter((annotation) => annotation.id !== current.id));
-      if (noteDraft?.annotationId === currentId) setNoteDraft(null);
-      clearSelectionActions();
-      showToast('标记已取消');
-    } catch (error) {
-      console.error('Cards Factory annotation removal failed', error);
-      const conflict = error instanceof ApiError && error.status === 409;
-      showToast(conflict ? '标记已在其它页面变化，请重新打开卡片' : '取消标记失败，请重试');
-    } finally {
-      setIsSavingAnnotation(false);
+    const id = toolbar?.annotationId;
+    const anchor = selectedAnchorRef.current;
+    if (!id || !notes.canRemove(id)) return;
+    if (await annotation.removeHighlight(id)) {
+      notes.onRemoved(id);
+      if (anchor === selectedAnchorRef.current) clearSelectionActions();
     }
   };
 
-  const focusNote = () => window.requestAnimationFrame(() => {
-    document.querySelector<HTMLTextAreaElement>('.csa-note-editor textarea')?.focus({ preventScroll: true });
-  });
-  const finishNoteExit = (action: 'note' | 'card' | 'delete' | 'route') => {
-    if (noteBusy) return;
-    setNoteDraft(null);
-    setNoteExit(null);
-    if (action === 'route' && routeBlocker.state === 'blocked') routeBlocker.proceed();
-    else if (action === 'card') onClose();
-    else if (action === 'delete') setConfirmDelete(true);
-    else (lookupTriggerRef.current || contentRef.current)?.focus({ preventScroll: true });
-  };
-  const requestNoteExit = (action: 'note' | 'card' | 'delete') => {
-    if (noteBusy) { showToast('正在保存笔记，请稍候'); return; }
-    if (noteDraft && noteDraft.text !== noteDraft.initialText) setNoteExit(action);
-    else finishNoteExit(action);
-  };
-  const openNote = (annotation?: CardAnnotation) => {
+  const openNote = (existing?: CardAnnotation) => {
     if (readOnly) return;
-    if (noteDraft) { focusNote(); showToast('请先保存或取消正在编辑的笔记'); return; }
-    const state = annotationStateRef.current;
-    const existing = annotation || state?.annotations.find((item) => item.id === toolbar?.annotationId);
-    const selector = existing?.selector || selectedAnchorRef.current;
-    if (!state || !selector || !generationId) { showToast('当前卡片无法添加笔记，请刷新后重试'); return; }
-    const initialText = existing?.noteText || '';
-    // Freeze the source anchor and version: subsequent selections must never retarget a draft.
-    setNoteDraft({ initialText, text: initialText, state, selector, generationId: Number(generationId), annotationId: existing?.id || null });
+    const item = existing ?? annotationSnapshot.find(entry => entry.id === toolbar?.annotationId);
+    notes.openNote(annotation.target, selectedAnchorRef.current, item);
   };
+
   const changeSelectionScope = async (scope: 'original' | 'word' | 'phrase' | 'sentence') => {
     const container = selectionRoot();
     const original = originalScopeAnchorRef.current;
@@ -691,8 +479,7 @@ export function CardModal({
 
   const activateAnnotation = (annotationId: string, focusToolbar = false) => {
     const container = contentRef.current;
-    const state = annotationStateRef.current;
-    const annotation = state?.annotations.find((item) => item.id === annotationId);
+    const annotation = annotationSnapshot.find((item) => item.id === annotationId);
     if (!container || !annotation) return;
     const fragments = Array.from(
       container.querySelectorAll<HTMLElement>('[data-annotation-id]')
@@ -831,51 +618,10 @@ export function CardModal({
     };
   });
 
-  const playAudioButton = (button: HTMLButtonElement) => {
-    const source = button.dataset.src;
-    if (!source) return;
-    const wasActive = button.classList.contains('is-playing') || button.classList.contains('is-waiting');
-    clearShadowTimer();
-    cardAudio.stop();
-    // A course card also has the sentence's own buttons above the card text.
-    const scope = lesson ? (button.closest('.react-card-scroll') || scrollRoot) : contentRef.current;
-    scope?.querySelectorAll('.audio-btn.is-playing, .audio-btn.is-waiting').forEach((node) => {
-      node.classList.remove('is-playing', 'is-waiting');
-    });
-    if (wasActive) return;
-    const url = exampleAudioUrl(source);
-    if (!url) return;
-    const isLeadButton = Boolean(lesson && button.closest('.lesson-card-lead:not(.is-related)'));
-    const startOnce = () => {
-      if (!button.isConnected) return;
-      button.classList.remove('is-waiting');
-      button.classList.add('is-playing');
-      void cardAudio.playUrl(
-        prefetchedAudioRef.current.get(url) || url,
-        {
-          onEnded: () => {
-            button.classList.remove('is-playing');
-            if (isLeadButton && shadowLoopRef.current && button.isConnected) {
-              button.classList.add('is-waiting');
-              shadowTimerRef.current = window.setTimeout(() => {
-                shadowTimerRef.current = null;
-                if (shadowLoopRef.current && button.isConnected) startOnce();
-                else button.classList.remove('is-waiting');
-              }, 1800);
-            }
-          },
-          onError: () => button.classList.remove('is-playing', 'is-waiting'),
-          onStop: () => button.classList.remove('is-playing', 'is-waiting'),
-        }
-      ).catch(() => button.classList.remove('is-playing', 'is-waiting'));
-    };
-    startOnce();
-  };
-
   const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.audio-btn');
     if (button) {
-      playAudioButton(button);
+      audio.playAudioButton(button);
       return;
     }
     const marker = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-id]');
@@ -1138,8 +884,8 @@ export function CardModal({
                 onContextMenuCapture={(event) => {
                   if (lesson?.lead?.ruby && (event.target as Element).closest('.lesson-card-lead')) handleContentContextMenuCapture(event);
                 }}
-                onPointerOver={(event) => { if (event.pointerType === 'mouse') prefetchExampleAudio(event.target); }}
-                onFocusCapture={(event) => prefetchExampleAudio(event.target)}
+                onPointerOver={(event) => { if (event.pointerType === 'mouse') audio.prefetchExampleAudio(event.target); }}
+                onFocusCapture={(event) => audio.prefetchExampleAudio(event.target)}
               >
                 {activeMaskMode !== 'off' && (
                   <p className="lesson-card-tools-hint">
@@ -1151,8 +897,8 @@ export function CardModal({
                     <DeferredLessonCardLead
                       lead={lesson.lead}
                       onClick={handleContentClick}
-                      shadowLoop={shadowLoop}
-                      onToggleShadowLoop={toggleShadowLoop}
+                      shadowLoop={audio.shadowLoop}
+                      onToggleShadowLoop={audio.toggleShadowLoop}
                     />
                   </Suspense>
                 )}
@@ -1195,22 +941,9 @@ export function CardModal({
               scrollRoot={scrollRoot}
               disabled={cardPagerBlocked}
               shortcuts={{
-                playNormal: () => {
-                  const btn = scrollRoot?.querySelector<HTMLButtonElement>(`.lesson-card-lead:not(.is-related) .audio-btn[data-src="${lesson.lead?.normal || ''}"]`);
-                  if (btn) playAudioButton(btn);
-                },
-                playSlow: () => {
-                  const btn = scrollRoot?.querySelector<HTMLButtonElement>(`.lesson-card-lead:not(.is-related) .audio-btn[data-src="${lesson.lead?.slow || ''}"]`);
-                  if (btn) playAudioButton(btn);
-                },
-                playEnglish: () => {
-                  if (!lesson.lead?.enAudio) return;
-                  const btn = scrollRoot?.querySelector<HTMLButtonElement>(`.lesson-card-lead:not(.is-related) .audio-btn[data-src="${lesson.lead.enAudio}"]`);
-                  if (btn) playAudioButton(btn);
-                },
+                ...audio.shortcuts,
                 toggleReadings,
                 cycleMask: cycleLessonMaskMode,
-                toggleShadowLoop,
                 ...(lesson.mark ? {
                   toggleMark: () => {
                     titleRef.current?.closest('.react-card-head')?.querySelector<HTMLButtonElement>('.lesson-mark-btn')?.click();
@@ -1324,37 +1057,7 @@ export function CardModal({
           </div>
         )}
 
-        {noteDraft && !readOnly && (
-          <Suspense fallback={<div className="card-note-panel" role="status">正在载入笔记…</div>}>
-            <div className="card-note-panel">
-              <DeferredSelectionNoteEditor draft={noteDraft}
-                onChange={(text) => setNoteDraft((current) => current ? { ...current, text } : null)}
-                onBusyChange={setNoteBusy} onClose={() => requestNoteExit('note')} onToast={showToast}
-                onSaved={(annotation) => {
-                  const latest = annotationStateRef.current?.annotations || [];
-                  replaceAnnotationSnapshot([...latest.filter((item) => item.id !== annotation.id), annotation]);
-                  setNoteDraft(null); clearSelectionActions(); contentRef.current?.focus({ preventScroll: true });
-                }} />
-            </div>
-          </Suspense>
-        )}
-        {noteExit && (
-          <div className="note-exit-backdrop" onKeyDown={(event) => {
-            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancelNoteExit(); }
-            if (event.key === 'Tab') {
-              event.preventDefault();
-              const buttons = event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
-              (document.activeElement === buttons[0] ? buttons[1] : buttons[0])?.focus();
-            }
-          }}>
-            <div className="note-exit-confirm" role="alertdialog" aria-modal="true" aria-labelledby="note-exit-title" aria-describedby="note-exit-description">
-              <strong id="note-exit-title">笔记尚未保存</strong>
-              <p id="note-exit-description">离开会丢弃这次修改。可以继续编辑并保存。</p>
-              <button type="button" autoFocus onClick={() => { cancelNoteExit(); }}>继续编辑</button>
-              <button type="button" className="danger-button" disabled={noteBusy} onClick={() => finishNoteExit(noteExit)}>放弃修改{noteExit === 'card' ? '并关闭' : ''}</button>
-            </div>
-          </div>
-        )}
+        {notes.panel}
 
         {knowledgeDraft && (
           <Suspense fallback={<div className="card-knowledge-loading" role="status">正在载入知识查询…</div>}>

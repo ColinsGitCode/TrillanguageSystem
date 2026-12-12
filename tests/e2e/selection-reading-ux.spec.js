@@ -674,3 +674,58 @@ test('UX29 deleting the fixture restores page scrolling and background interacti
   expect(await page.evaluate(() => document.body.style.overflow)).not.toBe('hidden');
   expect(await page.locator('[inert]').count()).toBe(0);
 });
+
+test('a late highlight write cannot decorate the next card or close its toolbar', async ({ page, request }) => {
+  await enqueueAndWait(request, 'second independent card', 'trilingual');
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/annotations', async route => {
+    if (route.request().method() === 'POST') await gate;
+    await route.continue();
+  });
+  await openSelection(page);
+  const pager = page.getByTestId('card-modal-pagerbar');
+  const move = pager.getByRole('button', { name: /^(上一张|下一张)/ });
+  const original = await pager.locator('.lesson-card-position').innerText();
+  const response = page.waitForResponse(r => r.url().endsWith('/api/annotations') && r.request().method() === 'POST');
+  try {
+    await page.getByRole('button', { name: '标记选区' }).click();
+    await page.getByRole('menuitem', { name: '红色重点', exact: true }).click();
+    await expect(page.getByRole('button', { name: '标记选区' })).toBeDisabled();
+    await move.click();
+    await expect(pager.locator('.lesson-card-position')).not.toHaveText(original);
+    await selectVisibleText(page, 'deterministic');
+    await expect(page.getByRole('button', { name: '标记选区' })).toBeEnabled();
+  } finally {
+    release();
+  }
+  const { annotation } = await (await response).json();
+  const mark = page.getByTestId('react-card-content').locator('[data-annotation-id="' + annotation.id + '"]');
+  await expect(toolbar(page)).toBeVisible();
+  await expect(mark).toHaveCount(0);
+  await move.click();
+  await expect(pager.locator('.lesson-card-position')).toHaveText(original);
+  await expect(mark.first()).toBeVisible();
+});
+
+test('a note stays tied to its original version when the highlight changes elsewhere', async ({ page, request }) => {
+  await openSelection(page);
+  await page.getByRole('button', { name: '标记选区' }).click();
+  const created = page.waitForResponse(r => r.url().endsWith('/api/annotations') && r.request().method() === 'POST');
+  await page.getByRole('menuitem', { name: '红色重点', exact: true }).click();
+  const { annotation } = await (await created).json();
+  await page.getByTestId('react-card-content').locator('[data-annotation-id="' + annotation.id + '"]').first().click();
+  await note(page);
+  const input = page.getByRole('textbox', { name: '阅读笔记' });
+  await input.fill('保留我的草稿');
+  const url = '/api/annotations/' + annotation.id;
+  const other = await request.patch(url, { data: { expectedVersion: annotation.version, color: 'green' } });
+  expect(other.status()).toBe(200);
+  const save = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'PATCH');
+  await page.getByRole('button', { name: '保存笔记' }).click();
+  expect((await save).status()).toBe(409);
+  await expect(input).toHaveValue('保留我的草稿');
+  await expect(page.getByRole('alert')).toContainText('草稿已保留');
+  await page.getByRole('button', { name: '关闭学习卡片' }).click();
+  await expect(page.getByRole('alertdialog', { name: '笔记尚未保存' })).toBeVisible();
+});

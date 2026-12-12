@@ -6,7 +6,7 @@ export function useExampleAudioPrefetch(identity: string, exampleAudioUrl: (sour
   // download. Only finished fetches are used: playback must start inside the
   // click, so it never waits on one still in flight.
   const prefetchedAudioRef = useRef(new Map<string, string>());
-  const prefetchingAudioRef = useRef(new Set<string>());
+  const prefetchingAudioRef = useRef(new Map<string, AbortController>());
 
   useEffect(() => {
     const prefetched = prefetchedAudioRef.current;
@@ -14,6 +14,7 @@ export function useExampleAudioPrefetch(identity: string, exampleAudioUrl: (sour
     return () => {
       prefetched.forEach((blobUrl) => URL.revokeObjectURL(blobUrl));
       prefetched.clear();
+      prefetching.forEach(controller => controller.abort());
       prefetching.clear();
     };
   }, [identity]);
@@ -25,18 +26,21 @@ export function useExampleAudioPrefetch(identity: string, exampleAudioUrl: (sour
     const url = exampleAudioUrl(source);
     if (!url) return;
     if (prefetchedAudioRef.current.has(url) || prefetchingAudioRef.current.has(url)) return;
-    prefetchingAudioRef.current.add(url);
+    const controller = new AbortController();
+    prefetchingAudioRef.current.set(url, controller);
     const prefetching = prefetchingAudioRef.current;
-    void fetch(url)
+    void fetch(url, { signal: controller.signal })
       .then((response) => (response.ok ? response.blob() : null))
       .then((blob) => {
         // Dropped if the card changed while the fetch ran.
-        if (!blob || prefetchingAudioRef.current !== prefetching || !prefetching.has(url)) return;
+        if (!blob || controller.signal.aborted) return;
         prefetchedAudioRef.current.set(url, URL.createObjectURL(blob));
       })
       .catch(() => {})
-      .finally(() => prefetching.delete(url));
+      .finally(() => {
+        if (prefetching.get(url) === controller) prefetching.delete(url);
+      });
   };
 
-  return { prefetchedAudioRef, exampleAudioUrl, prefetchExampleAudio };
+  return { prefetchedAudioRef, prefetchExampleAudio };
 }
