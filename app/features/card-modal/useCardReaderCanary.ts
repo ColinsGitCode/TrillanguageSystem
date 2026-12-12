@@ -7,10 +7,11 @@ import type { CardType } from '../../lib/cards/types';
  * it, and the v3 document is fetched only for a server-listed trilingual card.
  * The caller falls back to the v2 renderer whenever there is no canary document.
  */
-export function useCardReaderCanary(generationId: number | null, cardType: CardType) {
+export function useCardReaderCanary(generationId: number | null, cardType: CardType | undefined) {
   const cardReaderShadowConfig = useQuery({
     queryKey: ['card-reader-shadow', 'config'],
     queryFn: cardsApi.cardReaderShadowConfig,
+    enabled: Boolean(generationId),
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
   });

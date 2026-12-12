@@ -92,14 +92,14 @@
 .react-card-renderer { color: var(--color-text-primary); font-size: 18px; line-height: 1.75; }
 .react-card-renderer > h1:first-child { display: none; }
 .react-card-renderer h2 { margin: 30px 0 16px; padding: 11px 14px; font-size: 15px; color: var(--color-card-trilingual-text); background: var(--color-card-trilingual-surface); border-left: 3px solid var(--color-card-trilingual-border); border-radius: 0 var(--radius-md) var(--radius-md) 0; }
-.react-card-renderer.card-type-grammar_ja h2 { color: var(--color-card-grammar-text); background: var(--color-card-grammar-surface); border-left-color: var(--color-card-grammar-border); }
+.react-card-renderer:is(.card-type-grammar_ja, .card-type-lesson) h2 { color: var(--color-card-grammar-text); background: var(--color-card-grammar-surface); border-left-color: var(--color-card-grammar-border); }
 .react-card-renderer.card-type-scenario_phrase h2 { color: var(--color-card-scenario-text); background: var(--color-card-scenario-surface); border-left-color: var(--color-card-scenario-strong); }
 /* The heading text ("1. 英文:") stays in the DOM, since highlights are anchored
    to the card's text; it is hidden and the clean label is drawn instead. */
 .react-card-renderer h2[data-section-label] { position: relative; height: 20px; margin: 30px 0 14px; padding: 0; overflow: hidden; color: transparent; background: none; border: 0; border-radius: 0; font-size: 0; line-height: 20px; }
 .react-card-renderer h2[data-section-label]::before { content: attr(data-section-label); position: relative; z-index: 1; padding-right: 12px; color: var(--color-card-trilingual-text); background: var(--color-bg-elevated); font-size: 14px; font-weight: 700; }
 .react-card-renderer h2[data-section-label]::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1px solid var(--color-border); }
-.react-card-renderer.card-type-grammar_ja h2[data-section-label]::before { color: var(--color-card-grammar-text); }
+.react-card-renderer:is(.card-type-grammar_ja, .card-type-lesson) h2[data-section-label]::before { color: var(--color-card-grammar-text); }
 .react-card-renderer.card-type-scenario_phrase h2[data-section-label]::before { color: var(--color-card-scenario-text); }
 .react-card-renderer h2[data-section-lang="en"]::before { color: var(--color-lang-en); }
 .react-card-renderer h2[data-section-lang="ja"]::before { color: var(--color-lang-ja); }

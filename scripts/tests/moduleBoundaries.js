@@ -227,6 +227,10 @@ function evaluateBoundaries(graph, config) {
       && !(toZone === 'app/lib' && edge.to.endsWith('.mjs'))) {
       violations.push(`backend may only load isomorphic app/lib/*.mjs modules: ${label}`);
     }
+    if ((fromZone === 'services/practice' || edge.from === 'routes/sentencePractice.js')
+      && (toZone === 'services/handbooks' || toZone === 'services/storage')) {
+      violations.push(`sentence practice must use injected sources: ${label}`);
+    }
     if (toZone === 'routes' && !compositionRoots.has(edge.from)) {
       violations.push(`only composition roots may import routes: ${label}`);
     }

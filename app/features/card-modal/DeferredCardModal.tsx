@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { DialogSurface } from '../../components/overlays';
 import { PageState } from '../../components/states';
 import { markUiInteractionStart } from '../../lib/performance';
-import type { CardModalNavigation, CardSelection } from '../../lib/cards/types';
+import type { CardModalNavigation, ReaderSelection } from '../../lib/cards/types';
 
 const NativeCardOverlayBoundary = lazy(() => import('../../components/overlays/CardOverlayBoundary').then(m => ({default:m.CardOverlayBoundary})));
 
@@ -20,7 +20,7 @@ export function DeferredCardModal({
   navigation,
   onClose,
 }: {
-  selection: CardSelection;
+  selection: ReaderSelection;
   readOnly?: boolean;
   navigation?: CardModalNavigation;
   onClose: () => void;

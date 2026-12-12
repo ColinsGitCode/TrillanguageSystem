@@ -1,33 +1,13 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { Bookmark, ChevronLeft, ChevronRight, Play, Repeat } from 'lucide-react';
-import type { CardSelection } from '../../lib/cards/types';
-
-// Course (lesson) cards inside the card reader: the title split for narrow
-// screens, the pager between one lesson's cards, and the lead sentence block.
-
-type LessonSource = NonNullable<CardSelection['lessonSource']>;
-
-/** "熱が出ました：发烧了" → ["熱が出ました", "发烧了"], so a phone can put the Chinese on its own line. */
-export function splitLessonTitle(title: string): [string, string] {
-  const at = title.indexOf('：');
-  return at > 0 ? [title.slice(0, at), title.slice(at + 1)] : [title, ''];
-}
+import type { LessonSource } from '../../lib/cards/types';
+import { useCardControls, type CardControls } from './useCardControls';
 
 const lessonCardHref = (slug: string, id: string, fromSaved = false) => (
   '/lesson-card/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id) + (fromSaved ? '?from=saved' : '')
 );
-
-export type LessonCardShortcuts = {
-  playNormal: () => void;
-  playSlow: () => void;
-  playEnglish: () => void;
-  toggleReadings: () => void;
-  cycleMask: () => void;
-  toggleShadowLoop: () => void;
-  toggleMark?: () => void;
-};
 
 /**
  * Paging through one lesson's (or saved list's) cards: a bar below the scrolling card with a thin
@@ -37,89 +17,23 @@ export function LessonCardPager({
   lesson,
   scrollRoot,
   shortcuts,
+  disabled,
 }: {
   lesson: LessonSource;
   scrollRoot: HTMLDivElement | null;
-  shortcuts?: LessonCardShortcuts;
+  shortcuts: Omit<CardControls, 'previous' | 'next'>;
+  disabled: boolean;
 }) {
   const navigate = useNavigate();
   const slug = lesson.slug || '';
   const fromSaved = Boolean(lesson.fromSaved);
   const prevTarget = lesson.prev ? lessonCardHref(lesson.prev.slug || slug, lesson.prev.id, fromSaved) : undefined;
   const nextTarget = lesson.next ? lessonCardHref(lesson.next.slug || slug, lesson.next.id, fromSaved) : undefined;
-  const shortcutsRef = useRef(shortcuts);
-  shortcutsRef.current = shortcuts;
-
-  useEffect(() => {
-    if (!slug) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="tablist"], [role="menu"], [role="slider"], [role="toolbar"], .card-selection-toolbar, .note-exit-confirm')) return;
-      if (window.getSelection()?.isCollapsed === false) return;
-      if (!event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
-        const to = event.key === 'ArrowLeft' ? prevTarget : nextTarget;
-        if (!to) return;
-        event.preventDefault();
-        navigate(to, { replace: true });
-        return;
-      }
-      const actions = shortcutsRef.current;
-      if (!actions || event.repeat) return;
-      // Avoid hijacking Space when focus is already on a button or link.
-      if (event.key === ' ' && !event.shiftKey) {
-        if (target?.closest('button, a')) return;
-        event.preventDefault();
-        actions.playNormal();
-        return;
-      }
-      if (event.shiftKey) return;
-      const key = event.key.toLowerCase();
-      if (key === 's') { event.preventDefault(); actions.playSlow(); }
-      else if (key === 'e') { event.preventDefault(); actions.playEnglish(); }
-      else if (key === 'r') { event.preventDefault(); actions.toggleReadings(); }
-      else if (key === 'h') { event.preventDefault(); actions.cycleMask(); }
-      else if (key === 'l') { event.preventDefault(); actions.toggleShadowLoop(); }
-      else if (key === 'm' && actions.toggleMark) { event.preventDefault(); actions.toggleMark(); }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [navigate, slug, prevTarget, nextTarget]);
-
-  // Touch swipe left/right on the scrolling body to move between cards on phones.
-  useEffect(() => {
-    if (!scrollRoot || (!prevTarget && !nextTarget)) return undefined;
-    let startX = 0;
-    let startY = 0;
-    let startTime = 0;
-    let active = false;
-    const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { active = false; return; }
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('button, a, input, textarea, .card-selection-toolbar, [data-no-swipe]')) { active = false; return; }
-      startX = event.touches[0].clientX;
-      startY = event.touches[0].clientY;
-      startTime = Date.now();
-      active = true;
-    };
-    const onTouchEnd = (event: TouchEvent) => {
-      if (!active || !event.changedTouches.length) return;
-      active = false;
-      if (window.getSelection()?.isCollapsed === false) return;
-      const dx = event.changedTouches[0].clientX - startX;
-      const dy = event.changedTouches[0].clientY - startY;
-      const dt = Date.now() - startTime;
-      if (dt > 600 || Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-      const to = dx < 0 ? nextTarget : prevTarget;
-      if (to) navigate(to, { replace: true });
-    };
-    scrollRoot.addEventListener('touchstart', onTouchStart, { passive: true });
-    scrollRoot.addEventListener('touchend', onTouchEnd, { passive: true });
-    return () => {
-      scrollRoot.removeEventListener('touchstart', onTouchStart);
-      scrollRoot.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [scrollRoot, prevTarget, nextTarget, navigate]);
+  useCardControls(scrollRoot, {
+    ...shortcuts,
+    previous: prevTarget ? () => navigate(prevTarget, { replace: true }) : undefined,
+    next: nextTarget ? () => navigate(nextTarget, { replace: true }) : undefined,
+  }, disabled || !slug, slug + '/' + lesson.position);
 
   if (!slug || !lesson.position || !lesson.total) return null;
   const pct = Math.min(100, Math.max(0, (lesson.position / lesson.total) * 100));

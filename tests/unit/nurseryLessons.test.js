@@ -337,12 +337,13 @@ test('speaker is optional and limited to teacher or parent', () => {
 test('page player keeps progress on this device only and plays a lesson through one audio element', () => {
   const { mountNurseryPlayer } = require('../../services/handbooks/nurseryPlayer');
   const source = mountNurseryPlayer.toString();
-  assert.match(source, /three-lans-nursery-seen-v1/);
-  assert.match(source, /three-lans-nursery-last-v1/);
+  assert.match(source, /setItem\(seenKey,/);
+  assert.match(source, /setItem\(lastKey,/);
   assert.doesNotMatch(source, /fetch\(|XMLHttpRequest|sendBeacon/);
   // The catalog's "接着学" reads the same device-only record and also sends nothing.
   const catalogScript = require('../../services/handbooks/catalogProgress').withProgress('<main></main>');
-  assert.match(catalogScript, /three-lans-nursery-last-v1/);
+  assert.match(catalogScript, /read\(lastKey\)/);
+  assert.match(catalogScript, /read\(seenKey\)/);
   assert.doesNotMatch(catalogScript, /fetch\(|XMLHttpRequest|sendBeacon/);
   // One Audio element per run: later sentences reuse it instead of creating new ones outside the tap.
   const sequence = source.slice(source.indexOf("bar.className = 'lesson-sequence'"));
@@ -437,6 +438,9 @@ test('life and nursery share a reader but not catalogs, marks or audio URLs', as
       assert.match(html, new RegExp('data-course="' + slug + '"'));
       assert.doesNotMatch(html, new RegExp('data-course="' + foreign + '"'));
       assert.match(html, new RegExp('data-handbook="' + scope + '"'));
+      for (const key of ['last', 'seen']) {
+        assert.ok(html.includes('data-' + key + '-key="three-lans-' + scope + '-' + key + '-v1"'));
+      }
       for (const suffix of ['', '/cards/word-031', '/audio/' + 'a'.repeat(64) + '/word-031-normal.wav'])
         assert.equal((await get(base + '/lessons/' + foreign + suffix)).status, 404);
       const saved = await (await get(base + '/saved')).text();
@@ -670,4 +674,83 @@ test('catalog search scopes to its collection, matches across languages and keep
   // Cross-collection isolation: nursery search must not return life-hair.
   const cross = await (await fetch(origin + '/handbook/nursery/search?q=bangs')).json();
   assert.equal(cross.total, 0);
+});
+
+test('saved practice shares the handbook gate and exposes only the selected collection and practice fields', async t => {
+  const Database = require('better-sqlite3');
+  const { createPracticeMarks } = require('../../services/handbooks/practiceMarks');
+  const { createSavedPracticeSource } = require('../../services/handbooks/savedPracticeSource');
+  const { createSentencePracticeRouter } = require('../../routes/sentencePractice');
+  const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'practice-packs-'));
+  t.after(() => fs.rm(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'source');
+  await fs.mkdir(root);
+  const db = new Database(':memory:');
+  t.after(() => db.close());
+  db.exec(await fs.readFile(path.join(__dirname, '../../database/schema.sql'), 'utf8'));
+  const marks = createPracticeMarks(db);
+  for (const [i, slug] of ['grammar-basic', 'life-demo'].entries()) {
+    const dir = path.join(tmp, slug);
+    await fixture(dir, slug, 'Course ' + i, i + 1);
+    const file = path.join(dir, 'lesson.json');
+    const data = JSON.parse(await fs.readFile(file, 'utf8'));
+    data.units[0].cue = '例子' + i;
+    await fs.writeFile(file, JSON.stringify(data));
+    await change('publish', root, slug, (await inspect(dir)).digest, dir);
+    await marks.save(slug, 'word-031');
+  }
+  let reads = 0;
+  const policy = { mode: 'owner' };
+  const env = { TEXTBOOK_SOURCE_ROOT: root, NURSERY_HANDBOOK_ENABLED: 'true' };
+  const savedSource = createSavedPracticeSource(policy, {
+    env, marks: { list: () => { reads++; return marks.list(); } },
+  });
+  assert.deepEqual(await savedSource.list('life'), [{
+    scope: 'life', courseTitle: 'Course 1', topic: 'Sample', sentences: [{ cue: '例子1', ja: '例', en: undefined }],
+  }]);
+  const app = express();
+  app.locals.workspacePolicy = policy;
+  app.use(express.json());
+  app.use(createNurseryHandbookRouter(policy, { env, marks }));
+  app.use(createSentencePracticeRouter({ db, savedSource }));
+  app.use((err, _req, res, _next) => res.status(err.status || 500).json({ code: err.code }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const api = base + '/api/sentence-practice';
+  const summary = (scope = '') => fetch(api + '/saved-summary' + (scope ? '?scope=' + scope : ''));
+  const issue = scope => fetch(api + '/prompts', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ language: 'ja', source: 'saved', scope }),
+  });
+  const active = { enabled: true, total: 2, ja: 2, en: 0, byScope: { nursery: 1, life: 1 } };
+  assert.deepEqual((await (await summary()).json()).saved, active);
+  assert.equal((await (await issue('nursery')).json()).prompt.cue, '例子0');
+  assert.equal((await (await issue('life')).json()).prompt.cue, '例子1');
+  assert.equal((await issue('other')).status, 400);
+  assert.equal((await summary('other')).status, 400);
+  assert.deepEqual((await (await summary('life')).json()).saved, {
+    enabled: true, total: 1, ja: 1, en: 0, byScope: { nursery: 0, life: 1 },
+  });
+  const priorReads = reads;
+  env.NURSERY_HANDBOOK_ENABLED = 'false';
+  for (const name of ['life', 'nursery']) {
+    assert.equal((await fetch(base + '/handbook/' + name + '/lessons')).status, 404);
+  }
+  assert.deepEqual((await (await summary()).json()).saved, {
+    enabled: false, total: 0, ja: 0, en: 0, byScope: { nursery: 0, life: 0 },
+  });
+  const blocked = await issue('all');
+  assert.equal(blocked.status, 404);
+  assert.equal((await blocked.json()).code, 'PRACTICE_SAVED_DISABLED');
+  assert.deepEqual(await savedSource.list('all'), []);
+  env.NURSERY_HANDBOOK_ENABLED = 'true';
+  policy.mode = 'sandbox';
+  assert.equal((await summary()).status, 403);
+  assert.equal((await issue('life')).status, 403);
+  assert.deepEqual(await savedSource.list('all'), []);
+  assert.equal(reads, priorReads);
+  policy.mode = 'owner';
+  assert.deepEqual((await (await summary()).json()).saved, active);
 });

@@ -139,16 +139,26 @@ export type CardSelection = {
   title: string;
   cardType: CardType;
   generationId?: number;
-  lessonSource?: {
-    title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string;
-    // Where the card sits in its lesson (or saved list), so the reader can page through it.
-    slug?: string; lessonLabel?: string | null; position?: number; total?: number; speaker?: 'teacher' | 'parent' | null;
-    prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
-    fromSaved?: boolean;
-    // The card's own sentence, shown first; normal/slow are keys into `audio`.
-    lead?: LessonSentence | null;
-    related?: LessonSentence[];
-    // Server-side "还想练" mark state when the mark store is available.
-    mark?: { url: string; token: string } | null;
-  };
+};
+
+export type LessonSource = {
+  title: string; lessonTitle: string; markdown: string; audio: Record<string, string>; digest: string;
+  // Where the card sits in its lesson (or saved list), so the reader can page through it.
+  slug?: string; lessonLabel?: string | null; position?: number; total?: number; speaker?: 'teacher' | 'parent' | null;
+  prev?: LessonCardNeighbor | null; next?: LessonCardNeighbor | null;
+  fromSaved?: boolean;
+  // The card's own sentence, shown first; normal/slow are keys into `audio`.
+  lead?: LessonSentence | null;
+  related?: LessonSentence[];
+  // Server-side "还想练" mark state when the mark store is available.
+  mark?: { url: string; token: string } | null;
+};
+
+// Only the reader accepts a lesson. Generation, editing and file APIs still require a CardSelection.
+export type ReaderSelection = CardSelection | {
+  cardType: 'lesson';
+  folder: string;
+  baseName: string;
+  title: string;
+  lesson: LessonSource;
 };

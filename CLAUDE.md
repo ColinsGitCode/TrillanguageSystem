@@ -241,16 +241,18 @@ Detail: `Docs/Features/Nursery_Handbook.md`; publishing and rollback: `Docs/Oper
 
 - `/handbook/nursery` pages are server-rendered by `routes/nurseryHandbook.js` and `services/handbooks/`, owner workspace only, and off when `NURSERY_HANDBOOK_ENABLED=false`. Their inline scripts are allowed by SHA-256 hashes computed from each script's source at module load, so editing a script updates its hash; a new inline script must export its hash and be added to the route's policy and tests. Never loosen the policy.
 - The owner-only life Japanese catalog at `/handbook/life/lessons` shares the reader and handbook switch, but reserves `life-` slugs and separates its catalog, saved view and browser progress. Private examples stay outside Git.
+- `app/lib/handbooks/collections.mjs` defines collection keys, routes, slug mapping and device-local progress keys for both React and server-rendered pages.
 - Lessons come from the private library outside Git: `active/<slug>.json` points at a content-addressed release `releases/<slug>/<digest>/` holding a `nursery-lesson/v1` `lesson.json` and audio. Packs are checked, published, activated and withdrawn only with `scripts/handbooks/lessonPack.js`; reads verify the digest and fail closed.
 - Browsing writes nothing and creates no learning records or review tasks. The only server write is an explicit 还想练 mark in `nursery_practice_marks`; reading progress stays in the browser.
-- The lesson card reader `/lesson-card/:slug/:id` reuses CardModal through `LessonCardHost` with a `lessonSource`; only same-origin pages may frame it.
+- The lesson card reader `/lesson-card/:slug/:id` reuses CardModal through `LessonCardHost` with a read-only `ReaderSelection` of type `lesson`, not a generated grammar card. Only same-origin pages may frame it. `useCardSource` resolves Markdown and audio; `useCardControls` handles keyboard and swipe gestures for both readers.
 - Scene lessons write each card's 核心结构 as 1–2 reusable patterns `「句型」：中文意思` joined by `；` (`～` for verb/adjective slots, Chinese labels joined with `＋` for noun slots), rendered one pattern per line by `structurePatterns()`; grammar lessons keep `A ＋ B → C` chips.
 
 ## Sentence practice
 
 `/practice` (练一句) is owner-workspace only and works at phone width; it is entered from the Cards Factory "今天练一句" bar or a trilingual card's 练一句 button. Detail: `Docs/Features/Sentence_Practice.md`.
 
-- Prompts come from the target language's example sentences on existing trilingual cards and their Chinese translations; another scenario for the same expression uses another example first, and DeepSeek drafts a new scenario only when the examples are used up. The reference answer stays on the server.
+- The optional 还想练 source is injected by `lib/httpRuntime.js`. Only `services/handbooks/savedPracticeSource.js` reads private packs for practice. Disabling the handbook hides saved practice history and blocks saved prompts, answers and assessment without deleting attempts or disabling trilingual practice.
+- Library prompts come from the target language's example sentences on existing trilingual cards and their Chinese translations; another scenario for the same expression uses another example first, and DeepSeek drafts a new scenario only when the examples are used up. The reference answer stays on the server.
 - A submitted answer is saved before DeepSeek returns one piece of feedback, never a score or pass/fail. Failed feedback can be retried without overwriting the answer. The learner chooses 能独立表达, 还要练 or 我不同意. DeepSeek receives only the current scenario, target, reference example and submitted text.
 - Migration 017 adds only `sentence_practice_attempts`. Practice never reads or writes review scheduling, Review Events, queues or card Markdown, and unsubmitted prompts are not history.
 

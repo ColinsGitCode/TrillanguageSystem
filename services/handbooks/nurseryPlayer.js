@@ -25,8 +25,7 @@ function mountNurseryPlayer() {
 
   // Which sentences this browser has opened, played or read as a full card. Kept on this
   // device only (no request is sent); a missing or blocked storage just shows no progress.
-  const life = slug.startsWith('life-');
-  const seenKey = life ? 'three-lans-life-seen-v1' : 'three-lans-nursery-seen-v1';
+  const { seenKey, lastKey } = document.body?.dataset || {};
   const ids = items.map(idOf);
   let seen = new Set();
   function readSeen() {
@@ -49,10 +48,10 @@ function mountNurseryPlayer() {
   }
   function markSeen(item) {
     const id = idOf(item);
-    if (!slug) return;
+    if (!slug || !seenKey || !lastKey) return;
     // The catalog offers "接着学" from the last sentence opened, played or read as a card.
     try {
-      window.localStorage.setItem(life ? 'three-lans-life-last-v1' : 'three-lans-nursery-last-v1',
+      window.localStorage.setItem(lastKey,
         JSON.stringify({ slug, id, n: items.indexOf(item) + 1, total: items.length, at: Date.now() }));
     } catch { /* Optional, like the progress below. */ }
     if (seen.has(id)) return;
@@ -80,7 +79,7 @@ function mountNurseryPlayer() {
     intro.after(more);
   }
 
-  if (slug && items.length) {
+  if (slug && seenKey && items.length) {
     loadSeen();
     for (const item of items) {
       item.addEventListener('toggle', () => { if (item.open) markSeen(item); });

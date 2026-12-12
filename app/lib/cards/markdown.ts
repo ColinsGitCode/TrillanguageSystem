@@ -1,6 +1,6 @@
 import createDOMPurify from 'dompurify';
 import { marked } from 'marked';
-import type { CardType } from './types';
+import type { ReaderSelection } from './types';
 import { extractCardTitle } from './card-title.mjs';
 import { decorateCardRoot } from './card-layout.mjs';
 import {
@@ -26,7 +26,7 @@ function purify(html: string) {
 
 export function renderCardMarkdown(
   markdown: string,
-  cardType: CardType,
+  cardType: ReaderSelection['cardType'],
   folder: string,
   options: { readingLayout?: boolean } = {},
 ) {

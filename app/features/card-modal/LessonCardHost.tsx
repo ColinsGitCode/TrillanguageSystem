@@ -2,15 +2,11 @@ import { useEffect, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router';
 import { DeferredCardModal } from './DeferredCardModal';
-import type { CardSelection } from '../../lib/cards/types';
+import type { ReaderSelection, LessonSource } from '../../lib/cards/types';
+import { forSlug } from '../../lib/handbooks/collections.mjs';
 import { requestJson } from '../../lib/api/client';
 
-
-type LessonSource = NonNullable<CardSelection['lessonSource']>;
-const lessonPath = (slug: string) => {
-  const collection = slug.startsWith('life-') ? 'life' : 'nursery';
-  return '/handbook/' + collection + '/lessons/' + encodeURIComponent(slug);
-};
+const lessonPath = (slug: string) => forSlug(slug).home + '/' + encodeURIComponent(slug);
 const cardQuery = (slug: string, id: string, fromSaved: boolean) => ({
   queryKey: ['private-lesson-card', slug, id, fromSaved ? 'saved' : 'lesson'],
   queryFn: ({ signal }: { signal: AbortSignal }) => requestJson<LessonSource>(
@@ -24,10 +20,9 @@ export default function LessonCardRoute() {
   const { slug = '', id = '' } = useParams();
   const [searchParams] = useSearchParams();
   const fromSaved = searchParams.get('from') === 'saved';
-  const collection = slug.startsWith('life-') ? 'life' : 'nursery';
+  const collection = forSlug(slug);
   const lesson = lessonPath(slug);
-  const seenKey = 'three-lans-' + collection + '-seen-v1';
-  const lastKey = 'three-lans-' + collection + '-last-v1';
+  const { seenKey, lastKey } = collection;
   const queryClient = useQueryClient();
   const query = useQuery(cardQuery(slug, id, fromSaved));
   // Fetch the neighbouring cards ahead of time so paging opens them at once.
@@ -59,8 +54,8 @@ export default function LessonCardRoute() {
       localStorage.setItem(seenKey, JSON.stringify(all));
     } catch { /* Progress is optional. */ }
   }, [loaded, slug, id, position, total, seenKey, lastKey, fromSaved]);
-  const selection = useMemo<CardSelection | null>(() => query.data ? {
-    folder: slug, baseName: id, cardType: 'grammar_ja', title: query.data.title, lessonSource: query.data,
+  const selection = useMemo<ReaderSelection | null>(() => query.data ? {
+    folder: slug, baseName: id, cardType: 'lesson', title: query.data.title, lesson: query.data,
   } : null, [query.data, slug, id]);
   useEffect(() => {
     void import('./LessonCardNav');
@@ -71,7 +66,7 @@ export default function LessonCardRoute() {
   }, []);
   function close() {
     if (window.parent !== window) window.parent.postMessage({ type: 'handbook:close-card', slug, id }, window.location.origin);
-    else if (fromSaved) window.location.replace('/handbook/' + collection + '/saved#card-' + encodeURIComponent(slug) + '-' + encodeURIComponent(id));
+    else if (fromSaved) window.location.replace(collection.saved + '#card-' + encodeURIComponent(slug) + '-' + encodeURIComponent(id));
     else window.location.replace(lesson + '#card-' + encodeURIComponent(id));
   }
   return <main className="lesson-card-host">{selection

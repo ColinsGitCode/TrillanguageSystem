@@ -1,75 +1,15 @@
-import { useEffect } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { CardModalNavigation } from '../../lib/cards/types';
 
-/**
- * Bottom paging bar, mobile horizontal swipe and desktop arrow navigation for
- * regular Cards Factory cards opened from a multi-card list.
- */
+// Render the controls only; keyboard and swipe input use the same guard in CardModal.
 export function CardModalPager({
   navigation,
-  scrollRoot,
-  disabled = false,
   onNavigate,
 }: {
   navigation: CardModalNavigation;
-  scrollRoot: HTMLDivElement | null;
-  disabled?: boolean;
   onNavigate: (go: () => void) => void;
 }) {
   const { position, total, prevTitle, nextTitle, onPrev, onNext } = navigation;
-
-  useEffect(() => {
-    if (disabled || (!onPrev && !onNext)) return undefined;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('input, textarea, select, [contenteditable="true"], [role="tablist"], .manual-tag-dialog, .pronunciation-popover, .csa-gen-menu, .card-selection-toolbar, .note-exit-confirm')) return;
-      if (event.key === 'ArrowLeft' && onPrev) {
-        event.preventDefault();
-        onNavigate(onPrev);
-      } else if (event.key === 'ArrowRight' && onNext) {
-        event.preventDefault();
-        onNavigate(onNext);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [disabled, onPrev, onNext, onNavigate]);
-
-  useEffect(() => {
-    if (disabled || !scrollRoot || (!onPrev && !onNext)) return undefined;
-    let startX = 0;
-    let startY = 0;
-    let startTime = 0;
-    let active = false;
-    const onTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) { active = false; return; }
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('button, a, input, textarea, .card-selection-toolbar, [data-no-swipe]')) { active = false; return; }
-      startX = event.touches[0].clientX;
-      startY = event.touches[0].clientY;
-      startTime = Date.now();
-      active = true;
-    };
-    const onTouchEnd = (event: TouchEvent) => {
-      if (!active || !event.changedTouches.length) return;
-      active = false;
-      if (window.getSelection()?.isCollapsed === false) return;
-      const dx = event.changedTouches[0].clientX - startX;
-      const dy = event.changedTouches[0].clientY - startY;
-      const dt = Date.now() - startTime;
-      if (dt > 600 || Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-      const go = dx < 0 ? onNext : onPrev;
-      if (go) onNavigate(go);
-    };
-    scrollRoot.addEventListener('touchstart', onTouchStart, { passive: true });
-    scrollRoot.addEventListener('touchend', onTouchEnd, { passive: true });
-    return () => {
-      scrollRoot.removeEventListener('touchstart', onTouchStart);
-      scrollRoot.removeEventListener('touchend', onTouchEnd);
-    };
-  }, [disabled, scrollRoot, onPrev, onNext, onNavigate]);
 
   const pct = Math.min(100, Math.max(0, (position / total) * 100));
   return (

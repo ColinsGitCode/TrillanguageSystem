@@ -65,3 +65,16 @@ test('mobile card entry keeps the source card and the Japanese exercise fits nar
   await expect(page.getByRole('heading', { name: /测试后需要能够删除/ })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '你的作答' })).toHaveValue('');
 });
+
+test('a disabled handbook hides the saved entry and old links still allow library practice', async ({ page }) => {
+  await page.route('**/api/sentence-practice/saved-summary*', route => route.fulfill({
+    json: { success: true, saved: { enabled: false, ja: 0, en: 0, total: 0, byScope: { life: 0, nursery: 0 } } },
+  }));
+  await page.goto('/practice?source=saved&scope=life');
+  await expect(page.locator('.practice-start')).toContainText('今天练一句');
+  await expect(page.getByRole('group', { name: '题库来源' })).toHaveCount(0);
+  const prompt = page.waitForRequest(req => req.url().endsWith('/api/sentence-practice/prompts'));
+  await page.getByRole('button', { name: '开始练习' }).click();
+  expect((await prompt).postDataJSON()).toEqual({ language: 'ja', source: 'cards' });
+  await expect(page.getByRole('textbox', { name: '你的作答' })).toBeVisible();
+});

@@ -126,3 +126,11 @@ test('a declared public entry must exist', () => {
   const config = { ...EMPTY_CONFIG, featurePublicEntries: { practice: ['Missing.tsx'] } };
   assert.deepEqual(violationsFor([], config), ['declared public entry does not exist: app/features/practice/Missing.tsx']);
 });
+
+test('sentence practice accepts injected sources instead of loading private packs or global storage', () => {
+  for (const from of ['routes/sentencePractice.js', 'services/practice/sentencePracticeService.js']) {
+    for (const to of ['services/handbooks/lessonLibrary.js', 'services/storage/databaseService.js']) {
+      assert.match(violationsFor([{ from, to }])[0], /must use injected sources/u);
+    }
+  }
+});

@@ -1,6 +1,6 @@
 # 练一句
 
-状态：当前实现 · 2026-12-05
+状态：当前实现 · 2026-12-10
 
 个人工作区的小型表达练习：看一句中文场景，用日语或英语说出来，拿到一条反馈，再自己判断会不会。Cards Factory 首页的「今天练一句」从已有三语卡挑题；三语卡阅读页的「练一句」限定当前卡。日语和英语分别练习，不需要教材或复习记录。
 
@@ -9,12 +9,13 @@
 - 中文题目先发到浏览器，参考答案留在服务端。优先取目标语言的卡片例句及随附中文翻译；同一表达的换场景优先用另一条例句，用完后才请求 DeepSeek 拟新场景。
 - 用户提交后先保存原始作答，再请求一条关键反馈。反馈失败可重试同一答案，不能覆盖原作答。反馈不包含分数或通过状态。
 - 「能独立表达」「还要练」和「我不同意」由用户决定。最近 30 次已提交作答可以作为换场景再练的入口。
-- 迁移 017 只新增 `sentence_practice_attempts` 和其索引。练习不读写复习排程、复习事件、队列或卡片正文。未提交的题目不进历史记录。
-- 练习 API 仅在个人工作区可用。
+- 迁移 017 只新增 `sentence_practice_attempts` 和其索引。练习不读写复习排程、复习事件或队列，不修改卡片正文。未提交的题目不进历史记录。
+- 练习 API 仅在个人工作区可用。课程开关关闭或素材根目录未配置时，只提供三语卡练习。课程历史不删除，关闭期间不显示，也不能续题、提交、重试或自评。
 
 ## 页面
 
 - `/practice`：`app/routes/practice.tsx` → `app/features/practice/SentencePracticePage.tsx`，手机宽度可用。`/practice?card=<generationId>` 表示从某张卡进入。
+- 保育园和生活日语的「还想练」清单链接到 `/practice?source=saved&scope=nursery` 或 `scope=life`。统计和出题使用相同范围，未指定时为 `all`。
 - 入口 `PracticeEntry.tsx`：Cards Factory 首页的「今天练一句」，以及三语卡弹窗（非只读、有 generationId）里的「练一句」按钮。入口只在 `/api/runtime` 报告 owner 工作区时显示。
 - 页面流程：选日语或英语 → 开始练习 → 看场景和中文题目 → 作答（≤500 字）→ 看反馈 → 点「能独立表达」或「还要练」，有反馈时可点「我不同意」（再点可取消）→「换个场景」。「练习记录」列出最近作答，每条可「换场景再练」。从卡进入但这张卡没有可用例句时，可「换一张卡」。
 
@@ -24,16 +25,18 @@
 
 | 方法与路径 | 作用 |
 |---|---|
-| `POST /api/sentence-practice/prompts` | 出题。body `{language: 'ja' \| 'en', generationId?, previousId?}`，返回 `{id, generationId, language, scene, cue}`，不含参考答案 |
+| `GET /api/sentence-practice/saved-summary?scope=life` | 返回所选范围的可用状态、总数、日英可练数和分类数量。停用时 `enabled=false`，各项为零 |
+| `POST /api/sentence-practice/prompts` | 出题。body `{language: 'ja' \| 'en', generationId?, previousId?, source?, scope?}`，返回 `{id, generationId, language, scene, cue}`，不含参考答案 |
 | `POST /api/sentence-practice/:id/answer` | 提交作答 `{answer}` 并取反馈；同一答案再提交就是重试反馈 |
 | `PATCH /api/sentence-practice/:id` | 自评 `{selfAssessment: 'independent' \| 'keep_practicing'}` 或异议 `{disputed: true \| false}` |
-| `GET /api/sentence-practice/history` | 最近 30 条已作答记录 |
+| `GET /api/sentence-practice/history` | 最近 30 条可见的已作答记录 |
 
-错误码：`PRACTICE_LANGUAGE`、`PRACTICE_CARD_ID`、`PRACTICE_ANSWER`、`PRACTICE_ASSESSMENT`（400），`PRACTICE_NOT_FOUND`、`PRACTICE_NO_MATERIAL`（404），`PRACTICE_NEXT`、`PRACTICE_ALREADY_ANSWERED`、`PRACTICE_UNANSWERED`（409），`PRACTICE_EXPIRED`（410），`PRACTICE_SCENE_UNAVAILABLE`（503）。
+错误码：`PRACTICE_SCOPE`（400），`PRACTICE_SAVED_DISABLED`、`PRACTICE_NO_SAVED`（404），`PRACTICE_LANGUAGE`、`PRACTICE_CARD_ID`、`PRACTICE_ANSWER`、`PRACTICE_ASSESSMENT`（400），`PRACTICE_NOT_FOUND`、`PRACTICE_NO_MATERIAL`（404），`PRACTICE_NEXT`、`PRACTICE_ALREADY_ANSWERED`、`PRACTICE_UNANSWERED`（409），`PRACTICE_EXPIRED`（410），`PRACTICE_SCENE_UNAVAILABLE`（503）。
 
 ## 怎么出题
 
-- 新题：给了 `generationId` 就只用这张卡，否则随机取最多 40 张三语卡，用第一张有可用材料的。只用 `card_type = 'trilingual'` 的卡。
+- 清单新题（`source=saved`）：`lib/httpRuntime.js` 注入 `services/handbooks/savedPracticeSource.js`。只有手册模块读取标记和已发布课程包，练习模块只接收分类、课名、主题和主句、关联例句的中文提示与英日文本。不可用的课程不参与抽题。
+- 三语卡新题：给了 `generationId` 就只用这张卡，否则随机取最多 40 张三语卡，用第一张有可用材料的。只用 `card_type = 'trilingual'` 的卡。
 - 材料：用 `parseTrilingualMarkdown` 取目标语言部分的例句和中文翻译，去掉 ruby 读音、HTML 和 Markdown 符号；中文须含汉字，答案须含目标语言文字；按中文去重，最多 6 条。没有例句时退回整卡的中文与目标语言译文。都没有就 404 `PRACTICE_NO_MATERIAL`。第一题场景固定为「三语卡 · 例句场景」。
 - 换场景（`previousId`）：上一题必须已作答且同语言，否则 409 `PRACTICE_NEXT`。先用这张卡还没用过的例句；都用过才请求 DeepSeek，生成 `{scene, cue, reference}`。结果要求中文题目含汉字、答案是目标语言、场景非空、题目未出现过、题目和场景里不含答案，否则 503。已用题目记在 `material_json.usedCues`，保留最近 10 个。
 

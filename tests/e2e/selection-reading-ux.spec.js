@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { swipeCard } = require('./fixtures/cardSwipe');
 const { resetServerState } = require('./fixtures/resetServerState');
 const { enqueueAndWait, selectVisibleText } = require('./fixtures/cardSelection');
 
@@ -302,13 +303,23 @@ test('UX09 Escape restores focus through correction, details and toolbar layers'
   await expect(page.getByTestId('react-card-modal')).toBeVisible();
 });
 
-test('UX10 note cancel restores focus and arrow keys keep textarea caret editing', async ({ page }) => {
+test('UX10 note cancel restores focus and arrow keys keep textarea caret editing', async ({ page, request }) => {
+  await enqueueAndWait(request, 'second paging fixture', 'trilingual');
   await openSelection(page); await note(page);
   const input = page.getByRole('textbox', { name: '阅读笔记' });
   await input.fill('笔记内容');
   await input.press('Home'); await input.press('ArrowRight');
   await expect(input).toBeFocused();
   expect(await input.evaluate((el) => el.selectionStart)).toBe(1);
+  const pager = page.getByTestId('card-modal-pagerbar');
+  const position = pager.locator('.lesson-card-position');
+  const before = await position.innerText();
+  await swipeCard(page.locator('.react-card-scroll'), before.includes('1 / 2') ? -110 : 110);
+  await expect(position).toHaveText(before);
+  await pager.getByRole('button', { name: /^(上一张|下一张)/ }).click();
+  await expect(position).toHaveText(before);
+  await expect(input).toHaveValue('笔记内容');
+  await expect(input).toBeFocused();
   await input.press('Escape');
   await expect(page.getByRole('alertdialog', { name: '笔记尚未保存' })).toBeVisible();
   await page.getByRole('button', { name: '放弃修改', exact: true }).click();

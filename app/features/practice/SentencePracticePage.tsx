@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, History } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router';
+import { collections } from '../../lib/handbooks/collections.mjs';
 import { ProductShell } from '../../components/ProductShell';
 import {
   practiceApi, usePracticeAccess,
@@ -19,11 +20,11 @@ export function SentencePracticePage() {
   const sourceCard = params.has('card') ? Number(params.get('card')) : undefined;
   const initialSource: PracticeSource = !sourceCard && params.get('source') === 'saved' ? 'saved' : 'cards';
   const rawScope = params.get('scope');
-  const savedScope: PracticeSavedScope = rawScope === 'nursery' || rawScope === 'life' ? rawScope : 'all';
+  const savedScope: PracticeSavedScope = collections.find(c => c.key === rawScope)?.key ?? 'all';
   const access = usePracticeAccess();
   const queryClient = useQueryClient();
   const [language, setLanguage] = useState<PracticeLanguage>('ja');
-  const [source, setSource] = useState<PracticeSource>(initialSource);
+  const [chosenSource, setSource] = useState<PracticeSource>(initialSource);
   const [prompt, setPrompt] = useState<PracticePrompt | null>(null);
   const [attempt, setAttempt] = useState<PracticeAttempt | null>(null);
   const [draft, setDraft] = useState('');
@@ -33,9 +34,14 @@ export function SentencePracticePage() {
     queryKey: historyKey, queryFn: practiceApi.history, enabled: Boolean(access.data && showHistory),
   });
   const savedSummary = useQuery({
-    queryKey: savedSummaryKey, queryFn: practiceApi.savedSummary, enabled: Boolean(access.data && !sourceCard),
+    queryKey: [...savedSummaryKey, savedScope],
+    queryFn: () => practiceApi.savedSummary(savedScope),
+    enabled: Boolean(access.data && !sourceCard),
     staleTime: 30_000,
   });
+
+  const savedDisabled = savedSummary.data?.saved.enabled === false;
+  const source = savedDisabled ? 'cards' : chosenSource;
 
   const issue = useMutation({
     mutationFn: practiceApi.issue,
@@ -127,7 +133,7 @@ export function SentencePracticePage() {
         {access.isError && <p role="alert">暂时无法读取工作区。 <button type="button" onClick={() => void access.refetch()}>重试</button></p>}
         {access.data === false && <p>练一句仅在个人工作区可用。</p>}
 
-        {access.data && !sourceCard && (
+        {access.data && !sourceCard && !savedDisabled && (
           <div className="practice-source" role="group" aria-label="题库来源">
             <button
               type="button"
@@ -159,7 +165,9 @@ export function SentencePracticePage() {
 
         {access.data && !prompt && source === 'saved' && savedAvailable === 0 && (
           <p className="practice-saved-hint">
-            当前「还想练」清单还没有可用的{languages[language]}句子。去 <a href="/handbook/nursery/lessons">保育园日语</a> 或 <a href="/handbook/life/lessons">生活日语</a> 标记几句，或先切回「三语卡库」练习。
+            当前「还想练」清单还没有可用的{languages[language]}句子。去 {collections.map((c, i) => (
+              <Fragment key={c.key}>{i > 0 && ' 或 '}<a href={c.home}>{c.title}</a></Fragment>
+            ))} 标记几句，或先切回「三语卡库」练习。
           </p>
         )}
 

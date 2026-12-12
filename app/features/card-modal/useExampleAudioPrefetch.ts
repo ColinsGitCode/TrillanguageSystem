@@ -1,18 +1,12 @@
 import { useEffect, useRef } from 'react';
-import type { CardSelection } from '../../lib/cards/types';
 
-export function useExampleAudioPrefetch(selection: CardSelection) {
+export function useExampleAudioPrefetch(identity: string, exampleAudioUrl: (source: string) => string | undefined) {
   // Example audio fetched while the pointer rests on its button, kept as Blob
   // URLs for this card. A click then plays from memory instead of starting a
   // download. Only finished fetches are used: playback must start inside the
   // click, so it never waits on one still in flight.
   const prefetchedAudioRef = useRef(new Map<string, string>());
   const prefetchingAudioRef = useRef(new Set<string>());
-
-  const exampleAudioUrl = (source: string) => (
-    selection.lessonSource ? selection.lessonSource.audio[source] :
-      `/api/folders/${encodeURIComponent(selection.folder)}/files/${encodeURIComponent(source)}`
-  );
 
   useEffect(() => {
     const prefetched = prefetchedAudioRef.current;
@@ -22,7 +16,7 @@ export function useExampleAudioPrefetch(selection: CardSelection) {
       prefetched.clear();
       prefetching.clear();
     };
-  }, [selection.folder, selection.baseName]);
+  }, [identity]);
 
   const prefetchExampleAudio = (target: EventTarget | null) => {
     const button = target instanceof Element ? target.closest<HTMLButtonElement>('.audio-btn') : null;

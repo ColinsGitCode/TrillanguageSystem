@@ -3,13 +3,18 @@
 const { randomUUID } = require('node:crypto');
 const { parseTrilingualMarkdown } = require('../cardFormat/markdownParser');
 const { generateJson } = require('../llm/deepseekService');
+const { collections } = require('../../app/lib/handbooks/collections.mjs');
 const log = require('../../lib/logger').child({ module: 'svc/sentence-practice' });
 
 const MAX_ANSWER = 500;
 const DAY_MS = 86_400_000;
 const LANGUAGES = { ja: '日语', en: '英语' };
 const RATINGS = new Set(['independent', 'keep_practicing']);
-const SAVED_SCOPES = new Set(['all', 'nursery', 'life']);
+const SAVED_SCOPES = new Set(['all', ...collections.map(c => c.key)]);
+
+function validateScope(scope) {
+  if (!SAVED_SCOPES.has(scope)) fail(400, 'PRACTICE_SCOPE', '请选择有效的课程范围。');
+}
 
 function savedCueLine(value) {
   return cardLine(String(value || '').replace(/^(?:你说|老师说|理发师|店员|客服)[：:]\s*/u, ''), 240);
@@ -17,11 +22,10 @@ function savedCueLine(value) {
 
 function savedMaterialFor(item, language) {
   const inLanguage = language === 'ja' ? /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u : /[A-Za-z]/u;
-  const pickReference = unit => (language === 'ja' ? cardLine(unit?.ja, 350) : cardLine(unit?.parallel?.en, 350));
-  const rawList = [item.unit, ...(item.relatedUnits || [])];
+  const pickReference = unit => (language === 'ja' ? cardLine(unit.ja, 350) : cardLine(unit.en, 350));
   const examples = [];
-  for (const unit of rawList) {
-    const cue = savedCueLine(unit?.originalZh || unit?.cue);
+  for (const unit of item.sentences) {
+    const cue = savedCueLine(unit.cue);
     const reference = pickReference(unit);
     if (!/\p{Script=Han}/u.test(cue) || !inLanguage.test(reference)) continue;
     if (examples.some(row => row.cue === cue)) continue;
@@ -108,7 +112,7 @@ function createSentencePracticeService({
   runWrite = async operation => operation(),
   ask = callJson,
   now = () => new Date(),
-  loadSavedUnits = async () => [],
+  savedSource,
 }) {
   const select = db.prepare('SELECT * FROM sentence_practice_attempts WHERE id = ?');
   const selectCard = db.prepare("SELECT * FROM generations WHERE id = ? AND card_type = 'trilingual'");
@@ -128,28 +132,34 @@ function createSentencePracticeService({
   `);
   const recent = db.prepare(`
     SELECT * FROM sentence_practice_attempts WHERE answered_at_utc IS NOT NULL
+      AND (? OR json_extract(material_json, '$.source') IS NOT 'saved')
     ORDER BY answered_at_utc DESC, id DESC LIMIT 30
   `);
   const inFlight = new Map();
 
+  const savedEnabled = () => Boolean(savedSource?.enabled());
+  const unavailable = () => fail(404, 'PRACTICE_SAVED_DISABLED', '课程清单暂不可用，请切回三语卡库。');
+
   function find(id) {
     const row = text(id, 36) ? select.get(id) : null;
     if (!row) fail(404, 'PRACTICE_NOT_FOUND', '找不到这道练习。');
+    if (!savedEnabled() && JSON.parse(row.material_json).source === 'saved') unavailable();
     return row;
   }
 
-  async function savedSummary() {
-    const items = await Promise.resolve(loadSavedUnits('all')).catch(() => []);
+  async function savedSummary(scope = 'all') {
+    validateScope(scope);
+    const enabled = savedEnabled();
+    const items = enabled ? await savedSource.list(scope).catch(() => []) : [];
     let ja = 0;
     let en = 0;
-    const byScope = { nursery: 0, life: 0 };
+    const byScope = Object.fromEntries(collections.map(c => [c.key, 0]));
     for (const item of items) {
       if (savedMaterialFor(item, 'ja')) ja += 1;
       if (savedMaterialFor(item, 'en')) en += 1;
-      if (item.scope === 'life') byScope.life += 1;
-      else byScope.nursery += 1;
+      byScope[item.scope] += 1;
     }
-    return { total: items.length, ja, en, byScope };
+    return { enabled, total: items.length, ja, en, byScope };
   }
 
   async function issue({ language, generationId, previousId, source = 'cards', scope = 'all' } = {}) {
@@ -188,8 +198,9 @@ function createSentencePracticeService({
         }
       }
     } else if (source === 'saved') {
-      const safeScope = SAVED_SCOPES.has(scope) ? scope : 'all';
-      const savedItems = await Promise.resolve(loadSavedUnits(safeScope)).catch(() => []);
+      if (!savedEnabled()) unavailable();
+      validateScope(scope);
+      const savedItems = await savedSource.list(scope).catch(() => []);
       const candidates = savedItems
         .map(item => ({ item, material: savedMaterialFor(item, language) }))
         .filter(entry => Boolean(entry.material));
@@ -200,7 +211,7 @@ function createSentencePracticeService({
       material = chosen.material;
       sourceId = null;
       example = material.examples[0];
-      scene = ('还想练 · ' + (chosen.item.courseTitle || chosen.item.slug) + (chosen.item.unit?.topic ? ' · ' + chosen.item.unit.topic : '')).slice(0, 90);
+      scene = ('还想练 · ' + chosen.item.courseTitle + (chosen.item.topic ? ' · ' + chosen.item.topic : '')).slice(0, 90);
     } else {
       if (generationId !== undefined && (!Number.isSafeInteger(generationId) || generationId < 1)) {
         fail(400, 'PRACTICE_CARD_ID', '卡片编号不正确。');
@@ -279,7 +290,7 @@ function createSentencePracticeService({
     return attemptView(find(id));
   }
 
-  return { issue, submit, assess, savedSummary, history: () => recent.all().map(attemptView) };
+  return { issue, submit, assess, savedSummary, history: () => recent.all(Number(savedEnabled())).map(attemptView) };
 }
 
 module.exports = { createSentencePracticeService };

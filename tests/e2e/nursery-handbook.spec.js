@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { test, expect } = require('@playwright/test');
+const { swipeCard } = require('./fixtures/cardSwipe');
 const { resetServerState } = require('./fixtures/resetServerState');
 const { inspect, change } = require('../../scripts/handbooks/lessonPack');
 
@@ -43,6 +44,11 @@ const units = [
     id: 'evening-02', topic: '傍晚', cue: '今天也谢谢您了', ja: '今日もありがとうございました。',
     parallel: { en: 'Thank you for today.', ruby: [{ base: '今日', reading: 'きょう' }, 'もありがとうございました。'] },
     reading: 'きょうもありがとうございました。', note: '傍晚接孩子时的道谢。', speaker: 'parent',
+    fullCard: {
+      title: '傍晚的寒暄', point: '离开前道谢。', structure: '「ありがとうございました」：谢谢您了',
+      scene: '傍晚接孩子时。', usage: '离开前表达感谢。', mistakes: ['傍晚不用早上的问候。'],
+      examples: [{ id: 'evening-02', zh: '今天也谢谢您了' }, { id: 'morning-01', zh: '早上好，今天也拜托了' }],
+    },
   },
 ];
 
@@ -112,7 +118,7 @@ test('catalog, lesson and saved list run their scripts under the strict page pol
 
   await page.goto('/handbook/nursery/saved');
   await expect(page.locator('[data-saved-count]')).toHaveText('1');
-  await expect(page.getByRole('link', { name: '今天也谢谢您了' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '今天也谢谢您了', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '已标记 · 取消' }).click();
   await expect(page.locator('[data-saved-count]')).toHaveText('0');
   await expect(page.locator('[data-empty]')).toBeVisible();
@@ -157,4 +163,60 @@ test('a learning-card link opens the full card reader in a dialog and returns fo
   await expect(dialog).toHaveCount(0);
   await expect(open).toBeFocused();
   expect(problems).toEqual([]);
+});
+
+test('lesson controls page without library reads and leave selected text alone', async ({ page }) => {
+  const problems = watchPage(page);
+  const libraryRequests = [];
+  page.on('request', req => {
+    const url = new URL(req.url());
+    if (/^\/api\/(folders|records|card-reader|annotations)(\/|$)/.test(url.pathname)) libraryRequests.push(url.pathname);
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/lesson-card/' + slug + '/morning-01');
+  const position = page.locator('.lesson-card-position');
+  const lead = page.getByRole('group', { name: '这一句', exact: true });
+  await expect(position).toHaveText('第 1 / 2 句');
+  await expect(page.locator('.react-card-renderer')).toHaveAttribute('data-card-type', 'lesson');
+  await expect(page.getByRole('button', { name: /删除卡片/ })).toHaveCount(0);
+  await page.keyboard.press('r');
+  await expect(lead.locator('rt').first()).toBeHidden();
+  await page.keyboard.press('r');
+  await expect(lead.locator('rt').first()).toBeVisible();
+  await page.keyboard.press('h');
+  await expect(page.locator('.react-card-modal')).toHaveAttribute('data-hide-lesson-zh', 'true');
+  await lead.locator('ruby').first().evaluate(node => window.getSelection().selectAllChildren(node));
+  await swipeCard(lead, -110);
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('第 1 / 2 句');
+  await page.evaluate(() => window.getSelection().removeAllRanges());
+  await page.keyboard.press('ArrowRight');
+  await expect(position).toHaveText('第 2 / 2 句');
+  await expect(lead.locator('[lang="en"]')).toHaveText('Thank you for today.');
+  await swipeCard(lead, 110);
+  await expect(position).toHaveText('第 1 / 2 句');
+  await expect(lead.locator('ruby rt')).toHaveText(['きょう', 'ねが']);
+  expect(libraryRequests).toEqual([]);
+  expect(problems).toEqual([]);
+});
+
+test('saved lesson entry keeps its scope through summary, prompt and alternate example', async ({ page }) => {
+  await page.goto('/handbook/nursery/lessons/' + slug);
+  const unit = page.locator('details#item-morning-01');
+  await unit.locator('summary').click();
+  await unit.getByRole('button', { name: '还想练' }).click();
+  await expect(unit.locator('.mark-action [role=status]')).toHaveText('已加入清单');
+  await page.goto('/handbook/nursery/saved');
+  const summary = page.waitForResponse(r => r.url().endsWith('/api/sentence-practice/saved-summary?scope=nursery'));
+  await page.locator('.saved-practice-link').click();
+  expect((await (await summary).json()).saved).toMatchObject({ enabled: true, ja: 1, en: 1 });
+  await page.getByRole('button', { name: '英语', exact: true }).click();
+  const prompt = page.waitForRequest(req => req.url().endsWith('/api/sentence-practice/prompts'));
+  await page.getByRole('button', { name: '开始练习' }).click();
+  expect((await prompt).postDataJSON()).toMatchObject({ source: 'saved', scope: 'nursery', language: 'en' });
+  await expect(page.getByRole('heading', { name: units[0].cue })).toBeVisible();
+  await page.getByRole('textbox', { name: '你的作答' }).fill('Good morning!');
+  await page.getByRole('button', { name: '提交作答' }).click();
+  await page.getByRole('button', { name: /换个场景/ }).click();
+  await expect(page.getByRole('heading', { name: units[1].cue })).toBeVisible();
 });

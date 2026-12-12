@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
+const { swipeCard } = require('./fixtures/cardSwipe');
 const { resetServerState } = require('./fixtures/resetServerState');
 
 const FIXTURES = [
@@ -14,6 +15,36 @@ test.describe.serial('React Cards Factory P3 + P4 + CA-P5', () => {
   test.beforeAll(async ({ request }) => {
     await resetServerState(request);
     for (const [phrase, cardType] of FIXTURES) await enqueueAndWait(request, phrase, cardType);
+  });
+
+  test('library card controls ignore selection and vertical scroll and advance exactly one card', async ({ page }) => {
+    await page.goto('/');
+    const files = page.getByTestId('react-file-list').getByRole('button');
+    await expect(files).toHaveCount(3);
+    await files.first().click();
+    const position = page.getByTestId('card-modal-pagerbar').locator('.lesson-card-position');
+    const scroll = page.locator('.react-card-scroll');
+    await expect(position).toHaveText('第 1 / 3 张');
+    await waitForPronunciationContent(page);
+    await page.getByTestId('react-card-content').locator('.pronunciation-token').first()
+      .evaluate(node => window.getSelection().selectAllChildren(node));
+    const hasSelection = () => page.evaluate(() => !window.getSelection().isCollapsed);
+    expect(await hasSelection()).toBe(true);
+    await swipeCard(scroll, -110);
+    expect(await hasSelection()).toBe(true);
+    await expect(position).toHaveText('第 1 / 3 张');
+    await page.keyboard.press('ArrowRight');
+    await expect(position).toHaveText('第 1 / 3 张');
+    await page.evaluate(() => window.getSelection().removeAllRanges());
+    await swipeCard(scroll, -90, 120);
+    await swipeCard(scroll, -32);
+    await expect(position).toHaveText('第 1 / 3 张');
+    await page.keyboard.press('ArrowRight');
+    await expect(position).toHaveText('第 2 / 3 张');
+    await swipeCard(scroll, -110);
+    await expect(position).toHaveText('第 3 / 3 张');
+    await page.getByRole('button', { name: /^上一张/ }).click();
+    await expect(position).toHaveText('第 2 / 3 张');
   });
 
   test('desktop composition gives the library the full width and docks the composer beside it on demand', async ({ page }) => {

@@ -103,37 +103,29 @@ test('saved handbook source issues ja and en prompts without leaking reference a
 
   const savedUnits = [
     {
-      slug: 'life-haircut',
       scope: 'life',
       courseTitle: '去理发店',
-      unit: {
-        id: '006',
-        topic: '整体长度',
-        cue: '你说：整体大概剪短两到三厘米就行。',
-        originalZh: '整体大概剪短两到三厘米就行。',
+      topic: '整体长度',
+      sentences: [{
+        cue: '整体大概剪短两到三厘米就行。',
         ja: '全体的に二、三センチくらい短くしてください。',
-        parallel: { en: 'Could you take about two to three centimeters off all over?' },
-      },
-      relatedUnits: [
-        {
-          id: '007',
-          cue: '你说：请尽量保持现在的发型轮廓。',
-          originalZh: '请尽量保持现在的发型轮廓。',
-          ja: '今の形をキープして整えてください。',
-          parallel: { en: 'Please keep the current shape and tidy it up.' },
-        },
-      ],
+        en: 'Could you take about two to three centimeters off all over?',
+      }, {
+        cue: '请尽量保持现在的发型轮廓。',
+        ja: '今の形をキープして整えてください。',
+        en: 'Please keep the current shape and tidy it up.',
+      }],
     },
   ];
 
   const service = createSentencePracticeService({
     db,
-    loadSavedUnits: async scope => (scope === 'nursery' ? [] : savedUnits),
+    savedSource: { enabled: () => true, list: async scope => (scope === 'nursery' ? [] : savedUnits) },
     ask: async () => ({ feedback: '自然而且礼貌。', suggestion: '' }),
   });
 
   const summary = await service.savedSummary();
-  assert.deepEqual(summary, { total: 1, ja: 1, en: 1, byScope: { nursery: 0, life: 1 } });
+  assert.deepEqual(summary, { enabled: true, total: 1, ja: 1, en: 1, byScope: { nursery: 0, life: 1 } });
 
   await assert.rejects(service.issue({ language: 'ja', source: 'saved', scope: 'nursery' }), { code: 'PRACTICE_NO_SAVED' });
 
@@ -152,4 +144,41 @@ test('saved handbook source issues ja and en prompts without leaking reference a
   const enPrompt = await service.issue({ language: 'en', source: 'saved' });
   assert.equal(enPrompt.language, 'en');
   assert.equal(enPrompt.cue, '整体大概剪短两到三厘米就行。');
+});
+
+test('closing handbook access hides saved attempts without deleting them or blocking normal practice', async t => {
+  const { db, id } = fixture(t);
+  let enabled = true;
+  let calls = 0;
+  const service = createSentencePracticeService({
+    db,
+    savedSource: {
+      enabled: () => enabled,
+      list: async () => [{ scope: 'life', courseTitle: 'Demo', sentences: [{ cue: '早安', ja: 'おはよう。' }] }],
+    },
+    ask: async () => { calls++; return { feedback: '句意清楚。', suggestion: '' }; },
+  });
+  const normal = await service.issue({ language: 'ja', generationId: id });
+  await service.submit(normal.id, 'お願いできますか。');
+  const pending = await service.issue({ language: 'ja', source: 'saved' });
+  let done;
+  for (let i = 0; i < 30; i++) {
+    done = await service.issue({ language: 'ja', source: 'saved' });
+    await service.submit(done.id, 'おはよう。');
+  }
+  const before = service.history();
+  assert.equal(before.length, 30);
+  const previousCalls = calls;
+  enabled = false;
+  const denied = { code: 'PRACTICE_SAVED_DISABLED', status: 404 };
+  await assert.rejects(service.submit(pending.id, 'おはよう。'), denied);
+  await assert.rejects(service.submit(done.id, 'おはよう。'), denied);
+  await assert.rejects(service.issue({ language: 'ja', previousId: done.id }), denied);
+  await assert.rejects(service.assess(done.id, { disputed: true }), denied);
+  assert.equal(calls, previousCalls);
+  assert.deepEqual(service.history().map(row => row.id), [normal.id]);
+  assert.equal((await service.issue({ language: 'ja', generationId: id })).generationId, id);
+  enabled = true;
+  assert.deepEqual(service.history(), before);
+  assert.equal(db.prepare('SELECT answer FROM sentence_practice_attempts WHERE id = ?').get(pending.id).answer, null);
 });
