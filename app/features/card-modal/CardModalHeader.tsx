@@ -6,7 +6,7 @@ import { CARD_TYPE_LABEL } from './card-modal-model';
 import type { useCardSource } from './useCardSource';
 import type { useCardReadingView } from './useCardReadingView';
 
-const DeferredLessonMarkButton = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonMarkButton })));
+const DeferredLessonMarkButton = lazy(() => import('./LessonCardParts').then((m) => ({ default: m.LessonMarkButton })));
 const DeferredManualTagBar = lazy(async () => {
   const module = await import('../manual-tags/ManualTagBar');
   return { default: module.ManualTagBar };

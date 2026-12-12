@@ -1,71 +1,7 @@
 import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { Link, useNavigate } from 'react-router';
 import { useQueryClient } from '@tanstack/react-query';
-import { Bookmark, ChevronLeft, ChevronRight, Play, Repeat } from 'lucide-react';
+import { Bookmark, Play, Repeat } from 'lucide-react';
 import type { LessonSource } from '../../lib/cards/types';
-import { useCardControls, type CardControls } from './useCardControls';
-
-const lessonCardHref = (slug: string, id: string, fromSaved = false) => (
-  '/lesson-card/' + encodeURIComponent(slug) + '/' + encodeURIComponent(id) + (fromSaved ? '?from=saved' : '')
-);
-
-/**
- * Paging through one lesson's (or saved list's) cards: a bar below the scrolling card with a thin
- * progress line, arrow keys + desktop learning shortcuts, and touch swipe navigation on phones.
- */
-export function LessonCardPager({
-  lesson,
-  scrollRoot,
-  shortcuts,
-  disabled,
-}: {
-  lesson: LessonSource;
-  scrollRoot: HTMLDivElement | null;
-  shortcuts: Omit<CardControls, 'previous' | 'next'>;
-  disabled: boolean;
-}) {
-  const navigate = useNavigate();
-  const slug = lesson.slug || '';
-  const fromSaved = Boolean(lesson.fromSaved);
-  const prevTarget = lesson.prev ? lessonCardHref(lesson.prev.slug || slug, lesson.prev.id, fromSaved) : undefined;
-  const nextTarget = lesson.next ? lessonCardHref(lesson.next.slug || slug, lesson.next.id, fromSaved) : undefined;
-  useCardControls(scrollRoot, {
-    ...shortcuts,
-    previous: prevTarget ? () => navigate(prevTarget, { replace: true }) : undefined,
-    next: nextTarget ? () => navigate(nextTarget, { replace: true }) : undefined,
-  }, disabled || !slug, slug + '/' + lesson.position);
-
-  if (!slug || !lesson.position || !lesson.total) return null;
-  const pct = Math.min(100, Math.max(0, (lesson.position / lesson.total) * 100));
-  return (
-    <div className="lesson-card-pagerbar">
-      <div className="lesson-card-progress" aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
-      <nav className="lesson-card-pager" aria-label={fromSaved ? '还想练学习卡' : '本课学习卡'}>
-        {lesson.prev && prevTarget
-          ? <Link replace discover="none" to={prevTarget} aria-label={`上一句：${lesson.prev.title}`}><ChevronLeft aria-hidden="true" />上一句</Link>
-          : <span className="is-edge">已是第一句</span>}
-        <span className="lesson-card-position">
-          {fromSaved ? '还想练 · ' : ''}第 {lesson.position} / {lesson.total} 句
-        </span>
-        {lesson.next && nextTarget
-          ? <Link replace discover="none" to={nextTarget} aria-label={`下一句：${lesson.next.title}`}>下一句<ChevronRight aria-hidden="true" /></Link>
-          : <span className="is-edge">已是最后一句</span>}
-      </nav>
-      {shortcuts && (
-        <p className="lesson-shortcut-bar" aria-hidden="true">
-          <span><kbd>Space</kbd> 朗读</span>
-          <span><kbd>S</kbd> 慢速</span>
-          {lesson.lead?.enAudio && <span><kbd>E</kbd> 英语</span>}
-          <span><kbd>R</kbd> 注音</span>
-          <span><kbd>H</kbd> 自测</span>
-          <span><kbd>L</kbd> 跟读</span>
-          {shortcuts.toggleMark && <span><kbd>M</kbd> 还想练</span>}
-          <span><kbd>←</kbd><kbd>→</kbd> 翻句</span>
-        </p>
-      )}
-    </div>
-  );
-}
 
 /** Lead and related examples share the same script, languages and audio controls. */
 export function LessonCardLead({

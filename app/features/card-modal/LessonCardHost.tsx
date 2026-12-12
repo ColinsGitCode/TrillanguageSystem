@@ -58,7 +58,7 @@ export default function LessonCardRoute() {
     folder: slug, baseName: id, cardType: 'lesson', title: query.data.title, lesson: query.data,
   } : null, [query.data, slug, id]);
   useEffect(() => {
-    void import('./LessonCardNav');
+    void import('./LessonCardParts');
     try {
       const theme = localStorage.getItem('three-lans-theme-v1');
       document.documentElement.dataset.theme = theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');

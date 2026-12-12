@@ -1130,6 +1130,14 @@
 .csa-reading-editor small { display: block; margin: 6px 0; }
 .card-annotation-highlight[data-annotation-kind="note"] { text-decoration: underline dotted; text-underline-offset: 4px; cursor: pointer; }
 .card-note-panel { position: fixed; z-index: 280; right: 24px; bottom: 24px; width: 360px; max-width: calc(100vw - 48px); max-height: calc(100vh - 48px); overflow: auto; border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); background: var(--color-bg-elevated); box-shadow: var(--shadow-modal); }
+/* Constrain a floating note to the reading row, even when pager hints wrap. */
+.react-card-modal[data-has-pager] .card-note-panel {
+  position: absolute;
+  grid-area: 2 / 1 / 3 / 2;
+  right: 12px;
+  bottom: 12px;
+  max-height: calc(100% - 24px);
+}
 .card-note-panel .csa-note-editor { border-top: 0; }
 .csa-note-editor blockquote { margin: 0 0 12px; padding-left: 10px; border-left: 2px solid var(--color-primary); max-height: 84px; overflow: auto; overflow-wrap: anywhere; color: var(--color-text-secondary); }
 .csa-note-editor button { min-height: 32px; margin-right: 8px; padding: 5px 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-sm); background: var(--color-bg-surface); }

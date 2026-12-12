@@ -338,3 +338,30 @@ test('course recall persists across cards but revealed lines and practice marks 
   await expect(mark).toHaveAttribute('aria-pressed', 'false');
   expect(problems).toEqual([]);
 });
+
+test('saved reader links and keyboard paging preserve saved scope without growing history', async ({ page }) => {
+  await page.goto('/lesson-card/' + slug + '/morning-01');
+  const mark = page.getByRole('button', { name: /标记.*还想练/ });
+  for (const n of [1, 2]) {
+    await expect(page.locator('.lesson-card-position')).toHaveText('第 ' + n + ' / 2 句');
+    await mark.click();
+    await expect(mark).toHaveAttribute('aria-pressed', 'true');
+    if (n === 1) await page.keyboard.press('ArrowRight');
+  }
+  await page.goto('/lesson-card/' + slug + '/morning-01?from=saved');
+  const nav = page.getByRole('navigation', { name: '还想练学习卡' });
+  const position = nav.locator('.lesson-card-position');
+  await expect(position).toHaveText(/还想练 · 第 [12] \/ 2 句/);
+  const first = await position.textContent();
+  const forward = first.includes('第 1');
+  const historyLength = await page.evaluate(() => history.length);
+  const link = nav.getByRole('link');
+  await expect(link).toHaveAttribute('href', '/lesson-card/' + slug + '/evening-02?from=saved');
+  await link.click();
+  await expect(position).not.toHaveText(first);
+  await expect(page).toHaveURL(/evening-02\?from=saved$/);
+  await page.keyboard.press(forward ? 'ArrowLeft' : 'ArrowRight');
+  await expect(position).toHaveText(first);
+  await expect(page).toHaveURL(/morning-01\?from=saved$/);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+});

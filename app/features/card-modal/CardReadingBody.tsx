@@ -7,7 +7,7 @@ import type { useCardSelection } from './useCardSelection';
 import type { useCardSource } from './useCardSource';
 import { useCardReaderCanary } from './useCardReaderCanary';
 
-const DeferredLessonCardLead = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardLead })));
+const DeferredLessonCardLead = lazy(() => import('./LessonCardParts').then((m) => ({ default: m.LessonCardLead })));
 const DeferredCardSummaryStrip = lazy(async () => {
   const module = await import('./CardReadingAids');
   return { default: module.CardSummaryStrip };

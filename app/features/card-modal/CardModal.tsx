@@ -18,13 +18,12 @@ import { useCardSelection } from './useCardSelection';
 import { useSelectionCommands } from './useSelectionCommands';
 import { useCardDialogLifecycle } from './useCardDialogLifecycle';
 import { CardReadingBody } from './CardReadingBody';
-import { useCardControls } from './useCardControls';
+import { useCardNavigation } from './useCardNavigation';
 import { useCardAnnotations } from './useCardAnnotations';
 import { useCardNotes } from './useCardNotes';
 import { useCardAudio } from './useCardAudio';
 import '../../styles/card-modal.css';
 
-const DeferredLessonCardPager = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardPager })));
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
   return { default: module.IntelPanel };
@@ -119,24 +118,17 @@ export function CardModal({
   const { toggleReadings, cycleMask } = view;
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const audio = useCardAudio({ identity, audioUrl, scrollRoot, lesson, showToast });
-  const navigateLibraryCard = (go: () => void) => {
-    if (deletion.isOpen || !notes.prepareNavigation()) return;
-    audio.stopPlayback();
-    textSelection.clear();
-    view.resetLibraryMask();
-    if (scrollRoot) scrollRoot.scrollTop = 0;
-    go();
-  };
-
-  const cardPagerBlocked = Boolean(deletion.isOpen || commands.hasLookup || notes.hasDraft || toolbar);
-  const { onPrev, onNext } = navigation ?? {};
-  useCardControls(scrollRoot, {
-    previous: onPrev ? () => navigateLibraryCard(onPrev) : undefined,
-    next: onNext ? () => navigateLibraryCard(onNext) : undefined,
-    cycleMask,
-    toggleReadings,
-    ...audio.shortcuts,
-  }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
+  const pager = useCardNavigation({
+    identity, lesson, navigation, scrollRoot, active: tab === 'content',
+    blocked: deletion.isOpen || commands.hasLookup,
+    hasDraft: notes.hasDraft, hasSelection: Boolean(toolbar),
+    prepareNavigation: notes.prepareNavigation,
+    stopPlayback: audio.stopPlayback, clearSelection: textSelection.clear, resetLibraryMask: view.resetLibraryMask,
+    shortcuts: {
+      ...audio.shortcuts, toggleReadings, cycleMask,
+      toggleMark: lesson?.mark ? () => header.markRef.current?.click() : undefined,
+    },
+  });
 
   const requestClose = useCardDialogLifecycle({
     overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
@@ -174,7 +166,7 @@ export function CardModal({
       <section
         className="react-card-modal"
         data-lesson-card={lesson ? '' : undefined}
-        data-has-pager={!lesson && navigation && tab === 'content' ? '' : undefined}
+        data-has-pager={!lesson && pager ? '' : undefined}
         {...view.attributes}
         role={overlayScope.native ? undefined : 'dialog'}
         aria-modal={overlayScope.native ? undefined : true}
@@ -241,28 +233,9 @@ export function CardModal({
           )}
           </div>}
         </div>
-        {lesson && (
+        {pager && (
           <Suspense fallback={null}>
-            <DeferredLessonCardPager
-              lesson={lesson}
-              scrollRoot={scrollRoot}
-              disabled={cardPagerBlocked}
-              shortcuts={{
-                ...audio.shortcuts,
-                toggleReadings,
-                cycleMask,
-                toggleMark: lesson.mark ? () => header.markRef.current?.click() : undefined,
-              }}
-            />
-          </Suspense>
-        )}
-
-        {!lesson && navigation && tab === 'content' && (
-          <Suspense fallback={null}>
-            <DeferredCardModalPager
-              navigation={navigation}
-              onNavigate={navigateLibraryCard}
-            />
+            <DeferredCardModalPager pager={pager} />
           </Suspense>
         )}
 
