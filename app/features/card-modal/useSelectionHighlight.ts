@@ -1,7 +1,6 @@
 import { useLayoutEffect, useState } from 'react';
-import { resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
 import { supportsHighlights } from '../../lib/platform/capabilities';
-import type { CardTextSelection } from './selection';
+import { restoreSelectionRange, type CardTextSelection } from './selection';
 
 const NAME = 'three-lans-active-selection';
 
@@ -21,7 +20,7 @@ export function useSelectionHighlight(selection: CardTextSelection) {
       if (!root.isConnected) return;
       if (current && !current.collapsed && root.contains(current.commonAncestorContainer)
         && current.toString() === text) return;
-      const next = anchor ? resolveAnchor(root, anchor, { allowQuoteOnly: false }).range : null;
+      const next = restoreSelectionRange(root, anchor);
       if (next === current) return;
       current = next;
       text = next?.toString() ?? '';

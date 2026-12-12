@@ -1,5 +1,6 @@
 import { BookOpen, MoreHorizontal, Search } from 'lucide-react';
 import type { Ref } from 'react';
+import type { SelectionScope } from './selection';
 import { SelectionMenuButton } from './SelectionMenuButton';
 
 export function SelectionMoreActions({
@@ -31,7 +32,7 @@ export function SelectionMoreActions({
 }
 
 export function SelectionScopeControls({ value, onChange }: {
-  value: string; onChange: (value: 'original' | 'word' | 'phrase' | 'sentence') => void;
+  value: SelectionScope; onChange: (value: SelectionScope) => void;
 }) {
   return <div className="csa-scope" role="group" aria-label="调整选区范围">
     {(['original', 'word', 'phrase', 'sentence'] as const).map((scope, index) => <button key={scope} type="button"

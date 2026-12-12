@@ -6,7 +6,8 @@ export function resizeSelectionRange(container, original, scope) {
   if (original.collapsed || !container.contains(original.startContainer) || !container.contains(original.endContainer)) return null;
   const node = original.startContainer;
   const element = node.nodeType === 1 ? node : node.parentElement;
-  const block = element?.closest('li, p, h1, h2, h3, h4, blockquote, td, th, dt, dd') || container;
+  // A field's translation is a nested list in the same li, outside the readable value.
+  const block = element?.closest('.card-field-body, li, p, h1, h2, h3, h4, blockquote, td, th, dt, dd') || container;
   if (!container.contains(block) || !block.contains(original.endContainer)) return null;
   const anchor = createAnchor(block, original);
   const { text } = buildCanonicalDomMap(block);
@@ -14,6 +15,7 @@ export function resizeSelectionRange(container, original, scope) {
   let start;
   let end;
   if (scope === 'word' || scope === 'sentence') {
+    if (typeof Intl.Segmenter !== 'function') return null;
     const segmenter = new Intl.Segmenter('ja', { granularity: scope });
     const match = Array.from(segmenter.segment(text)).find((item) => (
       item.index <= offset && item.index + item.segment.length > offset

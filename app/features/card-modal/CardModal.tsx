@@ -248,7 +248,7 @@ export function CardModal({
               onPronunciation={setPronunciationDetailTokenKey}
               generating={commands.generating}
               onGenerate={libraryCard ? type => commands.generate(toolbar.phrase, type, textSelection.clearIfCurrent) : undefined}
-              changeSelectionScope={textSelection.changeSelectionScope}
+              applySelectionScope={textSelection.applySelectionScope}
               showToast={showToast}
             />
           </Suspense>

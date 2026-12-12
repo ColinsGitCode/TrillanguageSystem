@@ -2,7 +2,8 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefO
 import { Copy, Eraser } from 'lucide-react';
 import type { AnnotationColor } from '../../lib/cards/cards-api';
 import type { CardType } from '../../lib/cards/types';
-import type { CardTextSelection, SelectionScope } from './selection';
+import type { CardTextSelection } from './selection';
+import { useSelectionScope, type ApplySelectionScope } from './useSelectionScope';
 import { handleToolbarKeyDown, preserveSelectionOutsideActions, useToolbarViewportClamp } from './selection-toolbar';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
@@ -37,19 +38,20 @@ type Props = {
   onPronunciation: (key: string | null) => void;
   generating: boolean;
   onGenerate?: (type: CardType) => void;
-  changeSelectionScope: (scope: SelectionScope) => Promise<void>;
+  applySelectionScope: ApplySelectionScope;
   showToast: (message: string) => void;
 };
 
 export function CardSelectionToolbar({
   toolbar, contentRef, lookupTriggerRef, displayTitle, generationId, readOnly,
   annotationMode, isSavingAnnotation, saveHighlight, removeHighlight,
-  openNote, openKnowledgeLookup, onPronunciation, generating, onGenerate, changeSelectionScope, showToast,
+  openNote, openKnowledgeLookup, onPronunciation, generating, onGenerate, applySelectionScope, showToast,
 }: Props) {
   const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarFirstActionRef = useRef<HTMLButtonElement>(null);
+  const changeSelectionScope = useSelectionScope(toolbar, applySelectionScope, showToast);
   const visibleRange = useSelectionHighlight(toolbar);
   const position = useToolbarViewportClamp(visibleRange, toolbar.annotationId, toolbarRef, contentRef);
   useToolbarNavigation(toolbarRef, true, true);

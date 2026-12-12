@@ -1,4 +1,5 @@
 import { buildVisibleTextProjection, normalizeProjectionText } from '../../lib/annotations/text-projection.mjs';
+import { resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
 import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
 import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
 import type { CardLookupLanguage } from './selection-actions';
@@ -20,6 +21,19 @@ export type CardTextSelection = {
   scope: SelectionScope;
   focusToolbar: boolean;
 };
+
+// Unlike a stored annotation, a live selection must not follow a lone matching word.
+export function restoreSelectionRange(root: HTMLElement, anchor: CardAnnotationSelector | null) {
+  return anchor ? resolveAnchor(root, anchor, { allowQuoteOnly: false }).range : null;
+}
+
+export function setBrowserRange(range: Range) {
+  const selection = range.startContainer.ownerDocument?.getSelection();
+  if (!selection) return false;
+  selection.removeAllRanges();
+  selection.addRange(range);
+  return true;
+}
 
 export function annotationBounds(container: HTMLElement, annotationId: string) {
   const rects = Array.from(container.querySelectorAll<HTMLElement>('[data-annotation-id]'))
@@ -140,11 +154,11 @@ function trimHiddenFieldSeparators(range: Range, container: HTMLElement) {
   }
 }
 
-export function buildSelectionCandidate(container: HTMLElement): SelectionCandidate | null {
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0) return null;
-
-  const range = sel.getRangeAt(0);
+export function buildSelectionCandidate(container: HTMLElement, proposed?: Range): SelectionCandidate | null {
+  const sel = container.ownerDocument.getSelection();
+  const source = proposed ?? (sel?.rangeCount ? sel.getRangeAt(0) : null);
+  if (!source) return null;
+  const range = source.cloneRange();
   if (range.collapsed) return null;
   if (!container.contains(range.startContainer) || !container.contains(range.endContainer)) return null;
   trimHiddenFieldSeparators(range, container);
