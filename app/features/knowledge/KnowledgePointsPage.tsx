@@ -19,7 +19,6 @@ import { DataRefreshStatus, PageState } from '../../components/states';
 import {
   ContextTools,
   ReviewSummary,
-  TaskWorkbench,
   type WorkflowTask,
   type WorkflowTaskState,
 } from '../../components/workflow';
@@ -34,6 +33,16 @@ import type {
   RecentKnowledgeLookup,
   ResolutionCase,
 } from './types';
+
+const TaskWorkbench = lazy(() => import('../../components/workflow/TaskWorkbench').then(m => ({ default: m.TaskWorkbench })));
+
+function ResolutionWorkbench(props: React.ComponentProps<typeof TaskWorkbench>) {
+  return (
+    <Suspense fallback={<p role="status">正在载入待确认项…</p>}>
+      <TaskWorkbench {...props} />
+    </Suspense>
+  );
+}
 
 const DeferredManualTagBar = lazy(async () => {
   const module = await import('../manual-tags/ManualTagBar');
@@ -431,7 +440,7 @@ export function KnowledgePointsPage() {
           />
         ) : resolutionMode ? (
           <section className="surface knowledge-resolution-workflow" data-testid="knowledge-resolution-workbench">
-            <TaskWorkbench
+            <ResolutionWorkbench
               storageKey="knowledge-resolution"
               tasks={resolutionTasks}
               activeId={selectedCaseId ? String(selectedCaseId) : null}
@@ -546,7 +555,7 @@ export function KnowledgePointsPage() {
                   </footer>
                 </div>
               )}
-            </TaskWorkbench>
+            </ResolutionWorkbench>
           </section>
         ) : (
           <div className="knowledge-workbench">
