@@ -99,16 +99,13 @@ export function CardModal({
   const notes = useCardNotes({
     onClose, onDelete: deletion.requestDelete, showToast,
     restoreFocus: restoreSelectionFocus,
-    onSaved: saved => {
-      annotation.mergeAnnotation(saved);
-      textSelection.clear();
-      contentRef.current?.focus({ preventScroll: true });
-    },
   });
   const { requestNoteExit } = notes;
   const textSelection = useCardSelection({
     contentRef, includeLessonLead: Boolean(lesson?.lead?.ruby), annotations: annotationSnapshot, showToast,
-    onNote: item => { if (!readOnly) notes.openNote(annotation.target, item.selector, item); },
+    onNote: ({ anchor, annotationId }, onSaved) => {
+      if (!readOnly) notes.openNote(annotation.bindNote(anchor, annotationId), onSaved);
+    },
     onChange: () => {
       commands.resetLookup();
       setPronunciationDetailTokenKey(null);
@@ -154,12 +151,6 @@ export function CardModal({
       notes.onRemoved(id);
       textSelection.clearIfCurrent();
     }
-  };
-
-  const openNote = () => {
-    if (readOnly || !toolbar) return;
-    const item = annotationSnapshot.find(entry => entry.id === toolbar.annotationId);
-    notes.openNote(annotation.target, toolbar.anchor, item);
   };
 
   return (
@@ -252,7 +243,7 @@ export function CardModal({
               isSavingAnnotation={isSavingAnnotation}
               saveHighlight={saveHighlight}
               removeHighlight={removeHighlight}
-              openNote={openNote}
+              openNote={textSelection.openNote}
               openKnowledgeLookup={() => commands.openLookup(toolbar)}
               onPronunciation={setPronunciationDetailTokenKey}
               generating={commands.generating}

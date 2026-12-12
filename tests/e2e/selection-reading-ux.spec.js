@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { swipeCard } = require('./fixtures/cardSwipe');
 const { resetServerState } = require('./fixtures/resetServerState');
-const { enqueueAndWait, selectVisibleText } = require('./fixtures/cardSelection');
+const { enqueueAndWait, selectVisibleText, highlightedText } = require('./fixtures/cardSelection');
 
 const title = 'selection UX fixture';
 const toolbar = (page) => page.getByTestId('card-selection-toolbar');
@@ -183,6 +183,8 @@ test('UX07 notes cancel, blank validation, save, reload, edit and delete', async
   const saved = page.waitForResponse((r) => r.url().endsWith('/api/annotations') && r.request().method() === 'POST');
   await page.getByRole('button', { name: '保存笔记' }).click();
   const { annotation } = await (await saved).json();
+  await expect(toolbar(page)).toHaveCount(0);
+  await expect(page.getByTestId('react-card-content')).toBeFocused();
   await page.reload();
   await page.getByTestId('react-file-list').locator('button').filter({ hasText: title }).click();
   const mark = page.getByTestId('react-card-content').locator('[data-annotation-id="' + annotation.id + '"]').first();
@@ -732,6 +734,65 @@ test('a note stays tied to its original version when the highlight changes elsew
   await page.getByRole('button', { name: '关闭学习卡片' }).click();
   await expect(page.getByRole('alertdialog', { name: '笔记尚未保存' })).toBeVisible();
 });
+
+test('saving a draft after selecting another phrase keeps the new tools and the original note target', async ({ page }) => {
+  await openSelection(page);
+  await note(page);
+  const input = page.getByRole('textbox', { name: '阅读笔记' });
+  await input.fill('只关联原词');
+  await selectVisibleText(page, 'Playwright');
+  await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+  const saved = page.waitForResponse(r => r.url().endsWith('/api/annotations') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: '保存笔记' }).click();
+  const { annotation } = await (await saved).json();
+  expect(annotation.selector.textQuote.exact).toBe('deterministic');
+  await expect(input).toHaveCount(0);
+  await expect(preview(page)).toHaveAttribute('title', 'Playwright', { timeout: 2500 });
+  await expect(toolbar(page).getByRole('button', { name: '复制选区' })).toBeEnabled();
+
+  const mark = page.getByTestId('react-card-content').locator('[data-annotation-id="' + annotation.id + '"]').first();
+  await mark.click();
+  await expect(input).toHaveValue('只关联原词');
+  await input.fill('更新原笔记');
+  await selectVisibleText(page, 'Playwright');
+  const updated = page.waitForResponse(r => r.url().endsWith('/api/annotations/' + annotation.id) && r.request().method() === 'PATCH');
+  await page.getByRole('button', { name: '保存笔记' }).click();
+  expect((await updated).ok()).toBe(true);
+  await expect(input).toHaveCount(0);
+  await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+  await mark.click();
+  await expect(input).toHaveValue('更新原笔记');
+});
+
+for (const phrase of ['Playwright', 'deterministic']) {
+  test('a pending note save cannot clear a fresh selection of ' + phrase, async ({ page }) => {
+    await openSelection(page);
+    await note(page);
+    const input = page.getByRole('textbox', { name: '阅读笔记' });
+    await input.fill('旧的请求');
+    const gate = Promise.withResolvers();
+    await page.route('**/api/annotations', async route => {
+      if (route.request().method() === 'POST') await gate.promise;
+      return route.continue();
+    });
+    const copy = toolbar(page).getByRole('button', { name: '复制选区' });
+    try {
+      const pending = page.waitForRequest(r => r.url().endsWith('/api/annotations') && r.method() === 'POST');
+      await page.getByRole('button', { name: '保存笔记' }).click();
+      await pending;
+      await expect(input).toBeDisabled();
+      await selectVisibleText(page, phrase);
+      await expect(preview(page)).toHaveAttribute('title', phrase);
+      await copy.focus();
+    } finally {
+      gate.resolve();
+    }
+    await expect(input).toHaveCount(0);
+    await expect(preview(page)).toHaveAttribute('title', phrase, { timeout: 2500 });
+    await expect(copy).toBeFocused();
+    await expect.poll(() => highlightedText(page), { timeout: 3000 }).toBe(phrase);
+  });
+}
 
 test('a late generation response keeps the newer selection and its tools', async ({ page }) => {
   let release;

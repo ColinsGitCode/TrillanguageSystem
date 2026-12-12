@@ -81,4 +81,12 @@ async function selectVisibleText(page, text, { keyboard = false } = {}) {
   }, { text, keyboard });
 }
 
-module.exports = { enqueueAndWait, waitForPronunciationContent, selectVisibleText };
+function highlightedText(page) {
+  return page.evaluate(() => {
+    const active = CSS.highlights.get('three-lans-active-selection');
+    const range = active && Array.from(active)[0];
+    return range?.startContainer.isConnected ? range.toString() : null;
+  });
+}
+
+module.exports = { enqueueAndWait, waitForPronunciationContent, selectVisibleText, highlightedText };

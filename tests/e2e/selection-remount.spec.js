@@ -1,17 +1,9 @@
 const { test, expect } = require('@playwright/test');
 const { resetServerState } = require('./fixtures/resetServerState');
-const { enqueueAndWait, selectVisibleText } = require('./fixtures/cardSelection');
+const { enqueueAndWait, selectVisibleText, highlightedText } = require('./fixtures/cardSelection');
 
 const title = 'delayed reader fixture';
 const word = 'deterministic';
-
-function highlight(page) {
-  return page.evaluate(() => {
-    const active = CSS.highlights.get('three-lans-active-selection');
-    const range = active && Array.from(active)[0];
-    return range?.startContainer.isConnected ? range.toString() : null;
-  });
-}
 
 for (const timing of ['before', 'after']) {
   test(`a late reader render ${timing} the toolbar mounts restores its highlight and placement`, async ({ page, request }) => {
@@ -37,7 +29,7 @@ for (const timing of ['before', 'after']) {
       await selectVisibleText(page, word);
       if (timing === 'after') {
         await expect(open).toBeVisible();
-        await expect.poll(() => highlight(page)).toBe(word);
+        await expect.poll(() => highlightedText(page)).toBe(word);
         await open.click();
         await expect(page.getByRole('menu')).toBeVisible();
       }
@@ -48,7 +40,7 @@ for (const timing of ['before', 'after']) {
       toolbar.resolve();
     }
     await expect(select).toBeVisible();
-    await expect.poll(() => highlight(page), { timeout: 3000 }).toBe(word);
+    await expect.poll(() => highlightedText(page), { timeout: 3000 }).toBe(word);
     await expect.poll(() => select.evaluate(node => {
       const range = Array.from(CSS.highlights.get('three-lans-active-selection'))[0];
       const rect = range.getBoundingClientRect();
@@ -63,7 +55,7 @@ for (const timing of ['before', 'after']) {
     }
     await expect(page.getByTestId('card-selection-preview')).toHaveAttribute('title', word);
     await page.getByTestId('react-card-modal-close').click();
-    await expect.poll(() => highlight(page)).toBeNull();
+    await expect.poll(() => highlightedText(page)).toBeNull();
   });
 }
 
@@ -74,9 +66,9 @@ test('a replacement with only an unrelated match does not inherit the highlight'
   await page.getByTestId('react-file-list').getByRole('button').filter({ hasText: title }).click();
   await expect(page.getByTestId('card-reader-v3-surface')).toBeVisible();
   await selectVisibleText(page, word);
-  await expect.poll(() => highlight(page)).toBe(word);
+  await expect.poll(() => highlightedText(page)).toBe(word);
   await page.getByTestId('react-card-content').evaluate((root, text) => {
     root.textContent = 'Unrelated: ' + text + ' now appears elsewhere.';
   }, word);
-  await expect.poll(() => highlight(page), { timeout: 3000 }).toBeNull();
+  await expect.poll(() => highlightedText(page), { timeout: 3000 }).toBeNull();
 });

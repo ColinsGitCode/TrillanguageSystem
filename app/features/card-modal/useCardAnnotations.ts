@@ -15,6 +15,13 @@ type Options = {
   showToast: (message: string) => void;
 };
 
+export type NoteBinding = {
+  annotationId: string | null;
+  quote: string;
+  initialText: string;
+  save: (text: string) => Promise<'saved' | 'conflict' | 'failed'>;
+};
+
 type Source = { identity: string; targetId?: number; html: string };
 type Snapshot = { source: Source; target: AnnotationTarget | null; annotations: CardAnnotation[] };
 const empty: CardAnnotation[] = [];
@@ -81,6 +88,36 @@ export function useCardAnnotations({ selection, identity, markdown, targetId, re
     }
   }
 
+  function bindNote(selector: CardAnnotationSelector | null, id: string | null): NoteBinding | null {
+    const target = current?.target;
+    if (readOnly || !target || !selector) return null;
+    const existing = annotations.find(item => item.id === id);
+    if (id && !existing) return null;
+    // Freeze the original selector and version. Never rebase a draft on the newest snapshot.
+    return {
+      annotationId: id,
+      quote: selector.textQuote.exact,
+      initialText: existing?.noteText || '',
+      async save(text) {
+        if (active.current !== source) return 'conflict';
+        try {
+          const { annotation } = existing
+            ? await cardsApi.updateAnnotation(existing.id, { expectedVersion: existing.version, noteText: text })
+            : await cardsApi.createAnnotation({
+              id: crypto.randomUUID(), targetKind: 'generation', targetId: target.targetId,
+              expectedTargetRevision: target.targetRevision, selector, annotationKind: 'note',
+              color: 'yellow', noteText: text,
+            });
+          if (active.current !== source) return 'conflict';
+          mergeAnnotation(annotation);
+          return 'saved';
+        } catch (error) {
+          return error instanceof ApiError && error.status === 409 ? 'conflict' : 'failed';
+        }
+      },
+    };
+  }
+
   async function saveHighlight(id: string | null, selector: CardAnnotationSelector | null, color: AnnotationColor) {
     const target = current?.target;
     if (!target || !selector) return false;
@@ -115,7 +152,7 @@ export function useCardAnnotations({ selection, identity, markdown, targetId, re
   }
 
   return {
-    renderedHtml, annotations, target: current?.target, annotationMode, isSavingAnnotation: saving === source,
-    saveHighlight, removeHighlight, mergeAnnotation,
+    renderedHtml, annotations, annotationMode, isSavingAnnotation: saving === source,
+    saveHighlight, removeHighlight, bindNote,
   };
 }

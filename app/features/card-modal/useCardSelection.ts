@@ -21,7 +21,7 @@ type Options = {
   contentRef: RefObject<HTMLDivElement | null>;
   includeLessonLead: boolean;
   annotations: CardAnnotation[];
-  onNote: (item: CardAnnotation) => void;
+  onNote: (capture: Pick<CardTextSelection, 'anchor' | 'annotationId'>, onSaved: () => void) => void;
   onChange: () => void;
   showToast: (message: string) => void;
 };
@@ -41,6 +41,7 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
     setSelected(capture);
     setVisible(Boolean(capture));
     onChange();
+    return capture;
   }
 
   function clear() {
@@ -48,9 +49,18 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
     update(null);
   }
 
-  // Completion callbacks belong to the capture that started the operation.
-  function clearIfCurrent() {
-    if (selected && active.current === selected) clear();
+  // Async completions belong to a capture, not to a phrase that may be selected again.
+  function clearCapture(owner: CardTextSelection | null) {
+    if (!owner || active.current !== owner) return false;
+    clear();
+    return true;
+  }
+
+  function openNote(owner: CardTextSelection | null) {
+    if (!owner) return;
+    onNote(owner, () => {
+      if (clearCapture(owner)) contentRef.current?.focus({ preventScroll: true });
+    });
   }
 
   function activateAnnotation(annotationId: string, focusToolbar = false) {
@@ -59,12 +69,12 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
     if (!container || !item || !annotationBounds(container, annotationId)) return;
     const phrase = item.selector.textQuote.exact;
     window.getSelection()?.removeAllRanges();
-    update({
+    const capture = update({
       root: container, phrase, contextText: phrase, annotationId, focusToolbar,
       language: inferLookupLanguage(phrase), pronunciationToken: null,
       range: null, anchor: item.selector, originalAnchor: null, scope: 'original',
     });
-    if (item.noteText) onNote(item);
+    if (item.noteText) openNote(capture);
   }
 
   function captureSelection(focusToolbar = false, ignoreAnnotationOverlap = false, scope?: SelectionScope) {
@@ -199,6 +209,7 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
 
   return {
     selected, toolbar: visible ? selected : null, hideToolbar: () => setVisible(false),
-    clear, clearIfCurrent, activateAnnotation, captureSelection, changeSelectionScope, handleContentContextMenuCapture,
+    clear, clearIfCurrent: () => clearCapture(selected), openNote: () => openNote(selected),
+    activateAnnotation, captureSelection, changeSelectionScope, handleContentContextMenuCapture,
   };
 }

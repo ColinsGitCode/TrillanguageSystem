@@ -1,8 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useBlocker } from 'react-router';
-import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
-import type { AnnotationTarget, CardAnnotation } from '../../lib/cards/cards-api';
-import type { NoteDraft } from './SelectionNoteEditor';
+import type { NoteBinding } from './useCardAnnotations';
+
+type NoteDraft = {
+  binding: NoteBinding;
+  onSaved: () => void;
+  text: string;
+  busy: boolean;
+  error: string;
+};
 
 const DeferredSelectionNoteEditor = lazy(async () => {
   const module = await import('./SelectionNoteEditor');
@@ -14,17 +20,16 @@ type Options = {
   onClose: () => void;
   onDelete: () => void;
   restoreFocus: () => void;
-  onSaved: (annotation: CardAnnotation) => void;
   showToast: (message: string) => void;
 };
 
-export function useCardNotes({ onClose, onDelete, restoreFocus, onSaved, showToast }: Options) {
+export function useCardNotes({ onClose, onDelete, restoreFocus, showToast }: Options) {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
   const [noteDraft, setNoteDraft] = useState<NoteDraft | null>(null);
-  const [noteBusy, setNoteBusy] = useState(false);
+  const noteBusy = Boolean(noteDraft?.busy);
   const [noteExit, setNoteExit] = useState<Exit | null>(null);
-  const dirty = Boolean(noteDraft && noteDraft.text !== noteDraft.initialText);
+  const dirty = Boolean(noteDraft && noteDraft.text !== noteDraft.binding.initialText);
   const routeBlocker = useBlocker(noteBusy || dirty);
   useEffect(() => {
     if (routeBlocker.state === 'blocked') setNoteExit('route');
@@ -68,16 +73,26 @@ export function useCardNotes({ onClose, onDelete, restoreFocus, onSaved, showToa
     else finishNoteExit(action);
   };
 
-  function openNote(target: AnnotationTarget | null | undefined, anchor: CardAnnotationSelector | null, annotation?: CardAnnotation) {
+  function openNote(binding: NoteBinding | null, onSaved: () => void) {
     if (noteDraft) { focusNote(); showToast('请先保存或取消正在编辑的笔记'); return; }
-    const selector = annotation?.selector ?? anchor;
-    if (!target || !selector) { showToast('当前卡片无法添加笔记，请刷新后重试'); return; }
-    // Capture the anchor and expected version once; later selections cannot retarget this draft.
-    const initialText = annotation?.noteText || '';
-    setNoteDraft({
-      initialText, text: initialText, selector, generationId: target.targetId, targetRevision: target.targetRevision,
-      existing: annotation ? { id: annotation.id, version: annotation.version } : null,
-    });
+    if (!binding) { showToast('当前卡片无法添加笔记，请刷新后重试'); return; }
+    setNoteDraft({ binding, onSaved, text: binding.initialText, busy: false, error: '' });
+  }
+
+  async function saveNote() {
+    if (!noteDraft || noteDraft.busy || !noteDraft.text.trim()) return;
+    setNoteDraft({ ...noteDraft, busy: true, error: '' });
+    const result = await noteDraft.binding.save(noteDraft.text.trim());
+    if (result !== 'saved') {
+      const error = result === 'conflict'
+        ? '笔记保存失败：卡片或标记已变化。草稿已保留，请核对最新内容后再保存。'
+        : '笔记保存失败，草稿已保留。请检查连接后重试。';
+      setNoteDraft({ ...noteDraft, error });
+      return;
+    }
+    setNoteDraft(null);
+    noteDraft.onSaved();
+    showToast('笔记已保存，再次点击标记可查看');
   }
 
   function prepareNavigation() {
@@ -92,27 +107,26 @@ export function useCardNotes({ onClose, onDelete, restoreFocus, onSaved, showToa
 
   function canRemove(id: string) {
     if (noteBusy) return false;
-    if (noteDraft?.existing?.id !== id || !dirty) return true;
+    if (noteDraft?.binding.annotationId !== id || !dirty) return true;
     showToast('请先保存或取消此标记的笔记修改');
     focusNote();
     return false;
   }
 
   function onRemoved(id: string) {
-    setNoteDraft(draft => draft?.existing?.id === id && draft.text === draft.initialText ? null : draft);
+    setNoteDraft(draft => draft?.binding.annotationId === id && draft.text === draft.binding.initialText ? null : draft);
   }
 
   const panel = <>
     {noteDraft && (
       <Suspense fallback={<div className="card-note-panel" role="status">正在载入笔记…</div>}>
         <div className="card-note-panel">
-          <DeferredSelectionNoteEditor draft={noteDraft} inputRef={inputRef}
-            onChange={(text) => setNoteDraft((current) => current ? { ...current, text } : null)}
-            onBusyChange={setNoteBusy} onClose={() => requestNoteExit('note')} onToast={showToast}
-            onSaved={(annotation) => {
-              setNoteDraft(null);
-              onSaved(annotation);
-            }} />
+          <DeferredSelectionNoteEditor
+            quote={noteDraft.binding.quote} text={noteDraft.text} inputRef={inputRef}
+            dirty={dirty} busy={noteBusy} error={noteDraft.error}
+            onChange={text => setNoteDraft(current => current ? { ...current, text } : null)}
+            onClose={() => requestNoteExit('note')} onSave={saveNote}
+          />
         </div>
       </Suspense>
     )}
