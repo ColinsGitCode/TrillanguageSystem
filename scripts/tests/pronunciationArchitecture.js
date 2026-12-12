@@ -24,6 +24,7 @@ function main() {
     read('prompts/phrase_scenario_expressions_markdown.md'),
   ];
   const cardModal = read('app/features/card-modal/CardModal.tsx');
+  const cardReadingBody = read('app/features/card-modal/CardReadingBody.tsx');
   const pronunciationCardContent = read('app/features/card-modal/PronunciationCardContent.tsx');
   assert.match(generationService, /legacyRuby:\s*false/u);
   assert.match(application, /legacyRuby:\s*false/u);
@@ -32,11 +33,13 @@ function main() {
     assert.match(prompt, /<ruby>/u);
   });
   assert.match(
-    `${cardModal}\n${pronunciationCardContent}`,
+    pronunciationCardContent,
     /enhancePronunciationHtml/u,
     'CardModal and its lazy pronunciation enhancement must retain the overlay contract'
   );
-  assert.doesNotMatch(cardModal, /normalizeJapaneseRuby|toRuby/u);
+  for (const source of [cardModal, cardReadingBody, pronunciationCardContent]) {
+    assert.doesNotMatch(source, /normalizeJapaneseRuby|toRuby/u);
+  }
   assertPlainJapaneseContent('# sample\n## 2. 日本語:\n- **例句1**: 勤務表を確認します。');
   assert.throws(() => assertPlainJapaneseContent('<ruby>勤務表<rt>きんむひょう</rt></ruby>'), /must not contain Ruby markup/u);
   process.stdout.write('Pronunciation plain-content architecture gates OK\n');

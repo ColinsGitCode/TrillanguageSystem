@@ -2,7 +2,6 @@ import { useOverlayScope } from '../../components/overlays/OverlayScope';
 import {
   lazy,
   Suspense,
-  useCallback,
   useEffect,
   useId,
   useRef,
@@ -12,7 +11,6 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cardsApi, type AnnotationColor } from '../../lib/cards/cards-api';
 import type { CardModalNavigation, ReaderSelection } from '../../lib/cards/types';
 import { DialogSurface } from '../../components/overlays';
-import { markUiInteractionEnd } from '../../lib/performance';
 import { useCardSource } from './useCardSource';
 import { CardModalHeader, useCardHeaderRefs, type CardTab } from './CardModalHeader';
 import { useCardReadingView } from './useCardReadingView';
@@ -20,14 +18,13 @@ import { CardSelectionToolbar } from './CardSelectionToolbar';
 import { useCardSelection } from './useCardSelection';
 import { useSelectionCommands } from './useSelectionCommands';
 import { useCardDialogKeyboard } from './useCardDialogKeyboard';
-import { useCardReaderCanary } from './useCardReaderCanary';
+import { CardReadingBody } from './CardReadingBody';
 import { useCardControls } from './useCardControls';
 import { useCardAnnotations } from './useCardAnnotations';
 import { useCardNotes } from './useCardNotes';
 import { useCardAudio } from './useCardAudio';
 import '../../styles/card-modal.css';
 
-const DeferredLessonCardLead = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardLead })));
 const DeferredLessonCardPager = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardPager })));
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
@@ -40,22 +37,6 @@ const DeferredCardOpenRecorder = lazy(async () => {
 const DeferredCardEngagementSummary = lazy(async () => {
   const module = await import('./CardEngagementMeta');
   return { default: module.CardEngagementSummary };
-});
-const DeferredCardSummaryStrip = lazy(async () => {
-  const module = await import('./CardReadingAids');
-  return { default: module.CardSummaryStrip };
-});
-const DeferredGrammarSummaryStrip = lazy(async () => {
-  const module = await import('./CardReadingAids');
-  return { default: module.GrammarSummaryStrip };
-});
-const DeferredScenarioOutline = lazy(async () => {
-  const module = await import('./CardReadingAids');
-  return { default: module.ScenarioOutline };
-});
-const DeferredPronunciationCardContent = lazy(async () => {
-  const module = await import('./PronunciationCardContent');
-  return { default: module.PronunciationCardContent };
 });
 const DeferredCardModalPager = lazy(() => import('./CardModalPager').then((m) => ({ default: m.CardModalPager })));
 
@@ -78,7 +59,7 @@ export function CardModal({
   const source = useCardSource(selection, requestedReadOnly);
   const {
     lesson, libraryCard, markdown, record, generationId, readOnly, readingsKind, displayTitle,
-    summary, grammarSummary, outline, identity, audioUrl, loading, failed,
+    identity, audioUrl, loading, failed,
   } = source;
   const onCloseRef = useRef(onClose);
   const overlayScope = useOverlayScope();
@@ -136,10 +117,9 @@ export function CardModal({
       setPronunciationDetailTokenKey(null);
     },
   });
-  const { selected, toolbar, captureSelection, handleContentContextMenuCapture, activateAnnotation } = textSelection;
+  const { selected, toolbar } = textSelection;
   const view = useCardReadingView(readingsKind, backdropRef);
-  const { showReadings, toggleReadings, maskMode, cycleMask } = view;
-  const cardReaderCanary = useCardReaderCanary(generationId, libraryCard?.cardType);
+  const { toggleReadings, cycleMask } = view;
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const audio = useCardAudio({ identity, audioUrl, scrollRoot, lesson, showToast });
   const navigateLibraryCard = (go: () => void) => {
@@ -160,18 +140,6 @@ export function CardModal({
     toggleReadings,
     ...audio.shortcuts,
   }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
-  const getContentRoot = useCallback(() => contentRef.current, []);
-
-  useEffect(() => {
-    if (!renderedHtml) return;
-    let frame = 0;
-    const ready = () => {
-      if (!contentRef.current?.textContent) { frame = requestAnimationFrame(ready); return; }
-      frame = requestAnimationFrame(() => markUiInteractionEnd('card-modal-open'));
-    };
-    frame = requestAnimationFrame(ready);
-    return () => cancelAnimationFrame(frame);
-  }, [renderedHtml]);
 
   useEffect(() => {
     onCloseRef.current = () => requestNoteExit('card');
@@ -234,67 +202,6 @@ export function CardModal({
     notes.openNote(annotation.target, toolbar.anchor, item);
   };
 
-  const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
-    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.audio-btn');
-    if (button) {
-      audio.playAudioButton(button);
-      return;
-    }
-    const marker = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-id]');
-    if (marker?.dataset.annotationId) activateAnnotation(marker.dataset.annotationId);
-  };
-
-  const handlePronunciationCorrectionSaved = (result: Awaited<ReturnType<typeof cardsApi.correctPronunciation>>) => {
-    if (!generationId) return;
-    queryClient.setQueryData(['pronunciation', 'generation', generationId], (current: {
-      document: unknown;
-      tokens: unknown[];
-    } | undefined) => (
-      current ? { ...current, document: result.document, tokens: result.tokens } : current
-    ));
-  };
-
-  const plainCardContent = renderedHtml ? (
-    <div
-      ref={contentRef}
-      className="react-card-markdown"
-      data-testid="react-card-content"
-      tabIndex={0}
-      aria-label="学习卡片正文，可选择文字后操作"
-      onMouseUp={(event) => { if (event.button === 0) captureSelection(false); }}
-      onKeyDown={(event) => {
-        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
-          event.preventDefault(); window.requestAnimationFrame(() => captureSelection(true));
-        }
-      }}
-      onClick={handleContentClick}
-      onContextMenuCapture={handleContentContextMenuCapture}
-      dangerouslySetInnerHTML={{ __html: renderedHtml }}
-    />
-  ) : null;
-
-  const cardContent = lesson ? plainCardContent : renderedHtml ? (
-    <Suspense fallback={plainCardContent}>
-      <DeferredPronunciationCardContent
-        html={renderedHtml}
-        document={cardReaderCanary.data?.canary.document || null}
-        annotations={annotationSnapshot}
-        cardType={libraryCard?.cardType}
-        generationId={generationId ? Number(generationId) : null}
-        readOnly={readOnly}
-        showReadings={showReadings}
-        contentRef={contentRef}
-        onCaptureSelection={captureSelection}
-        onContentClick={handleContentClick}
-        onContextMenuCapture={handleContentContextMenuCapture}
-        requestedDetailTokenKey={pronunciationDetailTokenKey}
-        onDetailRequestHandled={() => setPronunciationDetailTokenKey(null)}
-        onCorrectionSaved={handlePronunciationCorrectionSaved}
-        onToast={showToast}
-      />
-    </Suspense>
-  ) : null;
-
   return (
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
       if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
@@ -343,63 +250,22 @@ export function CardModal({
             tabIndex={0}
             hidden={tab !== 'content'}
           >
-          {loading && <div className="modal-state">正在读取 Markdown…</div>}
-          {failed && <div className="modal-state error">无法读取卡片内容。</div>}
-          {tab === 'content' && renderedHtml && (
-            <div className={`card-content-layout${summary || grammarSummary ? ' has-summary' : ''}${outline.length ? ' has-outline' : ''}`}>
-              {outline.length > 0 && (
-                <Suspense fallback={null}>
-                  <DeferredScenarioOutline items={outline} getContentRoot={getContentRoot} scrollRoot={scrollRoot} />
-                </Suspense>
-              )}
-              <div
-                className="card-reading-column"
-                onMouseUp={(event) => {
-                  if (lesson?.lead?.ruby && event.button === 0 && (event.target as Element).closest('.lesson-card-lead')) captureSelection(false);
-                }}
-                onContextMenuCapture={(event) => {
-                  if (lesson?.lead?.ruby && (event.target as Element).closest('.lesson-card-lead')) handleContentContextMenuCapture(event);
-                }}
-                onPointerOver={(event) => { if (event.pointerType === 'mouse') audio.prefetchExampleAudio(event.target); }}
-                onFocusCapture={(event) => audio.prefetchExampleAudio(event.target)}
-              >
-                {maskMode !== 'off' && (
-                  <p className="lesson-card-tools-hint">
-                    {maskMode === 'zh' ? '中文已遮住，点一下灰条就能看（快捷键 H 切换）。' : '日语已遮住，看提示开口说或点朗读盲听，点灰条核对（快捷键 H 切换）。'}
-                  </p>
-                )}
-                {lesson?.lead && (
-                  <Suspense fallback={null}>
-                    <DeferredLessonCardLead
-                      lead={lesson.lead}
-                      onClick={handleContentClick}
-                      shadowLoop={audio.shadowLoop}
-                      onToggleShadowLoop={audio.toggleShadowLoop}
-                    />
-                  </Suspense>
-                )}
-                {summary && (
-                  <Suspense fallback={null}>
-                    <DeferredCardSummaryStrip summary={summary} showReadings={showReadings} generationId={generationId ? Number(generationId) : null} />
-                  </Suspense>
-                )}
-                {grammarSummary && (
-                  <Suspense fallback={null}>
-                    <DeferredGrammarSummaryStrip summary={grammarSummary} segmented={Boolean(lesson)} />
-                  </Suspense>
-                )}
-                {cardContent}
-                {Boolean(lesson?.related?.length) && <section className="lesson-related" aria-label="更多例句">
-                  <h2><span>更多例句</span></h2>
-                  <Suspense fallback={null}>
-                    {lesson?.related?.map((sentence, index) => <DeferredLessonCardLead key={sentence.normal} lead={sentence}
-                      label={'例句' + (index + 1)} variant="related" onClick={handleContentClick} />)}
-                  </Suspense>
-                </section>}
-                {lesson && <p className="lesson-card-source">出自：{lesson.lessonTitle}</p>}
-              </div>
-            </div>
-          )}
+            {loading && <div className="modal-state">正在读取 Markdown…</div>}
+            {failed && <div className="modal-state error">无法读取卡片内容。</div>}
+            <CardReadingBody
+              active={tab === 'content'}
+              source={source}
+              view={view}
+              selection={textSelection}
+              audio={audio}
+              renderedHtml={renderedHtml}
+              annotations={annotationSnapshot}
+              contentRef={contentRef}
+              scrollRoot={scrollRoot}
+              requestedDetailTokenKey={pronunciationDetailTokenKey}
+              onDetailRequestHandled={() => setPronunciationDetailTokenKey(null)}
+              showToast={showToast}
+            />
           </div>
           {!lesson && <div role="tabpanel" id={`${tabsId}-intel-panel`} aria-labelledby={`${tabsId}-intel`} tabIndex={0} hidden={tab !== 'intel'}>
           {tab === 'intel' && (

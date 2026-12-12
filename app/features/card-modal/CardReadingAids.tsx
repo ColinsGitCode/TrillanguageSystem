@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { LoaderCircle, Play, Square } from 'lucide-react';
-import { cardsApi } from '../../lib/cards/cards-api';
 import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
 import { workspaceRuntimeApi } from '../../lib/runtime/workspace';
 import { selectionTtsApi, type SelectionTtsLanguage } from '../../lib/selection-tts/selection-tts';
 import { readingFromTokens, structurePatterns } from '../../lib/cards/card-layout.mjs';
 import type { GrammarSummary, ScenarioOutlineItem, TrilingualSummary } from '../../lib/cards/card-layout.mjs';
+import { useCardPronunciation } from './useCardPronunciation';
 
 type Playback = { lang: SelectionTtsLanguage; status: 'loading' | 'playing' } | null;
 
@@ -29,12 +29,7 @@ export function CardSummaryStrip({ summary, generationId, showReadings = true }:
     staleTime: 5 * 60_000,
     retry: false,
   });
-  const pronunciationQuery = useQuery({
-    queryKey: ['pronunciation', 'generation', generationId],
-    queryFn: () => cardsApi.pronunciation('generation', Number(generationId)),
-    enabled: Boolean(generationId) && !summary.jaRubyReading,
-    retry: false,
-  });
+  const pronunciationQuery = useCardPronunciation(summary.jaRubyReading ? null : generationId);
   const jaReading = summary.jaRubyReading || (pronunciationQuery.data
     ? readingFromTokens(pronunciationQuery.data.plainText, pronunciationQuery.data.tokens, summary.ja)
     : null);

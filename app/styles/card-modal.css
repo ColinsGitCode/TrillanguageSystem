@@ -919,6 +919,8 @@
 }
 .pronunciation-popover {
   position: fixed;
+  overflow: auto;
+  overscroll-behavior: contain;
   z-index: 145;
   width: min(360px, calc(100vw - 24px));
   padding: 12px;
