@@ -135,5 +135,8 @@ export function useCardNotes({ onClose, onDelete, restoreFocus, onSaved, showToa
     )}
   </>;
 
-  return { hasDraft: Boolean(noteDraft), panel, openNote, requestNoteExit, prepareNavigation, canRemove, onRemoved };
+  return {
+    hasDraft: Boolean(noteDraft), dismissConfirmation: noteExit ? cancelNoteExit : null,
+    panel, openNote, requestNoteExit, prepareNavigation, canRemove, onRemoved,
+  };
 }

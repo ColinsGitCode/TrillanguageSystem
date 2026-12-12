@@ -7,17 +7,16 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { cardsApi, type AnnotationColor } from '../../lib/cards/cards-api';
+import type { AnnotationColor } from '../../lib/cards/cards-api';
 import type { CardModalNavigation, ReaderSelection } from '../../lib/cards/types';
-import { DialogSurface } from '../../components/overlays';
+import { useCardDeletion } from './useCardDeletion';
 import { useCardSource } from './useCardSource';
 import { CardModalHeader, useCardHeaderRefs, type CardTab } from './CardModalHeader';
 import { useCardReadingView } from './useCardReadingView';
 import { CardSelectionToolbar } from './CardSelectionToolbar';
 import { useCardSelection } from './useCardSelection';
 import { useSelectionCommands } from './useSelectionCommands';
-import { useCardDialogKeyboard } from './useCardDialogKeyboard';
+import { useCardDialogLifecycle } from './useCardDialogLifecycle';
 import { CardReadingBody } from './CardReadingBody';
 import { useCardControls } from './useCardControls';
 import { useCardAnnotations } from './useCardAnnotations';
@@ -45,7 +44,6 @@ type Props = {
   readOnly?: boolean;
   navigation?: CardModalNavigation;
   onClose: () => void;
-  restoreFocusTo?: HTMLElement | null;
 };
 
 export function CardModal({
@@ -53,15 +51,12 @@ export function CardModal({
   readOnly: requestedReadOnly = false,
   navigation,
   onClose,
-  restoreFocusTo = null,
 }: Props) {
-  const queryClient = useQueryClient();
   const source = useCardSource(selection, requestedReadOnly);
   const {
     lesson, libraryCard, markdown, record, generationId, readOnly, readingsKind, displayTitle,
     identity, audioUrl, loading, failed,
   } = source;
-  const onCloseRef = useRef(onClose);
   const overlayScope = useOverlayScope();
   const backdropRef = useRef<HTMLDivElement>(null);
   const tabsId = useId();
@@ -79,7 +74,6 @@ export function CardModal({
   const modalOpenIdRef = useRef('');
   if (!modalOpenIdRef.current) modalOpenIdRef.current = crypto.randomUUID();
   const [tab, setTab] = useState<CardTab>('content');
-  const [confirmDelete, setConfirmDelete] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [pronunciationDetailTokenKey, setPronunciationDetailTokenKey] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -99,8 +93,11 @@ export function CardModal({
   const commands = useSelectionCommands({
     libraryCard, generationId, targetId: record?.id, restoreFocus: restoreSelectionFocus, showToast,
   });
+  const deletion = useCardDeletion({
+    identity, libraryCard, record, readOnly, triggerRef: header.moreRef, onDeleted: onClose,
+  });
   const notes = useCardNotes({
-    onClose, onDelete: () => setConfirmDelete(true), showToast,
+    onClose, onDelete: deletion.requestDelete, showToast,
     restoreFocus: restoreSelectionFocus,
     onSaved: saved => {
       annotation.mergeAnnotation(saved);
@@ -123,7 +120,7 @@ export function CardModal({
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
   const audio = useCardAudio({ identity, audioUrl, scrollRoot, lesson, showToast });
   const navigateLibraryCard = (go: () => void) => {
-    if (!notes.prepareNavigation()) return;
+    if (deletion.isOpen || !notes.prepareNavigation()) return;
     audio.stopPlayback();
     textSelection.clear();
     view.resetLibraryMask();
@@ -131,7 +128,7 @@ export function CardModal({
     go();
   };
 
-  const cardPagerBlocked = Boolean(confirmDelete || commands.hasLookup || notes.hasDraft || toolbar);
+  const cardPagerBlocked = Boolean(deletion.isOpen || commands.hasLookup || notes.hasDraft || toolbar);
   const { onPrev, onNext } = navigation ?? {};
   useCardControls(scrollRoot, {
     previous: onPrev ? () => navigateLibraryCard(onPrev) : undefined,
@@ -141,45 +138,13 @@ export function CardModal({
     ...audio.shortcuts,
   }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
 
-  useEffect(() => {
-    onCloseRef.current = () => requestNoteExit('card');
-  });
-
-  useCardDialogKeyboard({
-    restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
-    onCloseRef,
-    overlayState: {
-      confirmDelete, hasNote: notes.hasDraft,
-      closeLookup: commands.hasLookup ? commands.closeLookup : null,
-      hideToolbar: toolbar ? textSelection.hideToolbar : null,
-    },
-  });
-
-  useEffect(() => {
-    const guard = overlayScope.closeGuard;
-    if (!guard) return;
-    guard.current = () => onCloseRef.current();
-    return () => { guard.current = null; };
-  }, [overlayScope.closeGuard]);
-
-  const dismissDelete = () => {
-    setConfirmDelete(false);
-    window.requestAnimationFrame(() => {
-      header.moreRef.current?.focus({ preventScroll: true });
-    });
-  };
-
-  const deleteMutation = useMutation({
-    mutationFn: () => {
-      if (!libraryCard || readOnly) throw new Error('Read-only card');
-      return cardsApi.deleteRecord(record, libraryCard);
-    },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['folders'] });
-      await queryClient.invalidateQueries({ queryKey: ['files'] });
-      await queryClient.invalidateQueries({ queryKey: ['history'] });
-      onClose();
-    },
+  const requestClose = useCardDialogLifecycle({
+    overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
+    dismissConfirmation: deletion.dismiss ?? notes.dismissConfirmation,
+    hasNote: notes.hasDraft,
+    closeLookup: commands.hasLookup ? commands.closeLookup : null,
+    hideToolbar: toolbar ? textSelection.hideToolbar : null,
+    onRequestClose: () => requestNoteExit('card'),
   });
 
   const saveHighlight = async (color: AnnotationColor = 'red') => {
@@ -204,7 +169,7 @@ export function CardModal({
 
   return (
     <div ref={backdropRef} className="card-modal-backdrop" data-testid="react-card-modal" onMouseDown={(event) => {
-      if (event.target === event.currentTarget) { event.preventDefault(); requestNoteExit('card'); }
+      if (event.target === event.currentTarget) { event.preventDefault(); requestClose(); }
     }}>
       <section
         className="react-card-modal"
@@ -228,7 +193,7 @@ export function CardModal({
           isSavingAnnotation={isSavingAnnotation}
           onHighlight={() => void saveHighlight()}
           onDelete={() => requestNoteExit('delete')}
-          onClose={() => requestNoteExit('card')}
+          onClose={requestClose}
           showToast={showToast}
         />
 
@@ -327,21 +292,7 @@ export function CardModal({
         {commands.panel}
 
         {toast && <div className="card-selection-toast" role="status">{toast}</div>}
-
-        {confirmDelete && !readOnly && (
-          <DialogSurface role="alertdialog" ariaLabel="确认删除卡片" size="small" className="card-delete-confirm"
-            busy={deleteMutation.isPending} onClose={dismissDelete} restoreFocus={false} lockBodyScroll={false}>
-            <strong>删除此学习卡片？</strong>
-            <p>卡片、音频和关联记录都会被删除。</p>
-            {deleteMutation.isError && <p className="form-error">删除失败，请重试。</p>}
-            <div>
-              <button type="button" data-dialog-initial-focus disabled={deleteMutation.isPending} onClick={dismissDelete}>取消</button>
-              <button className="danger-button" type="button" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate()}>
-                {deleteMutation.isPending ? '删除中…' : '确认删除'}
-              </button>
-            </div>
-          </DialogSurface>
-        )}
+        {deletion.panel}
       </section>
     </div>
   );

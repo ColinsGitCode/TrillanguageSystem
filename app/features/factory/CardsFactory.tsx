@@ -429,11 +429,12 @@ export function CardsFactory() {
         : planControlled
           ? '已加入今日卡片；新学习单元仍按每日新卡上限进入计划'
           : '已加入今日卡片');
-      setSelectedFolder(result.engagement.learningDay.replaceAll('-', ''));
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['card-engagement'] }),
         queryClient.invalidateQueries({ queryKey: ['learning'] }),
       ]);
+      // A virtual date must exist before the archive can keep it selected.
+      setSelectedFolder(result.engagement.learningDay.replaceAll('-', ''));
     },
     onError: (error) => setNotice(`加入今日失败：${error.message}`),
   });

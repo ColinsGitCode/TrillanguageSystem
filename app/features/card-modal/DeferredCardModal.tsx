@@ -40,8 +40,13 @@ export function DeferredCardModal({
 
   useEffect(() => () => {
     const opener = openerRef.current;
-    if (!opener?.isConnected) return;
-    window.requestAnimationFrame(() => opener.focus({ preventScroll: true }));
+    // The opener belongs to the whole visit, including the lazy-loading fallback.
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (opener?.isConnected && (!active || active === document.body || !active.isConnected)) {
+        opener.focus({ preventScroll: true });
+      }
+    });
   }, []);
 
   const loading = (<PageState
@@ -79,7 +84,6 @@ export function DeferredCardModal({
         readOnly={readOnly}
         navigation={navigation}
         onClose={onClose}
-        restoreFocusTo={openerRef.current}
       />
     </Suspense>
   );
