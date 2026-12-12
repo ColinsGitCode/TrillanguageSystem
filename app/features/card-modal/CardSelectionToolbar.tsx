@@ -7,17 +7,18 @@ import type { CardTextSelection, SelectionScope } from './selection';
 import { handleToolbarKeyDown, preserveSelectionOutsideActions, useToolbarViewportClamp } from './selection-toolbar';
 import { useSelectionHighlight } from './useSelectionHighlight';
 import { useToolbarNavigation } from './useToolbarNavigation';
+import { loadExtraControls, loadMenuActions, loadVoice, loadGlossary } from './useSelectionPreload';
 
-const DeferredSelectionMoreActions = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionMoreActions })));
-const DeferredSelectionScopeControls = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionScopeControls })));
-const DeferredSelectionHighlightAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionHighlightAction })));
-const DeferredSelectionGenerateAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionGenerateAction })));
+const DeferredSelectionMoreActions = lazy(() => loadExtraControls().then((m) => ({ default: m.SelectionMoreActions })));
+const DeferredSelectionScopeControls = lazy(() => loadExtraControls().then((m) => ({ default: m.SelectionScopeControls })));
+const DeferredSelectionHighlightAction = lazy(() => loadMenuActions().then((m) => ({ default: m.SelectionHighlightAction })));
+const DeferredSelectionGenerateAction = lazy(() => loadMenuActions().then((m) => ({ default: m.SelectionGenerateAction })));
 const DeferredSelectionTtsControls = lazy(async () => {
-  const module = await import('./SelectionTtsControls');
+  const module = await loadVoice();
   return { default: module.SelectionTtsControls };
 });
 const DeferredSelectionGlossaryInline = lazy(async () => {
-  const module = await import('./SelectionGlossaryInline');
+  const module = await loadGlossary();
   return { default: module.SelectionGlossaryInline };
 });
 
@@ -163,7 +164,7 @@ export function CardSelectionToolbar({
             <Copy aria-hidden="true" />复制
           </button>
           <Suspense fallback={<span className="csa-tool-loading" aria-label="正在载入朗读工具" />}>
-            <DeferredSelectionTtsControls phrase={toolbar.phrase} languageHint={toolbar.language} feedbackHost={detailHost} />
+            <DeferredSelectionTtsControls occurrence={toolbar.occurrence} phrase={toolbar.phrase} languageHint={toolbar.language} feedbackHost={detailHost} />
           </Suspense>
           <Suspense fallback={null}><DeferredSelectionMoreActions hasPronunciation={Boolean(toolbar.pronunciationToken)} readOnly={readOnly}
             triggerRef={lookupTriggerRef} onKnowledge={openKnowledgeLookup} onNote={openNote}

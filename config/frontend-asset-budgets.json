@@ -74,9 +74,21 @@
       "maxRawBytes": 6000,
       "maxGzipBytes": 2800
     },
+    "CardSelectionToolbar": {
+      "maxRawBytes": 11000,
+      "maxGzipBytes": 4600
+    },
+    "useCardSpeech": {
+      "maxRawBytes": 2400,
+      "maxGzipBytes": 1400
+    },
     "SelectionGlossaryInline": {
-      "maxRawBytes": 10000,
-      "maxGzipBytes": 4000
+      "maxRawBytes": 5000,
+      "maxGzipBytes": 2500
+    },
+    "SelectionGlossaryDetails": {
+      "maxRawBytes": 7400,
+      "maxGzipBytes": 3400
     }
   }
 }

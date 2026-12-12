@@ -1,151 +1,59 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleAlert, LoaderCircle, RotateCcw, Square, Volume2 } from 'lucide-react';
-import { useQuery } from '@tanstack/react-query';
-import { ApiError } from '../../lib/api/client';
-import { useExclusiveAudio } from '../../lib/audio/exclusive-audio';
-import {
-  inferSelectionTtsLanguage,
-  selectionTtsApi,
-  type SelectionTtsLanguage,
-  type SelectionTtsSpeed,
-} from '../../lib/selection-tts/selection-tts';
+import { inferSelectionTtsLanguage, type SelectionTtsLanguage, type SelectionTtsSpeed } from '../../lib/selection-tts/selection-tts';
+import { useCardSpeech } from './useCardSpeech';
 
-type PlaybackState = 'idle' | 'loading' | 'playing' | 'ready' | 'error';
-
-function errorMessage(error: unknown) {
-  if (error instanceof ApiError) {
-    const payload = error.payload as { code?: string } | null;
-    if (payload?.code === 'SELECTION_TTS_BUSY') return '发音服务正忙，请稍后重试';
-    if (payload?.code === 'SELECTION_TTS_TIMEOUT') return '发音生成超时，请重试';
-    if (payload?.code === 'SELECTION_TTS_TEXT_TOO_LONG') return '选区过长，请缩短后重试';
-  }
-  return '发音生成失败，请重试';
-}
-
-export function SelectionTtsControls({
-  phrase,
-  languageHint,
-  feedbackHost,
-}: {
+type Props = {
   phrase: string;
   languageHint?: SelectionTtsLanguage | null;
   feedbackHost: HTMLElement | null;
+};
+
+export function SelectionTtsControls({ occurrence, ...props }: Props & { occurrence: number }) {
+  const [speed, setSpeed] = useState<SelectionTtsSpeed>(1);
+  // Speed is a preference. Language confirmation and playback belong to just one capture.
+  return <SelectionVoice key={occurrence} {...props} speed={speed} setSpeed={setSpeed} />;
+}
+
+function SelectionVoice({ phrase, languageHint, feedbackHost, speed, setSpeed }: Props & {
+  speed: SelectionTtsSpeed;
+  setSpeed: (speed: SelectionTtsSpeed) => void;
 }) {
-  const configQuery = useQuery({
-    queryKey: ['selection-tts', 'config'],
-    queryFn: selectionTtsApi.config,
-    staleTime: 5 * 60 * 1000,
-    retry: false,
-  });
-  const playback = useExclusiveAudio();
-  const controllerRef = useRef<AbortController | null>(null);
-  const blobUrlRef = useRef<string | null>(null);
-  const busyTimerRef = useRef<number | null>(null);
+  const { config, state, message, busy, speak, stopSpeech, reset } = useCardSpeech();
   const mainButtonRef = useRef<HTMLButtonElement | null>(null);
   const firstLanguageButtonRef = useRef<HTMLButtonElement | null>(null);
-  const [state, setState] = useState<PlaybackState>('idle');
-  const [speed, setSpeed] = useState<SelectionTtsSpeed>(1);
   const [language, setLanguage] = useState<SelectionTtsLanguage | null>(null);
   const [confirmLanguage, setConfirmLanguage] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
 
-  const clearBlob = () => {
-    if (blobUrlRef.current) URL.revokeObjectURL(blobUrlRef.current);
-    blobUrlRef.current = null;
-  };
-  const cancelRequest = () => {
-    controllerRef.current?.abort();
-    controllerRef.current = null;
-    if (busyTimerRef.current) window.clearTimeout(busyTimerRef.current);
-    busyTimerRef.current = null;
-    setBusy(false);
-  };
-  const reset = () => {
-    cancelRequest();
-    playback.stop();
-    clearBlob();
-    setState('idle');
-    setLanguage(null);
-    setConfirmLanguage(false);
-    setMessage('');
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- resets only when the selected phrase or language hint changes
-  useEffect(() => reset, [phrase, languageHint]);
-  useEffect(() => () => {
-    cancelRequest();
-    playback.stop();
-    clearBlob();
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- unmount cleanup only
-  }, []);
+  useEffect(() => {
+    if (state === 'error') mainButtonRef.current?.focus({ preventScroll: true });
+  }, [state]);
   useEffect(() => {
     if (!confirmLanguage) return;
     const frame = window.requestAnimationFrame(() => firstLanguageButtonRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [confirmLanguage]);
 
-  if (configQuery.isLoading) {
+  if (config.isLoading) {
     return <span className="csa-tts csa-tts-placeholder" aria-hidden="true" />;
   }
-  if (!configQuery.data?.enabled) return null;
+  if (!config.data?.enabled) return null;
 
-  const play = async (confirmedLanguage?: SelectionTtsLanguage) => {
+  const play = (confirmedLanguage?: SelectionTtsLanguage) => {
     const resolvedLanguage = confirmedLanguage || languageHint || language || inferSelectionTtsLanguage(phrase);
     if (!resolvedLanguage) {
       setConfirmLanguage(true);
       return;
     }
-    cancelRequest();
-    playback.stop();
-    clearBlob();
     setLanguage(resolvedLanguage);
     setConfirmLanguage(false);
-    setState('loading');
-    setMessage('正在生成发音');
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    busyTimerRef.current = window.setTimeout(() => setBusy(true), 600);
-    try {
-      const audio = await selectionTtsApi.synthesize({
-        text: phrase,
-        language: resolvedLanguage,
-        speed,
-      }, controller.signal);
-      if (controller.signal.aborted) return;
-      const url = URL.createObjectURL(audio.blob);
-      blobUrlRef.current = url;
-      setMessage(audio.contended || audio.queueWaitMs > 600 ? '发音服务刚才较忙，已生成' : '');
-      await playback.playUrl(url, {
-        onEnded: () => setState('ready'),
-        onError: () => {
-          setState('error');
-          setMessage('音频播放失败，请重试');
-        },
-        onStop: () => setState((current) => current === 'playing' ? 'ready' : current),
-      });
-      setState('playing');
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      setState('error');
-      setMessage(errorMessage(error));
-      window.requestAnimationFrame(() => mainButtonRef.current?.focus());
-    } finally {
-      if (controllerRef.current === controller) controllerRef.current = null;
-      if (busyTimerRef.current) window.clearTimeout(busyTimerRef.current);
-      busyTimerRef.current = null;
-      setBusy(false);
-    }
+    void speak(phrase, resolvedLanguage, speed);
   };
 
   const onMainAction = () => {
-    if (state === 'playing') {
-      playback.stop();
-      setState('ready');
-      return;
-    }
-    void play();
+    if (state === 'playing') stopSpeech();
+    else play();
   };
 
   const icon = state === 'loading'
@@ -185,8 +93,7 @@ export function SelectionTtsControls({
         disabled={state === 'loading' || state === 'playing'}
         onChange={(event) => {
           setSpeed(Number(event.target.value) as SelectionTtsSpeed);
-          setState('idle');
-          setMessage('');
+          reset();
         }}
       >
         <option value="0.8">0.8×</option>
@@ -213,8 +120,8 @@ export function SelectionTtsControls({
           }}
         >
           <strong>按哪种语言朗读？</strong>
-          <button ref={firstLanguageButtonRef} type="button" onClick={() => void play('en')}>English</button>
-          <button type="button" onClick={() => void play('ja')}>日本語</button>
+          <button ref={firstLanguageButtonRef} type="button" onClick={() => play('en')}>English</button>
+          <button type="button" onClick={() => play('ja')}>日本語</button>
           <button
             type="button"
             onClick={() => {

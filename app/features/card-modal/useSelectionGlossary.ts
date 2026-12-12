@@ -13,29 +13,6 @@ export type GlossarySelection = {
 
 export function useSelectionGlossary({ phrase, language, generationId, contextText, readingHint }: GlossarySelection) {
   const [choiceIndex, setChoiceIndex] = useState(0);
-  const requestRef = useRef<AbortController | null>(null);
-  const [explanation, setExplanation] = useState('');
-  const [explainBusy, setExplainBusy] = useState(false);
-  const [explainError, setExplainError] = useState('');
-  const capabilityQuery = useQuery({ queryKey: ['glossary-capabilities'], queryFn: localGlossaryApi.capabilities, staleTime: 30_000, retry: false });
-  useEffect(() => () => requestRef.current?.abort(), []);
-  const explain = async () => {
-    if (!language || explainBusy) return;
-    const controller = new AbortController();
-    requestRef.current?.abort();
-    requestRef.current = controller;
-    setExplainBusy(true);
-    setExplainError('');
-    try {
-      const result = await localGlossaryApi.explain({ text: phrase, language, context: contextText }, controller.signal);
-      if (!controller.signal.aborted) setExplanation(result.explanation);
-    } catch {
-      if (!controller.signal.aborted) setExplainError('解释暂不可用，请重试');
-    } finally {
-      if (!controller.signal.aborted) setExplainBusy(false);
-    }
-  };
-
   const shownRef = useRef(false);
   const queryKey = ['local-glossary', language, phrase, generationId, readingHint, contextText];
   const lookupQuery = useQuery({
@@ -100,6 +77,5 @@ export function useSelectionGlossary({ phrase, language, generationId, contextTe
 
   return {
     lookupQuery, choices, choiceIndex, activeGloss, choose, resetChoice: () => setChoiceIndex(0), recordCorrection,
-    canExplain: Boolean(capabilityQuery.data?.contextExplanation), explain, explainBusy, explainError, explanation,
   };
 }

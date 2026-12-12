@@ -9,7 +9,7 @@ import { useCardReaderCanary } from './useCardReaderCanary';
 
 const DeferredLessonCardLead = lazy(() => import('./LessonCardParts').then((m) => ({ default: m.LessonCardLead })));
 const DeferredCardSummaryStrip = lazy(async () => {
-  const module = await import('./CardReadingAids');
+  const module = await import('./CardSummaryStrip');
   return { default: module.CardSummaryStrip };
 });
 const DeferredGrammarSummaryStrip = lazy(async () => {
@@ -152,7 +152,7 @@ export function CardReadingBody({
         )}
         {summary && (
           <Suspense fallback={null}>
-            <DeferredCardSummaryStrip summary={summary} showReadings={showReadings} generationId={generationId ? Number(generationId) : null} />
+            <DeferredCardSummaryStrip key={source.identity} summary={summary} showReadings={showReadings} generationId={generationId ? Number(generationId) : null} />
           </Suspense>
         )}
         {grammarSummary && (

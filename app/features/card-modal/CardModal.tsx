@@ -13,7 +13,7 @@ import { useCardDeletion } from './useCardDeletion';
 import { useCardSource } from './useCardSource';
 import { CardModalHeader, useCardHeaderRefs, type CardTab } from './CardModalHeader';
 import { useCardReadingView } from './useCardReadingView';
-import { CardSelectionToolbar } from './CardSelectionToolbar';
+import { useSelectionPreload } from './useSelectionPreload';
 import { useCardSelection } from './useCardSelection';
 import { useSelectionCommands } from './useSelectionCommands';
 import { useCardDialogLifecycle } from './useCardDialogLifecycle';
@@ -24,6 +24,7 @@ import { useCardNotes } from './useCardNotes';
 import { useCardAudio } from './useCardAudio';
 import '../../styles/card-modal.css';
 
+const DeferredSelectionToolbar = lazy(() => import('./CardSelectionToolbar').then(m => ({ default: m.CardSelectionToolbar })));
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
   return { default: module.IntelPanel };
@@ -114,6 +115,8 @@ export function CardModal({
     },
   });
   const { selected, toolbar } = textSelection;
+  const showToolbar = tab === 'content' && toolbar !== null;
+  useSelectionPreload(showToolbar, readOnly);
   const view = useCardReadingView(readingsKind, backdropRef);
   const { toggleReadings, cycleMask } = view;
   const [scrollRoot, setScrollRoot] = useState<HTMLDivElement | null>(null);
@@ -239,26 +242,28 @@ export function CardModal({
           </Suspense>
         )}
 
-        {tab === 'content' && toolbar && (
-          <CardSelectionToolbar
-            toolbar={toolbar}
-            contentRef={contentRef}
-            lookupTriggerRef={lookupTriggerRef}
-            displayTitle={displayTitle}
-            generationId={generationId}
-            readOnly={readOnly}
-            annotationMode={annotationMode}
-            isSavingAnnotation={isSavingAnnotation}
-            saveHighlight={saveHighlight}
-            removeHighlight={removeHighlight}
-            openNote={openNote}
-            openKnowledgeLookup={() => commands.openLookup(toolbar)}
-            onPronunciation={setPronunciationDetailTokenKey}
-            generating={commands.generating}
-            onGenerate={libraryCard ? type => commands.generate(toolbar.phrase, type, textSelection.clearIfCurrent) : undefined}
-            changeSelectionScope={textSelection.changeSelectionScope}
-            showToast={showToast}
-          />
+        {showToolbar && (
+          <Suspense fallback={null}>
+            <DeferredSelectionToolbar
+              toolbar={toolbar}
+              contentRef={contentRef}
+              lookupTriggerRef={lookupTriggerRef}
+              displayTitle={displayTitle}
+              generationId={generationId}
+              readOnly={readOnly}
+              annotationMode={annotationMode}
+              isSavingAnnotation={isSavingAnnotation}
+              saveHighlight={saveHighlight}
+              removeHighlight={removeHighlight}
+              openNote={openNote}
+              openKnowledgeLookup={() => commands.openLookup(toolbar)}
+              onPronunciation={setPronunciationDetailTokenKey}
+              generating={commands.generating}
+              onGenerate={libraryCard ? type => commands.generate(toolbar.phrase, type, textSelection.clearIfCurrent) : undefined}
+              changeSelectionScope={textSelection.changeSelectionScope}
+              showToast={showToast}
+            />
+          </Suspense>
         )}
 
         {notes.panel}
