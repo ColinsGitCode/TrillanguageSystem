@@ -1,13 +1,11 @@
-import { useEffect, type RefObject } from 'react';
+import { useEffect } from 'react';
 import { supportsHighlights } from '../../lib/platform/capabilities';
 
 const NAME = 'three-lans-active-selection';
 
-export function useSelectionHighlight(rangeRef: RefObject<Range | null>, activeKey: object | null) {
+export function useSelectionHighlight(range: Range | null) {
   useEffect(() => {
-    if (!activeKey || !supportsHighlights()) return;
-    const range = rangeRef.current;
-    if (!range || !range.commonAncestorContainer.isConnected || range.collapsed) return;
+    if (!range || !supportsHighlights() || !range.commonAncestorContainer.isConnected || range.collapsed) return;
     const ownedRange = range.cloneRange();
     const quote = ownedRange.toString();
     const highlight = new Highlight(ownedRange);
@@ -21,5 +19,5 @@ export function useSelectionHighlight(rangeRef: RefObject<Range | null>, activeK
     });
     if (root) observer.observe(root, { subtree: true, childList: true, characterData: true });
     return () => { observer.disconnect(); clearOwned(); };
-  }, [activeKey, rangeRef]);
+  }, [range]);
 }

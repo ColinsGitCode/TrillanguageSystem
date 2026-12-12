@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { useOverlayScope } from '../../components/overlays/OverlayScope';
 import { isolateDialogBackground } from '../../components/overlays/focus-management';
 
@@ -12,11 +12,13 @@ type CardDialogKeyboardOptions = {
   closeRef: ElementRef<HTMLButtonElement>;
   backdropRef: ElementRef<HTMLDivElement>;
   contentRef: ElementRef<HTMLDivElement>;
-  lookupTriggerRef: ElementRef<HTMLButtonElement>;
-  overlayStateRef: { readonly current: { toolbar: unknown; confirmDelete: boolean; knowledgeDraft: unknown; hasNote: boolean } };
+  overlayState: {
+    confirmDelete: boolean;
+    hasNote: boolean;
+    closeLookup: (() => void) | null;
+    hideToolbar: (() => void) | null;
+  };
   onCloseRef: { readonly current: () => void };
-  setKnowledgeDraft: (draft: null) => void;
-  setToolbar: (toolbar: null) => void;
 };
 
 /**
@@ -26,8 +28,10 @@ type CardDialogKeyboardOptions = {
  */
 export function useCardDialogKeyboard({
   restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
-  lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar,
+  overlayState, onCloseRef,
 }: CardDialogKeyboardOptions) {
+  const overlayStateRef = useRef(overlayState);
+  overlayStateRef.current = overlayState;
   useEffect(() => {
     const previous = restoreFocusTo
       || (document.activeElement instanceof HTMLElement ? document.activeElement : null);
@@ -46,10 +50,9 @@ export function useCardDialogKeyboard({
         if (target?.closest('.csa-gen-menu, .note-exit-confirm')) return;
         if (target?.closest('.manual-tag-dialog')) return;
         if (target?.closest('.pronunciation-popover')) return;
-        if (overlayStateRef.current.knowledgeDraft) {
+        if (overlayStateRef.current.closeLookup) {
           event.preventDefault();
-          setKnowledgeDraft(null);
-          lookupTriggerRef.current?.focus({ preventScroll: true });
+          overlayStateRef.current.closeLookup();
           return;
         }
         if (target?.closest('.csa-tts-language')) return;
@@ -58,9 +61,9 @@ export function useCardDialogKeyboard({
           onCloseRef.current();
           return;
         }
-        if (overlayStateRef.current.toolbar) {
+        if (overlayStateRef.current.hideToolbar) {
           event.preventDefault();
-          setToolbar(null);
+          overlayStateRef.current.hideToolbar();
           contentRef.current?.focus({ preventScroll: true });
           return;
         }

@@ -1,93 +1,51 @@
 import {
   useLayoutEffect,
-  type Dispatch,
+  useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
-  type SetStateAction,
+  type RefObject,
 } from 'react';
-import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
-import type { CardLookupLanguage } from './selection-actions';
+import { annotationBounds, type CardTextSelection } from './selection';
 
-// The floating selection toolbar's position and keyboard behaviour.
-
-export type SelectionToolbarState = {
-  top: number;
-  left: number;
-  anchorLeft: number;
-  anchorTop: number;
-  anchorBottom: number;
-  placeBelow: boolean;
-  phrase: string;
-  rawText: string;
-  annotationId: string | null;
-  language: CardLookupLanguage | null;
-  pronunciationToken: PronunciationToken | null;
-  contextText: string;
-};
-
-type ElementRef<T> = { readonly current: T | null };
-
-/**
- * Keeps the toolbar inside the viewport next to its selection or highlight,
- * re-measuring when the toolbar, the card body or the viewport resizes.
- */
+// Position changes must not create a new selection or reset the toolbar controls.
 export function useToolbarViewportClamp(
-  toolbar: SelectionToolbarState | null,
-  setToolbar: Dispatch<SetStateAction<SelectionToolbarState | null>>,
-  { toolbarRef, contentRef, selectedRangeRef }: {
-    toolbarRef: ElementRef<HTMLDivElement>;
-    contentRef: ElementRef<HTMLDivElement>;
-    selectedRangeRef: ElementRef<Range>;
-  },
+  selected: CardTextSelection,
+  toolbarRef: RefObject<HTMLDivElement | null>,
+  contentRef: RefObject<HTMLDivElement | null>,
 ) {
+  const [position, setPosition] = useState({ left: 0, top: 0, placeBelow: false });
   useLayoutEffect(() => {
-    if (!toolbar) return;
     const clampToViewport = () => {
       const node = toolbarRef.current;
       if (!node) return;
+      const { range, annotationId } = selected;
+      const rect = annotationId && contentRef.current
+        ? annotationBounds(contentRef.current, annotationId)
+        : range?.commonAncestorContainer.isConnected ? range.getBoundingClientRect() : null;
+      if (!rect) return;
+      const anchorLeft = rect.left + rect.width / 2;
+      const { top: anchorTop, bottom: anchorBottom } = rect;
       const viewportPadding = 8;
       const dimensions = node.getBoundingClientRect();
-      const range = selectedRangeRef.current;
-      let anchorRect = range?.commonAncestorContainer.isConnected ? range.getBoundingClientRect() : null;
-      if (toolbar.annotationId && contentRef.current) {
-        const fragments = Array.from(contentRef.current.querySelectorAll<HTMLElement>('[data-annotation-id]'))
-          .filter((element) => element.dataset.annotationId === toolbar.annotationId)
-          .map((element) => element.getBoundingClientRect()).filter((rect) => rect.width > 0);
-        if (fragments.length) {
-          const left = Math.min(...fragments.map((rect) => rect.left));
-          const top = Math.min(...fragments.map((rect) => rect.top));
-          anchorRect = new DOMRect(left, top,
-            Math.max(...fragments.map((rect) => rect.right)) - left,
-            Math.max(...fragments.map((rect) => rect.bottom)) - top);
-        }
-      }
       const halfWidth = dimensions.width / 2;
       const minimum = viewportPadding + halfWidth;
       const maximum = window.innerWidth - viewportPadding - halfWidth;
-      setToolbar((current) => {
-        if (!current) return current;
-        const anchorLeft = anchorRect?.width ? anchorRect.left + anchorRect.width / 2 : current.anchorLeft;
-        const anchorTop = anchorRect?.width ? anchorRect.top : current.anchorTop;
-        const anchorBottom = anchorRect?.width ? anchorRect.bottom : current.anchorBottom;
-        const left = minimum > maximum
-          ? window.innerWidth / 2
-          : Math.min(maximum, Math.max(minimum, anchorLeft));
-        const aboveSpace = anchorTop - viewportPadding * 2;
-        const belowSpace = window.innerHeight - anchorBottom - viewportPadding * 2;
-        const placeBelow = aboveSpace < dimensions.height && belowSpace > aboveSpace;
-        const placementTop = placeBelow ? anchorBottom : anchorTop;
-        const minimumTop = placeBelow ? 0 : dimensions.height + (viewportPadding * 2);
-        const maximumTop = placeBelow
-          ? window.innerHeight - dimensions.height - (viewportPadding * 2)
-          : window.innerHeight - viewportPadding;
-        const top = minimumTop > maximumTop
-          ? window.innerHeight / 2
-          : Math.min(maximumTop, Math.max(minimumTop, placementTop));
-        return Math.abs(current.left - left) > 0.5 || Math.abs(current.top - top) > 0.5 || current.placeBelow !== placeBelow
-          || Math.abs(current.anchorLeft - anchorLeft) > 0.5 || Math.abs(current.anchorTop - anchorTop) > 0.5 || Math.abs(current.anchorBottom - anchorBottom) > 0.5
-          ? { ...current, left, top, placeBelow, anchorLeft, anchorTop, anchorBottom }
-          : current;
-      });
+      const left = minimum > maximum
+        ? window.innerWidth / 2
+        : Math.min(maximum, Math.max(minimum, anchorLeft));
+      const aboveSpace = anchorTop - viewportPadding * 2;
+      const belowSpace = window.innerHeight - anchorBottom - viewportPadding * 2;
+      const placeBelow = aboveSpace < dimensions.height && belowSpace > aboveSpace;
+      const placementTop = placeBelow ? anchorBottom : anchorTop;
+      const minimumTop = placeBelow ? 0 : dimensions.height + (viewportPadding * 2);
+      const maximumTop = placeBelow
+        ? window.innerHeight - dimensions.height - (viewportPadding * 2)
+        : window.innerHeight - viewportPadding;
+      const top = minimumTop > maximumTop
+        ? window.innerHeight / 2
+        : Math.min(maximumTop, Math.max(minimumTop, placementTop));
+      setPosition(current => Math.abs(current.left - left) > 0.5 || Math.abs(current.top - top) > 0.5 || current.placeBelow !== placeBelow
+        ? { left, top, placeBelow } : current);
     };
     clampToViewport();
     // ResizeObserver, visualViewport and window resize may fire in one frame.
@@ -110,15 +68,8 @@ export function useToolbarViewportClamp(
       window.removeEventListener('resize', scheduleClamp);
       window.visualViewport?.removeEventListener('resize', scheduleClamp);
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-measures only when the toolbar position fields change
-  }, [
-    toolbar?.annotationId,
-    toolbar?.anchorLeft,
-    toolbar?.left,
-    toolbar?.phrase,
-    toolbar?.placeBelow,
-    toolbar?.top,
-  ]);
+  }, [selected, toolbarRef, contentRef]);
+  return position;
 }
 
 export function preserveSelectionOutsideActions(event: ReactMouseEvent<HTMLDivElement>) {

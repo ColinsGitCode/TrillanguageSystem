@@ -1,4 +1,35 @@
 import { buildVisibleTextProjection, normalizeProjectionText } from '../../lib/annotations/text-projection.mjs';
+import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
+import type { PronunciationToken } from '../../lib/pronunciation/pronunciation-overlay';
+import type { CardLookupLanguage } from './selection-actions';
+
+export type SelectionScope = 'original' | 'word' | 'phrase' | 'sentence';
+
+// Each capture is a separate occurrence, even if the phrase and offsets repeat.
+export type CardTextSelection = {
+  phrase: string;
+  contextText: string;
+  language: CardLookupLanguage | null;
+  pronunciationToken: PronunciationToken | null;
+  annotationId: string | null;
+  range: Range | null;
+  anchor: CardAnnotationSelector | null;
+  originalAnchor: CardAnnotationSelector | null;
+  scope: SelectionScope;
+  focusToolbar: boolean;
+};
+
+export function annotationBounds(container: HTMLElement, annotationId: string) {
+  const rects = Array.from(container.querySelectorAll<HTMLElement>('[data-annotation-id]'))
+    .filter(node => node.dataset.annotationId === annotationId)
+    .map(node => node.getBoundingClientRect()).filter(rect => rect.width > 0);
+  if (!rects.length) return null;
+  const left = Math.min(...rects.map(rect => rect.left));
+  const top = Math.min(...rects.map(rect => rect.top));
+  return new DOMRect(left, top,
+    Math.max(...rects.map(rect => rect.right)) - left,
+    Math.max(...rects.map(rect => rect.bottom)) - top);
+}
 
 // Ruby-aware 选区文本提取使用与整卡注解锚定相同的可见基文投影。这样选区生成与
 // 后续 annotation selector 对 ruby、音频和外来语标签保持同一文本口径。

@@ -1,6 +1,4 @@
 import { useOverlayScope } from '../../components/overlays/OverlayScope';
-import { useSelectionHighlight } from './useSelectionHighlight';
-import { useToolbarNavigation } from './useToolbarNavigation';
 import {
   lazy,
   Suspense,
@@ -11,51 +9,23 @@ import {
   useState,
 } from 'react';
 import {
-  Copy,
-  Eraser,
   Highlighter,
   EyeOff,
   Languages,
   X,
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { knowledgeApi } from '../knowledge/knowledge-api';
-import { cardsApi } from '../../lib/cards/cards-api';
+import { cardsApi, type AnnotationColor } from '../../lib/cards/cards-api';
 import { PracticeEntry } from '../practice/PracticeEntry';
-import { rememberSubmittedJob } from '../../lib/cards/queue-cache';
-import type { AnnotationColor, CardAnnotation } from '../../lib/cards/cards-api';
-import type { CardModalNavigation, ReaderSelection, CardType } from '../../lib/cards/types';
-import { ApiError } from '../../lib/api/client';
+import type { CardModalNavigation, ReaderSelection } from '../../lib/cards/types';
 import { DialogSurface } from '../../components/overlays';
 import { markUiInteractionEnd } from '../../lib/performance';
-import { createAnchor, resolveAnchor } from '../../lib/annotations/annotation-anchor.mjs';
-import type { CardAnnotationSelector } from '../../lib/annotations/annotation-render.mjs';
-import {
-  buildSelectionCandidate,
-  buildWordRangeAtPoint,
-  selectionRangeContainsPoint,
-} from './selection';
 import { useCardSource } from './useCardSource';
 import { CardMoreMenu } from './CardMoreMenu';
-import {
-  inferLookupKind,
-  inferLookupLanguage,
-  isKeyboardSelectionKey,
-} from './selection-actions';
-import type {
-  KnowledgeLookupDraft,
-} from './SelectionKnowledgePanel';
-import {
-  pronunciationTokenForRange,
-  rangeIntersectsPronunciationToken,
-  selectPronunciationToken,
-} from '../../lib/pronunciation/pronunciation-overlay';
-import {
-  CARD_TYPE_LABEL,
-  HIGHLIGHT_COLORS,
-  SELECTION_CARD_TYPES,
-  lookupErrorMessage,
-} from './card-modal-model';
+import { CARD_TYPE_LABEL } from './card-modal-model';
+import { CardSelectionToolbar } from './CardSelectionToolbar';
+import { useCardSelection } from './useCardSelection';
+import { useSelectionCommands } from './useSelectionCommands';
 import {
   DEFAULT_READINGS,
   READINGS_KEYS,
@@ -66,15 +36,6 @@ import {
   type LessonMaskMode,
   type ReadingsPreference,
 } from './card-view-preferences';
-const DeferredLessonCardLead = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardLead })));
-const DeferredLessonCardPager = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardPager })));
-const DeferredLessonMarkButton = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonMarkButton })));
-import {
-  handleToolbarKeyDown,
-  preserveSelectionOutsideActions,
-  useToolbarViewportClamp,
-  type SelectionToolbarState,
-} from './selection-toolbar';
 import { useCardDialogKeyboard } from './useCardDialogKeyboard';
 import { useCardReaderCanary } from './useCardReaderCanary';
 import { useCardControls } from './useCardControls';
@@ -83,25 +44,12 @@ import { useCardNotes } from './useCardNotes';
 import { useCardAudio } from './useCardAudio';
 import '../../styles/card-modal.css';
 
-const DeferredSelectionMoreActions = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionMoreActions })));
-const DeferredSelectionScopeControls = lazy(() => import('./SelectionExtraControls').then((m) => ({ default: m.SelectionScopeControls })));
-const DeferredSelectionHighlightAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionHighlightAction })));
-const DeferredSelectionGenerateAction = lazy(() => import('./SelectionMenuActions').then((m) => ({ default: m.SelectionGenerateAction })));
+const DeferredLessonCardLead = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardLead })));
+const DeferredLessonCardPager = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonCardPager })));
+const DeferredLessonMarkButton = lazy(() => import('./LessonCardNav').then((m) => ({ default: m.LessonMarkButton })));
 const DeferredIntelPanel = lazy(async () => {
   const module = await import('./IntelPanel');
   return { default: module.IntelPanel };
-});
-const DeferredSelectionKnowledgePanel = lazy(async () => {
-  const module = await import('./SelectionKnowledgePanel');
-  return { default: module.SelectionKnowledgePanel };
-});
-const DeferredSelectionTtsControls = lazy(async () => {
-  const module = await import('./SelectionTtsControls');
-  return { default: module.SelectionTtsControls };
-});
-const DeferredSelectionGlossaryInline = lazy(async () => {
-  const module = await import('./SelectionGlossaryInline');
-  return { default: module.SelectionGlossaryInline };
 });
 const DeferredManualTagBar = lazy(async () => {
   const module = await import('../manual-tags/ManualTagBar');
@@ -163,20 +111,7 @@ export function CardModal({
   // A course card opens on its title rather than the close button, so touch and mouse readers
   // do not see a focus ring on the close button; keyboard and screen readers still start inside.
   const focusTitleOnOpen = Boolean(lesson);
-  const selectedRangeRef = useRef<Range | null>(null);
-  const selectedAnchorRef = useRef<CardAnnotationSelector | null>(null);
-  const selectedTextRef = useRef('');
-  const originalScopeAnchorRef = useRef<CardAnnotationSelector | null>(null);
-  const [selectionScope, setSelectionScope] = useState('original');
-  const [detailHost, setDetailHost] = useState<HTMLDivElement | null>(null);
-  const [previewExpanded, setPreviewExpanded] = useState(false);
-  const lookupSourceRef = useRef<Record<string, unknown>>({});
-  const toolbarRef = useRef<HTMLDivElement>(null);
-  const toolbarFirstActionRef = useRef<HTMLButtonElement>(null);
-  const generateTriggerRef = useRef<HTMLButtonElement>(null);
   const lookupTriggerRef = useRef<HTMLButtonElement>(null);
-  const focusToolbarAfterSelectionRef = useRef(false);
-  const keyboardSelectionRef = useRef(false);
   // One id per modal mount. The "card was opened" fact belongs to the modal,
   // not to the sidebar that renders it: the sidebar lives inside the content
   // tab and unmounts whenever the user visits 生成信息, so a key minted there
@@ -187,13 +122,8 @@ export function CardModal({
   const [readingsPreference, setReadingsPreference] = useState<ReadingsPreference>(
     () => (typeof window === 'undefined' ? DEFAULT_READINGS : readStoredShowReadings())
   );
-  const [hasSelection, setHasSelection] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [toolbar, setToolbar] = useState<SelectionToolbarState | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [genMenuOpen, setGenMenuOpen] = useState(false);
-  const [colorMenuOpen, setColorMenuOpen] = useState(false);
-  const [knowledgeDraft, setKnowledgeDraft] = useState<KnowledgeLookupDraft | null>(null);
   const [pronunciationDetailTokenKey, setPronunciationDetailTokenKey] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = (message: string) => {
@@ -208,18 +138,29 @@ export function CardModal({
     selection, identity, markdown, targetId: record?.id, readOnly, showToast,
   });
   const { renderedHtml, annotations: annotationSnapshot, annotationMode, isSavingAnnotation } = annotation;
+  const restoreSelectionFocus = () => (lookupTriggerRef.current || contentRef.current)?.focus({ preventScroll: true });
+  const commands = useSelectionCommands({
+    libraryCard, generationId, targetId: record?.id, restoreFocus: restoreSelectionFocus, showToast,
+  });
   const notes = useCardNotes({
     onClose, onDelete: () => setConfirmDelete(true), showToast,
-    restoreFocus: () => (lookupTriggerRef.current || contentRef.current)?.focus({ preventScroll: true }),
+    restoreFocus: restoreSelectionFocus,
     onSaved: saved => {
       annotation.mergeAnnotation(saved);
-      clearSelectionActions();
+      textSelection.clear();
       contentRef.current?.focus({ preventScroll: true });
     },
   });
   const { requestNoteExit } = notes;
-  const overlayStateRef = useRef({ toolbar, confirmDelete, knowledgeDraft, hasNote: notes.hasDraft });
-  overlayStateRef.current = { toolbar, confirmDelete, knowledgeDraft, hasNote: notes.hasDraft };
+  const textSelection = useCardSelection({
+    contentRef, includeLessonLead: Boolean(lesson?.lead?.ruby), annotations: annotationSnapshot, showToast,
+    onNote: item => { if (!readOnly) notes.openNote(annotation.target, item.selector, item); },
+    onChange: () => {
+      commands.resetLookup();
+      setPronunciationDetailTokenKey(null);
+    },
+  });
+  const { selected, toolbar, captureSelection, handleContentContextMenuCapture, activateAnnotation } = textSelection;
   const showReadings = readingsPreference[readingsKind];
   const toggleReadings = () => {
     const next = !showReadings;
@@ -267,13 +208,13 @@ export function CardModal({
   const navigateLibraryCard = (go: () => void) => {
     if (!notes.prepareNavigation()) return;
     audio.stopPlayback();
-    clearSelectionActions();
+    textSelection.clear();
     setCardMaskMode('off');
     if (scrollRoot) scrollRoot.scrollTop = 0;
     go();
   };
 
-  const cardPagerBlocked = Boolean(confirmDelete || knowledgeDraft || notes.hasDraft || toolbar);
+  const cardPagerBlocked = Boolean(confirmDelete || commands.hasLookup || notes.hasDraft || toolbar);
   const { onPrev, onNext } = navigation ?? {};
   useCardControls(scrollRoot, {
     previous: onPrev ? () => navigateLibraryCard(onPrev) : undefined,
@@ -283,9 +224,6 @@ export function CardModal({
     ...audio.shortcuts,
   }, Boolean(lesson) || tab !== 'content' || cardPagerBlocked, identity);
   const getContentRoot = useCallback(() => contentRef.current, []);
-  // Structured examples sit beside the Markdown. Read-only course selections can span both.
-  const selectionRoot = () => lesson?.lead?.ruby
-    ? contentRef.current?.closest<HTMLDivElement>('.card-reading-column') : contentRef.current;
 
   useEffect(() => {
     if (!renderedHtml) return;
@@ -298,15 +236,18 @@ export function CardModal({
     return () => cancelAnimationFrame(frame);
   }, [renderedHtml]);
 
-  useEffect(() => setPreviewExpanded(false), [toolbar?.phrase]);
-
   useEffect(() => {
     onCloseRef.current = () => requestNoteExit('card');
   });
 
   useCardDialogKeyboard({
     restoreFocusTo, overlayScope, focusTitleOnOpen, titleRef, closeRef, backdropRef, contentRef,
-    lookupTriggerRef, overlayStateRef, onCloseRef, setKnowledgeDraft, setToolbar,
+    onCloseRef,
+    overlayState: {
+      confirmDelete, hasNote: notes.hasDraft,
+      closeLookup: commands.hasLookup ? commands.closeLookup : null,
+      hideToolbar: toolbar ? textSelection.hideToolbar : null,
+    },
   });
 
   useEffect(() => {
@@ -336,287 +277,25 @@ export function CardModal({
     },
   });
 
-  useToolbarViewportClamp(toolbar, setToolbar, { toolbarRef, contentRef, selectedRangeRef });
-
-  useEffect(() => {
-    if (!toolbar || !focusToolbarAfterSelectionRef.current) return;
-    window.requestAnimationFrame(() => {
-      const firstAction = toolbarFirstActionRef.current
-        || (readOnly ? toolbarRef.current?.querySelector<HTMLButtonElement>('button:not([disabled])') : null);
-      if (firstAction) { focusToolbarAfterSelectionRef.current = false; firstAction.focus({ preventScroll: true }); }
-    });
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- moves focus only when a new selection or annotation opens the toolbar
-  }, [toolbar?.annotationId, toolbar?.phrase]);
-
-  const generateMutation = useMutation({
-    mutationFn: (vars: { phrase: string; cardType: CardType }) => cardsApi.enqueue({
-      phrase: vars.phrase,
-      cardType: vars.cardType,
-      sourceMode: 'selection',
-      sourceContext: {
-        surface: 'card-modal',
-        generationId,
-        folder: selection.folder,
-        baseFilename: selection.baseName,
-      },
-    }),
-    onSuccess: async (data, vars) => {
-      rememberSubmittedJob(queryClient, data.job);
-      await queryClient.invalidateQueries({ queryKey: ['queue'] });
-      clearSelectionActions();
-      showToast(`✦ 已加入生成队列 · ${CARD_TYPE_LABEL[vars.cardType]}，完成后按生成日期归档`);
-    },
-    onError: (error) => {
-      const duplicate = error instanceof ApiError && error.status === 409;
-      showToast(duplicate ? '该短语已存在或已在生成队列中' : '生成入队失败，请重试');
-    },
-  });
-
-  const knowledgeMutation = useMutation({
-    mutationFn: (draft: KnowledgeLookupDraft) => knowledgeApi.lookup({
-      eventKey: `card-lookup:${crypto.randomUUID()}`,
-      inputText: draft.phrase,
-      language: draft.language!,
-      kindHint: draft.kind,
-      timeZone: 'Asia/Tokyo',
-      sourceContext: {
-        surface: 'card-modal',
-        ...lookupSourceRef.current,
-      },
-    }),
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['knowledge'] });
-    },
-  });
-
-  const clearSelectionActions = () => {
-    window.getSelection()?.removeAllRanges();
-    selectedRangeRef.current = null;
-    selectedAnchorRef.current = null;
-    selectedTextRef.current = '';
-    originalScopeAnchorRef.current = null;
-    setHasSelection(false);
-    setToolbar(null);
-    setGenMenuOpen(false);
-    setColorMenuOpen(false);
-    setKnowledgeDraft(null);
-    setPronunciationDetailTokenKey(null);
-    knowledgeMutation.reset();
-  };
-
   const saveHighlight = async (color: AnnotationColor = 'red') => {
-    const id = toolbar?.annotationId ?? null;
-    const anchor = selectedAnchorRef.current;
-    if (!id && !selectedRangeRef.current) return;
-    if (await annotation.saveHighlight(id, anchor, color) && anchor === selectedAnchorRef.current) {
-      clearSelectionActions();
-    }
+    if (!selected) return;
+    if (await annotation.saveHighlight(selected.annotationId, selected.anchor, color)) textSelection.clearIfCurrent();
   };
 
   const removeHighlight = async () => {
     const id = toolbar?.annotationId;
-    const anchor = selectedAnchorRef.current;
     if (!id || !notes.canRemove(id)) return;
     if (await annotation.removeHighlight(id)) {
       notes.onRemoved(id);
-      if (anchor === selectedAnchorRef.current) clearSelectionActions();
+      textSelection.clearIfCurrent();
     }
   };
 
-  const openNote = (existing?: CardAnnotation) => {
-    if (readOnly) return;
-    const item = existing ?? annotationSnapshot.find(entry => entry.id === toolbar?.annotationId);
-    notes.openNote(annotation.target, selectedAnchorRef.current, item);
+  const openNote = () => {
+    if (readOnly || !toolbar) return;
+    const item = annotationSnapshot.find(entry => entry.id === toolbar.annotationId);
+    notes.openNote(annotation.target, toolbar.anchor, item);
   };
-
-  const changeSelectionScope = async (scope: 'original' | 'word' | 'phrase' | 'sentence') => {
-    const container = selectionRoot();
-    const original = originalScopeAnchorRef.current;
-    if (!container || !original) return;
-    const { resizeSelectionRange } = await import('./selection-scope.mjs');
-    if (originalScopeAnchorRef.current !== original || !container.isConnected) return;
-    // Re-resolve after the lazy import: a background refresh may replace text nodes.
-    const restored = resolveAnchor(container, original).range;
-    const range = restored && (scope === 'original' ? restored : resizeSelectionRange(container, restored, scope));
-    if (!range) { showToast('无法确定此范围，请手动调整选区'); return; }
-    const selection = window.getSelection();
-    selection?.removeAllRanges(); selection?.addRange(range);
-    captureSelection(false, true, true);
-    setSelectionScope(scope);
-  };
-
-  const copySelectedText = async () => {
-    const text = toolbar?.phrase || selectedTextRef.current || toolbar?.rawText || '';
-    if (!text) return;
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast('选区已复制');
-    } catch {
-      showToast('无法访问剪贴板，请检查浏览器权限');
-    }
-  };
-
-  const openKnowledgeLookup = () => {
-    const phrase = toolbar?.phrase || '';
-    if (!phrase) return;
-    const language = toolbar?.language || inferLookupLanguage(phrase);
-    const generationId = record?.id;
-    lookupSourceRef.current = {
-      targetKind: 'generation',
-      targetId: generationId || null,
-      annotationId: toolbar?.annotationId || null,
-      quoteExact: selectedAnchorRef.current?.textQuote.exact || phrase,
-      positionStart: selectedAnchorRef.current?.textPosition.start ?? null,
-      positionEnd: selectedAnchorRef.current?.textPosition.end ?? null,
-    };
-    knowledgeMutation.reset();
-    setKnowledgeDraft({
-      phrase,
-      language,
-      kind: inferLookupKind(phrase, language),
-    });
-  };
-
-  const activateAnnotation = (annotationId: string, focusToolbar = false) => {
-    const container = contentRef.current;
-    const annotation = annotationSnapshot.find((item) => item.id === annotationId);
-    if (!container || !annotation) return;
-    const fragments = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-annotation-id]')
-    ).filter((node) => node.dataset.annotationId === annotationId);
-    const rects = fragments.map((node) => node.getBoundingClientRect()).filter((rect) => rect.width > 0);
-    if (!rects.length) return;
-    const leftEdge = Math.min(...rects.map((rect) => rect.left));
-    const rightEdge = Math.max(...rects.map((rect) => rect.right));
-    const topEdge = Math.min(...rects.map((rect) => rect.top));
-    const bottomEdge = Math.max(...rects.map((rect) => rect.bottom));
-    const placeBelow = topEdge < 64;
-    const anchorLeft = leftEdge + (rightEdge - leftEdge) / 2;
-
-    window.getSelection()?.removeAllRanges();
-    selectedRangeRef.current = null;
-    selectedAnchorRef.current = annotation.selector;
-    selectedTextRef.current = annotation.selector.textQuote.exact;
-    setHasSelection(false);
-    if (annotation.noteText) openNote(annotation);
-    setKnowledgeDraft(null);
-    knowledgeMutation.reset();
-    focusToolbarAfterSelectionRef.current = focusToolbar;
-    setToolbar({
-      top: placeBelow ? bottomEdge : topEdge,
-      left: anchorLeft,
-      anchorLeft,
-      anchorTop: topEdge,
-      anchorBottom: bottomEdge,
-      placeBelow,
-      phrase: annotation.selector.textQuote.exact,
-      rawText: annotation.selector.textQuote.exact,
-      annotationId,
-      language: inferLookupLanguage(annotation.selector.textQuote.exact),
-      pronunciationToken: null,
-      contextText: annotation.selector.textQuote.exact,
-    });
-    setGenMenuOpen(false);
-    setColorMenuOpen(false);
-  };
-
-  const captureSelection = (focusToolbar = false, ignoreAnnotationOverlap = false, preserveScope = false) => {
-    const container = selectionRoot();
-    if (!container) return;
-    const candidate = buildSelectionCandidate(container);
-    if (!candidate) {
-      window.getSelection()?.removeAllRanges();
-      selectedRangeRef.current = null;
-      selectedAnchorRef.current = null;
-      selectedTextRef.current = '';
-      originalScopeAnchorRef.current = null;
-      setHasSelection(false);
-      setToolbar(null);
-      setGenMenuOpen(false);
-      setColorMenuOpen(false);
-      return;
-    }
-    const overlappingIds = new Set(
-      Array.from(container.querySelectorAll<HTMLElement>('[data-annotation-id]'))
-        .filter((node) => candidate.range.intersectsNode(node))
-        .map((node) => node.dataset.annotationId)
-        .filter((id): id is string => Boolean(id))
-    );
-    if (!ignoreAnnotationOverlap && overlappingIds.size === 1) {
-      activateAnnotation([...overlappingIds][0], focusToolbar);
-      return;
-    }
-    if (!ignoreAnnotationOverlap && overlappingIds.size > 1) {
-      showToast('选区包含多个标记，请点击单个标记后操作');
-      setToolbar(null);
-      return;
-    }
-    if (!preserveScope) {
-      setSelectionScope('original');
-    }
-    selectedRangeRef.current = candidate.range.cloneRange();
-    try {
-      selectedAnchorRef.current = createAnchor(container, candidate.range);
-    } catch {
-      selectedAnchorRef.current = null;
-    }
-    if (!preserveScope) originalScopeAnchorRef.current = selectedAnchorRef.current;
-    // Keep highlight recovery aligned with the ruby-free phrase shown in the toolbar.
-    selectedTextRef.current = candidate.rawText;
-    setHasSelection(true);
-    const rect = candidate.range.getBoundingClientRect();
-    const placeBelow = rect.top < 64;
-    const anchorLeft = rect.left + rect.width / 2;
-    const pronunciationToken = pronunciationTokenForRange(container, candidate.range);
-    const isJapaneseProjection = rangeIntersectsPronunciationToken(container, candidate.range);
-    setKnowledgeDraft(null);
-    knowledgeMutation.reset();
-    focusToolbarAfterSelectionRef.current = focusToolbar;
-    setToolbar({
-      top: placeBelow ? rect.bottom : rect.top,
-      left: anchorLeft,
-      anchorLeft,
-      anchorTop: rect.top,
-      anchorBottom: rect.bottom,
-      placeBelow,
-      phrase: candidate.normalized,
-      rawText: candidate.rawText,
-      annotationId: null,
-      language: isJapaneseProjection ? 'ja' : inferLookupLanguage(candidate.normalized),
-      pronunciationToken,
-      contextText: candidate.contextText,
-    });
-    setGenMenuOpen(false);
-    setColorMenuOpen(false);
-  };
-
-  useEffect(() => {
-    let frame = 0;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.shiftKey && isKeyboardSelectionKey(event.key)) {
-        keyboardSelectionRef.current = true;
-      }
-    };
-    const captureKeyboardSelection = () => {
-      if (!keyboardSelectionRef.current) return;
-      window.cancelAnimationFrame(frame);
-      frame = window.requestAnimationFrame(() => captureSelection(true));
-    };
-    const onKeyUp = (event: KeyboardEvent) => {
-      if (!isKeyboardSelectionKey(event.key)) return;
-      captureKeyboardSelection();
-      keyboardSelectionRef.current = false;
-    };
-    document.addEventListener('keydown', onKeyDown, true);
-    document.addEventListener('selectionchange', captureKeyboardSelection);
-    document.addEventListener('keyup', onKeyUp, true);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener('keydown', onKeyDown, true);
-      document.removeEventListener('selectionchange', captureKeyboardSelection);
-      document.removeEventListener('keyup', onKeyUp, true);
-    };
-  });
 
   const handleContentClick = (event: React.MouseEvent<HTMLDivElement>) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('.audio-btn');
@@ -636,62 +315,6 @@ export function CardModal({
     } | undefined) => (
       current ? { ...current, document: result.document, tokens: result.tokens } : current
     ));
-  };
-
-  const restoreGenerateTriggerFocus = (event: Event) => {
-    event.preventDefault();
-    generateTriggerRef.current?.focus({ preventScroll: true });
-  };
-
-  useSelectionHighlight(selectedRangeRef, toolbar);
-  useToolbarNavigation(toolbarRef, Boolean(toolbar), true);
-
-  const handleContentContextMenuCapture = (event: React.MouseEvent<HTMLDivElement>) => {
-    const claimContextMenu = () => { event.preventDefault(); event.stopPropagation(); };
-    const marker = (event.target as HTMLElement).closest<HTMLElement>('[data-annotation-id]');
-    if (marker?.dataset.annotationId) {
-      claimContextMenu();
-      activateAnnotation(marker.dataset.annotationId, true);
-      return;
-    }
-    const container = selectionRoot();
-    if (!container) return;
-
-    const current = buildSelectionCandidate(container);
-    if (current && ((event.clientX === 0 && event.clientY === 0) || selectionRangeContainsPoint(current.range, event.clientX, event.clientY))) {
-      claimContextMenu();
-      window.requestAnimationFrame(() => captureSelection(true));
-      return;
-    }
-
-    const storedRange = selectedRangeRef.current;
-    if (storedRange && selectionRangeContainsPoint(storedRange, event.clientX, event.clientY)) {
-      claimContextMenu();
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(storedRange.cloneRange());
-      window.requestAnimationFrame(() => captureSelection(true));
-      return;
-    }
-
-    const token = (event.target as HTMLElement).closest<HTMLElement>('.pronunciation-token');
-    if (token && selectPronunciationToken(token)) {
-      claimContextMenu();
-      window.requestAnimationFrame(() => captureSelection(true, true));
-      return;
-    }
-
-    const range = buildWordRangeAtPoint(container, event.clientX, event.clientY);
-    if (range) {
-      claimContextMenu();
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      window.requestAnimationFrame(() => captureSelection(true, true));
-      return;
-    }
-
-    // Keep the browser's menu and existing selection when point APIs are unavailable.
   };
 
   const plainCardContent = renderedHtml ? (
@@ -833,7 +456,7 @@ export function CardModal({
                 className="highlight-selection-button"
                 type="button"
                 aria-label="标记为高亮"
-                disabled={!hasSelection || annotationMode !== 'annotations' || isSavingAnnotation}
+                disabled={!selected?.range || annotationMode !== 'annotations' || isSavingAnnotation}
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => void saveHighlight()}
               >
@@ -857,9 +480,7 @@ export function CardModal({
           />
         </Suspense>}
 
-        <div ref={setScrollRoot} className="react-card-scroll" onScroll={() => {
-          setToolbar(null);
-        }}>
+        <div ref={setScrollRoot} className="react-card-scroll" onScroll={textSelection.hideToolbar}>
           <div
             {...(lesson
               ? { role: 'region', 'aria-label': '学习内容' }
@@ -964,125 +585,29 @@ export function CardModal({
         )}
 
         {tab === 'content' && toolbar && (
-          <div
-            ref={toolbarRef}
-            className="card-selection-toolbar"
-            data-testid="card-selection-toolbar"
-            data-placement={toolbar.placeBelow ? 'below' : 'above'}
-            style={{ top: toolbar.top, left: toolbar.left }}
-            role="toolbar"
-            aria-label="选区操作"
-            onMouseDown={preserveSelectionOutsideActions}
-            onKeyDown={handleToolbarKeyDown}
-          >
-            <div className="csa-context-row" data-testid="card-selection-context-row">
-              <output
-                className={`csa-selection-preview${previewExpanded ? ' is-expanded' : ''}`}
-                data-testid="card-selection-preview"
-                title={toolbar.phrase}
-              >
-                <span>已选</span>
-                <strong tabIndex={previewExpanded ? 0 : undefined}>{toolbar.phrase}</strong>
-                {toolbar.phrase.length > 16 && <button type="button" aria-expanded={previewExpanded}
-                  onClick={() => setPreviewExpanded((value) => !value)}>{previewExpanded ? '收起全文' : '展开选区全文'}</button>}
-              </output>
-              <div className="csa-gloss-slot">
-                <Suspense fallback={<span className="csa-gloss is-muted" role="status">正在载入本地释义…</span>}>
-                  <DeferredSelectionGlossaryInline
-                    key={[toolbar.phrase, toolbar.contextText, toolbar.language, toolbar.pronunciationToken?.readingHiragana].join('|')}
-                    detailHost={detailHost}
-                    readOnly={readOnly}
-                    onNote={() => openNote()}
-                    onKnowledge={openKnowledgeLookup}
-                    phrase={toolbar.phrase}
-                    language={toolbar.language}
-                    generationId={generationId ? Number(generationId) : null}
-                    contextLabel={displayTitle}
-                    contextText={toolbar.contextText}
-                    readingHint={toolbar.pronunciationToken?.readingHiragana || null}
-                    onToast={showToast}
-                  />
-                </Suspense>
-              </div>
-            </div>
-            <Suspense fallback={<span role="status">正在载入选区操作…</span>}><div className="csa-action-row" data-testid="card-selection-action-row">
-              <div className="csa-action-tabs">
-                {!readOnly && <DeferredSelectionHighlightAction colorMenuOpen={colorMenuOpen} setColorMenuOpen={setColorMenuOpen}
-                  toolbarFirstActionRef={(node) => {
-                    toolbarFirstActionRef.current = node;
-                    if (node && focusToolbarAfterSelectionRef.current) {
-                      focusToolbarAfterSelectionRef.current = false;
-                      node.focus({ preventScroll: true });
-                    }
-                  }} annotationMode={annotationMode} isSavingAnnotation={isSavingAnnotation}
-                  annotationId={toolbar.annotationId} colors={HIGHLIGHT_COLORS} saveHighlight={saveHighlight} />}
-                {!readOnly && toolbar.annotationId && (
-                  <button
-                    type="button"
-                    className="csa-icon-action csa-remove-highlight"
-                    aria-label="取消标记"
-                    title="取消标记"
-                    disabled={isSavingAnnotation}
-                    onClick={() => void removeHighlight()}
-                  >
-                    <Eraser aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="csa-icon-action"
-                  aria-label="复制选区"
-                  title="复制选区"
-                  onClick={() => void copySelectedText()}
-                >
-                  <Copy aria-hidden="true" />复制
-                </button>
-                <Suspense fallback={<span className="csa-tool-loading" aria-label="正在载入朗读工具" />}>
-                  <DeferredSelectionTtsControls phrase={toolbar.phrase} languageHint={toolbar.language} feedbackHost={detailHost} />
-                </Suspense>
-                <Suspense fallback={null}><DeferredSelectionMoreActions hasPronunciation={Boolean(toolbar.pronunciationToken)} readOnly={readOnly}
-                  triggerRef={lookupTriggerRef} onKnowledge={openKnowledgeLookup} onNote={() => openNote()}
-                  onPronunciation={() => setPronunciationDetailTokenKey(toolbar.pronunciationToken?.tokenKey || null)} /></Suspense>
-              </div>
-              {!lesson && <div className="csa-primary-actions">
-                <DeferredSelectionGenerateAction genMenuOpen={genMenuOpen} setGenMenuOpen={setGenMenuOpen}
-                  generateTriggerRef={generateTriggerRef} pending={generateMutation.isPending} restoreGenerateTriggerFocus={restoreGenerateTriggerFocus}
-                  types={SELECTION_CARD_TYPES} labels={CARD_TYPE_LABEL} onGenerate={(type) => generateMutation.mutate({ phrase: toolbar.phrase, cardType: type })} />
-              </div>}
-            </div>
-            </Suspense>
-            {!toolbar.annotationId && <Suspense fallback={null}><DeferredSelectionScopeControls value={selectionScope} onChange={(scope) => void changeSelectionScope(scope)} /></Suspense>}
-            <div ref={setDetailHost} />
-
-          </div>
+          <CardSelectionToolbar
+            toolbar={toolbar}
+            contentRef={contentRef}
+            lookupTriggerRef={lookupTriggerRef}
+            displayTitle={displayTitle}
+            generationId={generationId}
+            readOnly={readOnly}
+            annotationMode={annotationMode}
+            isSavingAnnotation={isSavingAnnotation}
+            saveHighlight={saveHighlight}
+            removeHighlight={removeHighlight}
+            openNote={openNote}
+            openKnowledgeLookup={() => commands.openLookup(toolbar)}
+            onPronunciation={setPronunciationDetailTokenKey}
+            generating={commands.generating}
+            onGenerate={libraryCard ? type => commands.generate(toolbar.phrase, type, textSelection.clearIfCurrent) : undefined}
+            changeSelectionScope={textSelection.changeSelectionScope}
+            showToast={showToast}
+          />
         )}
 
         {notes.panel}
-
-        {knowledgeDraft && (
-          <Suspense fallback={<div className="card-knowledge-loading" role="status">正在载入知识查询…</div>}>
-            <DeferredSelectionKnowledgePanel
-              draft={knowledgeDraft}
-              result={knowledgeMutation.data?.lookup || null}
-              error={knowledgeMutation.isError ? lookupErrorMessage(knowledgeMutation.error) : ''}
-              pending={knowledgeMutation.isPending}
-              onChange={(next) => {
-                knowledgeMutation.reset();
-                setKnowledgeDraft(next);
-              }}
-              onSubmit={() => {
-                if (knowledgeDraft.language && !knowledgeMutation.isPending) {
-                  knowledgeMutation.mutate(knowledgeDraft);
-                }
-              }}
-              onClose={() => {
-                setKnowledgeDraft(null);
-                knowledgeMutation.reset();
-                (lookupTriggerRef.current || contentRef.current)?.focus({ preventScroll: true });
-              }}
-            />
-          </Suspense>
-        )}
+        {commands.panel}
 
         {toast && <div className="card-selection-toast" role="status">{toast}</div>}
 

@@ -729,3 +729,73 @@ test('a note stays tied to its original version when the highlight changes elsew
   await page.getByRole('button', { name: '关闭学习卡片' }).click();
   await expect(page.getByRole('alertdialog', { name: '笔记尚未保存' })).toBeVisible();
 });
+
+test('a late generation response keeps the newer selection and its tools', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  await page.route('**/api/generation-jobs', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    await gate;
+    return route.fulfill({ json: { success: true, job: { id: 999, status: 'queued' }, summary: {} } });
+  });
+  await openSelection(page);
+  const posted = page.waitForRequest(r => r.url().endsWith('/api/generation-jobs') && r.method() === 'POST');
+  try {
+    await toolbar(page).getByRole('button', { name: '生成卡片' }).click();
+    await page.getByRole('menuitem', { name: '三语卡' }).click();
+    expect((await posted).postDataJSON()).toMatchObject({
+      phrase: 'deterministic', card_type: 'trilingual', source_mode: 'selection',
+      source_context: { surface: 'card-modal' },
+    });
+    await selectVisibleText(page, 'Playwright');
+    await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+  } finally {
+    release();
+  }
+  await expect(page.locator('.card-selection-toast')).toContainText('已加入生成队列');
+  await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+  await expect(toolbar(page).getByRole('button', { name: '生成卡片' })).toBeEnabled();
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('Playwright');
+});
+
+test('a late lookup cannot replace the new result or its source selection', async ({ page }) => {
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const submissions = [];
+  await page.route('**/api/kg/lookups', async route => {
+    const body = route.request().postDataJSON();
+    submissions.push(body);
+    if (body.inputText === 'deterministic') await gate;
+    await route.fulfill({ json: { success: true, lookup: {
+      point: { canonicalForm: body.inputText, language: body.language },
+    } } });
+  });
+  const panel = page.getByTestId('card-knowledge-inspector');
+  const result = panel.getByRole('region', { name: '知识点查询结果' });
+  const submit = async phrase => {
+    await toolbar(page).getByRole('button', { name: '更多学习操作' }).click();
+    await page.getByRole('menuitem', { name: '查知识点' }).click();
+    await expect(panel.locator('blockquote')).toHaveText(phrase);
+    await panel.getByRole('button', { name: '确认查询' }).click();
+  };
+  await openSelection(page);
+  const first = page.waitForResponse(r => r.url().endsWith('/api/kg/lookups')
+    && r.request().postDataJSON().inputText === 'deterministic');
+  try {
+    await submit('deterministic');
+    await expect(panel.getByRole('button', { name: '查询中…' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(toolbar(page).getByRole('button', { name: '更多学习操作' })).toBeFocused();
+    await selectVisibleText(page, 'Playwright');
+    await submit('Playwright');
+    await expect(result).toContainText('Playwright');
+  } finally {
+    release();
+  }
+  await (await first).finished();
+  await expect(result).toContainText('Playwright');
+  expect(submissions.map(body => body.sourceContext.quoteExact)).toEqual(['deterministic', 'Playwright']);
+  expect(submissions[0].sourceContext.positionStart).not.toBe(submissions[1].sourceContext.positionStart);
+  await page.keyboard.press('Escape');
+  await expect(preview(page)).toHaveAttribute('title', 'Playwright');
+});
