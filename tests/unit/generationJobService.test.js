@@ -83,6 +83,49 @@ test.describe('GenerationJobService', () => {
     }
   });
 
+  for (const code of ['SQLITE_BUSY', 'SQLITE_IOERR']) {
+    test.it(`does not replay a committed result when its success event fails with ${code}`, async () => {
+      const db = new DatabaseService(':memory:');
+      const rows = jobRows(db);
+      const synced = [];
+      let executions = 0;
+      const service = new GenerationJobService({
+        store: {
+          ...rows,
+          appendEvent(id, type, payload) {
+            if (type === 'succeeded') throw Object.assign(new Error('audit unavailable'), { code });
+            return rows.appendEvent(id, type, payload);
+          },
+          syncLinkedTextbookDerivation: id => synced.push(id),
+        },
+        executor: async () => {
+          executions++;
+          const result = db.db.prepare(`
+            INSERT INTO generations (phrase, llm_provider, folder_name, base_filename,
+              md_file_path, html_file_path, markdown_content, content_hash)
+            VALUES ('fixture', 'stub', 'test', 'card', 'card.md', 'card.html', 'test', ?)
+          `).run('a'.repeat(64));
+          return { success: true, generationId: result.lastInsertRowid };
+        },
+      });
+      try {
+        const { id } = service.enqueue(jobPayload('fixture'));
+        await service.processQueue();
+        const job = rows.getById(id);
+        assert.equal(job.status, 'success');
+        assert.equal(job.resultGenerationId, 1);
+        assert.equal(job.resultSummary.success, true);
+        assert.equal(service.bootstrap(), 0);
+        assert.equal(rows.takeNextQueued(), null);
+        assert.equal(executions, 1);
+        assert.deepEqual(synced, [id]);
+      } finally {
+        await service.shutdown({ timeoutMs: 100 });
+        db.close();
+      }
+    });
+  }
+
   test.it('syncs a linked textbook derivation after a terminal failure', async () => {
     const db = new DatabaseService(':memory:');
     const synced = [];

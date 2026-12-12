@@ -49,6 +49,36 @@ test.after(async () => { await closeServer(); });
 test.describe('/api/generation-jobs/*', () => {
   test.beforeEach(() => resetState());
 
+  for (const auditOnly of [true, false]) {
+    test.it(auditOnly ? 'audit failure cannot replay an accepted card' : 'job commit failure rolls back the card and items', async () => {
+      const { GenerationJobService } = require('../../services/generation/generationJobService');
+      const service = new GenerationJobService({ dbService, executor: executeGenerationJob });
+      const { db } = dbService;
+      db.exec(`CREATE TEMP TRIGGER reject_write BEFORE ${auditOnly
+        ? "INSERT ON generation_job_events WHEN NEW.event_type = 'succeeded'"
+        : "UPDATE OF status ON generation_jobs WHEN NEW.status = 'success'"}
+        BEGIN SELECT RAISE(ABORT, 'test write unavailable'); END`);
+      try {
+        const { id } = service.enqueue({ phraseNormalized: auditOnly ? 'audit test' : 'rollback test' });
+        await service.processQueue();
+        const result = service.getJob(id);
+        assert.equal(result.status, auditOnly ? 'success' : 'failed');
+        assert.equal(db.prepare('SELECT count(*) FROM generations').pluck().get(), auditOnly ? 1 : 0);
+        assert.equal(db.prepare('SELECT count(*) FROM study_items').pluck().get(), auditOnly ? 2 : 0);
+        if (auditOnly) {
+          assert.ok(dbService.getGenerationById(result.resultGenerationId));
+          assert.equal(result.resultSummary.generationId, result.resultGenerationId);
+          assert.equal(service.retryJob(id), null);
+        }
+        assert.equal(service.bootstrap(), 0);
+        assert.equal(service.store.takeNextQueued(), null);
+      } finally {
+        db.exec('DROP TRIGGER reject_write');
+        await service.shutdown({ timeoutMs: 100 });
+      }
+    });
+  }
+
   for (const cardType of ['trilingual', 'grammar_ja', 'scenario_phrase']) {
     test.it(`archives queued ${cardType} selections today and persists the separate source reference`, async () => {
       const source = await api('POST', '/api/generate', {

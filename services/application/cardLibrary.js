@@ -6,13 +6,22 @@
 
 const dbService = require('../storage/databaseService');
 const { deleteRecordFiles } = require('../storage/fileManager');
+const { retainedRecordFiles } = require('../storage/db/generations');
 const { createDeleteCardUseCase } = require('./deleteCard');
 const log = require('../../lib/logger').child({ module: 'app/delete-card' });
+
+function cleanupFiles(folder, base, exactPaths, onError) {
+  return deleteRecordFiles(folder, base, {
+    exactPaths,
+    onError,
+    retainedFiles: (dir, name, paths) => retainedRecordFiles(dbService.db, dir, name, paths),
+  });
+}
 
 const deleteCard = createDeleteCardUseCase({
   getGenerationById: (id) => dbService.getGenerationById(id),
   deleteGenerationWithLearningState: (id) => dbService.deleteGenerationWithLearningState(id),
-  deleteRecordFiles,
+  deleteRecordFiles: cleanupFiles,
   log,
 });
 
@@ -26,6 +35,7 @@ const cardLibrary = Object.freeze({
   getStatistics: (filters) => dbService.getStatistics(filters),
   findDuplicates: (phrase, cardType) => dbService.findDuplicateGenerations(phrase, cardType),
   deleteCard,
+  deleteOrphanFiles: (folder, base) => cleanupFiles(folder, base),
 });
 
 module.exports = { cardLibrary };

@@ -337,37 +337,40 @@ class GenerationJobService {
     this.running = true;
     this.currentJobId = nextJob.id;
 
+    let committed = null;
+    const commitGeneration = (save) => {
+      committed = this.store.commitResult(nextJob.id, () => {
+        const result = save();
+        return {
+          success: Boolean(result?.success),
+          generationId: result?.generationId || null,
+          folder: result?.result?.folder || result?.resultFolder || '',
+          baseName: result?.result?.baseName || result?.baseName || '',
+          providerUsed: result?.provider_used || result?.providerUsed || '',
+          modelUsed: result?.observability?.metadata?.model || result?.modelUsed || '',
+          cardType: result?.card_type || nextJob.jobType,
+          sourceMode: result?.source_mode || nextJob.sourceMode || null,
+          admissionStatus: result?.admission?.status || null,
+          duplicatePolicy: result?.duplicate_policy || nextJob.duplicatePolicy || 'reject',
+        };
+      });
+      return committed.generationId;
+    };
+
     try {
       this.store.appendEvent(nextJob.id, 'picked', {
         attempts: nextJob.attempts,
         startedAt: nextJob.startedAt
       });
-
-      const result = await this.executor(nextJob);
-      const resultSummary = {
-        success: Boolean(result?.success),
-        generationId: result?.generationId || null,
-        folder: result?.result?.folder || result?.resultFolder || '',
-        baseName: result?.result?.baseName || result?.baseName || '',
-        providerUsed: result?.provider_used || result?.providerUsed || '',
-        modelUsed: result?.observability?.metadata?.model || result?.modelUsed || '',
-        cardType: result?.card_type || nextJob.jobType,
-        sourceMode: result?.source_mode || nextJob.sourceMode || null,
-        admissionStatus: result?.admission?.status || null,
-        duplicatePolicy: result?.duplicate_policy || nextJob.duplicatePolicy || 'reject'
-      };
-
-      this.store.update(nextJob.id, {
-        status: 'success',
-        finishedAt: new Date().toISOString(),
-        resultGenerationId: resultSummary.generationId,
-        resultFolder: resultSummary.folder,
-        resultBaseFilename: resultSummary.baseName,
-        resultSummary
-      });
-      this.store.appendEvent(nextJob.id, 'succeeded', resultSummary);
-      this.syncLinkedTextbookDerivation(nextJob.id);
+      const result = await this.executor(nextJob, { commitGeneration });
+      // Injected executors without a card insert still complete through the same store.
+      if (!committed) commitGeneration(() => result);
+      this.store.appendEvent(nextJob.id, 'succeeded', committed);
     } catch (err) {
+      if (committed) {
+        log.warn({ err, jobId: nextJob.id }, 'generation committed; post-commit work failed');
+        return;
+      }
       try {
         this.persistJobFailure(nextJob, err);
       } catch (persistenceError) {
@@ -378,6 +381,7 @@ class GenerationJobService {
         }, 'generation job failure state could not be persisted; startup recovery will requeue it');
       }
     } finally {
+      if (committed) this.syncLinkedTextbookDerivation(nextJob.id);
       this.running = false;
       this.currentJobId = null;
       this.notifyIdleWaiters();

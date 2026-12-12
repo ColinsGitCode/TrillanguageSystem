@@ -275,6 +275,23 @@ function getByFile(db, folderName, baseFilename) {
   return generation || null;
 }
 
+// A legacy sibling can own the entire bundle even when it has no audio rows.
+function retainedRecordFiles(db, folder, base, paths) {
+  const sibling = db.prepare(`
+    SELECT 1 FROM generations WHERE folder_name = ? AND trim(base_filename) = ? LIMIT 1
+  `).get(folder, base.trim());
+  if (sibling) return new Set(paths);
+
+  const rows = db.prepare(`
+    WITH candidates AS (SELECT value FROM json_each(?))
+    SELECT md_file_path AS file FROM generations WHERE md_file_path IN candidates
+    UNION ALL SELECT html_file_path FROM generations WHERE html_file_path IN candidates
+    UNION ALL SELECT meta_file_path FROM generations WHERE meta_file_path IN candidates
+    UNION ALL SELECT file_path FROM audio_files WHERE file_path IN candidates
+  `).all(JSON.stringify(paths));
+  return new Set(rows.map(row => row.file));
+}
+
 function listDuplicateCandidates(db, cardType) {
   return db.prepare(`
     SELECT id, phrase, card_type, content_hash, folder_name, base_filename,
@@ -364,6 +381,7 @@ module.exports = {
   getTotalCount,
   getById,
   getByFile,
+  retainedRecordFiles,
   listDuplicateCandidates,
   fullTextSearch,
   getRecent,

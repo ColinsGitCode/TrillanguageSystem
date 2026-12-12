@@ -27,8 +27,8 @@ function commandFromGenerationJob(job = {}) {
 
 function createGenerationJobExecutor(execute = executeCardGeneration) {
   if (typeof execute !== 'function') throw new TypeError('generation use case must be a function');
-  return async function executeGenerationJob(job) {
-    return execute(commandFromGenerationJob(job));
+  return async function executeGenerationJob(job, context) {
+    return execute(commandFromGenerationJob(job), context);
   };
 }
 

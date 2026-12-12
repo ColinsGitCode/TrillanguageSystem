@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { api, resetState, closeServer } = require('./_harness');
+const { api, resetState, closeServer, dbService } = require('./_harness');
 const { serverInstance } = require('../../server.js');
 
 // node:http sends the path as written; fetch and URL would normalize "." away.
@@ -27,6 +27,78 @@ test.after(async () => { await closeServer(); });
 
 test.describe('/api/folders + /api/records/by-file', () => {
   test.beforeEach(() => resetState());
+
+  for (const byFile of [false, true]) {
+    test.it(`keeps shared files until the last owner is removed (by ${byFile ? 'file' : 'id'})`, async () => {
+      const folder = byFile ? '20260108' : '20260109';
+      const dir = path.join(process.env.RECORDS_PATH, folder);
+      fs.mkdirSync(dir, { recursive: true });
+      const paths = ['shared.md', 'shared.html', 'shared.meta.json', 'shared_en_1.mp3'].map(name => path.join(dir, name));
+      for (const file of paths) fs.writeFileSync(file, 'fixture');
+      const add = dbService.db.prepare(`
+        INSERT INTO generations (phrase, llm_provider, folder_name, base_filename, md_file_path,
+          html_file_path, meta_file_path, markdown_content, content_hash)
+        VALUES ('shared', 'fixture', ?, 'shared', ?, ?, ?, 'fixture', ?)
+      `);
+      const insert = () => add.run(folder, ...paths.slice(0, 3), 'a'.repeat(64)).lastInsertRowid;
+      const first = insert();
+      const last = insert();
+      const firstDelete = await api('DELETE', byFile
+        ? `/api/records/by-file?folder=${folder}&base=shared`
+        : `/api/records/${first}`);
+      assert.equal(firstDelete.status, 200);
+      assert.equal(firstDelete.body.deletedFiles, 0);
+      const survivor = byFile ? first : last;
+      assert.ok(dbService.getGenerationById(survivor));
+      assert.equal(dbService.getGenerationById(byFile ? last : first), null);
+      for (const file of paths) assert.ok(fs.existsSync(file));
+      const finalDelete = await api('DELETE', `/api/records/${survivor}`);
+      assert.equal(finalDelete.status, 200);
+      assert.equal(finalDelete.body.deletedFiles, paths.length);
+      for (const file of paths) assert.equal(fs.existsSync(file), false);
+    });
+  }
+
+  test.it('checks exact paths independently of the folder and basename lookup', async () => {
+    const folder = '20260111';
+    const dir = path.join(process.env.RECORDS_PATH, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    const markdown = path.join(dir, 'one.md');
+    const html = path.join(dir, 'one.html');
+    fs.writeFileSync(markdown, 'shared');
+    fs.writeFileSync(html, 'private');
+    const insert = dbService.db.prepare(`
+      INSERT INTO generations (phrase, llm_provider, folder_name, base_filename, md_file_path,
+        html_file_path, markdown_content, content_hash)
+      VALUES ('fixture', 'fixture', ?, ?, ?, ?, 'fixture', ?)
+    `);
+    const id = insert.run(folder, 'one', markdown, html, 'c'.repeat(64)).lastInsertRowid;
+    insert.run(folder, 'two', markdown, path.join(dir, 'two.html'), 'd'.repeat(64));
+    const removed = await api('DELETE', `/api/records/${id}`);
+    assert.equal(removed.body.deletedFiles, 1);
+    assert.equal(fs.existsSync(html), false);
+    assert.equal(fs.readFileSync(markdown, 'utf8'), 'shared');
+  });
+
+  test.it('legacy fallback removes orphans but not audio owned under a different base', async () => {
+    const folder = '20260110';
+    const dir = path.join(process.env.RECORDS_PATH, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    const files = ['legacy.md', 'legacy_en_1.mp3', 'legacy_old_en_1.mp3'].map(name => path.join(dir, name));
+    for (const file of files) fs.writeFileSync(file, 'test');
+    const id = dbService.db.prepare(`
+      INSERT INTO generations (phrase, llm_provider, folder_name, base_filename, md_file_path,
+        html_file_path, markdown_content, content_hash)
+      VALUES ('old', 'fixture', ?, 'legacy_old', 'old.md', 'old.html', 'fixture', ?)
+    `).run(folder, 'b'.repeat(64)).lastInsertRowid;
+    dbService.db.prepare(`INSERT INTO audio_files
+      (generation_id, language, text, filename_suffix, file_path) VALUES (?, 'en', 'test', '_en_1', ?)`)
+      .run(id, files[2]);
+    const result = await api('DELETE', `/api/records/by-file?folder=${folder}&base=legacy`);
+    assert.equal(result.status, 200);
+    assert.equal(result.body.recordDeleted, false);
+    assert.deepEqual(files.map(file => fs.existsSync(file)), [false, false, true]);
+  });
 
   test.it('GET /api/folders returns an array', async () => {
     const response = await api('GET', '/api/folders');

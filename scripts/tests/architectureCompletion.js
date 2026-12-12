@@ -33,7 +33,7 @@ function main() {
   ].filter((file) => /\.(?:js|mjs)$/.test(file)).map(read).join('\n');
 
   assert.match(runtime, /configureExecutor\(executeGenerationJob\)/);
-  assert.match(workerExecutor, /return execute\(commandFromGenerationJob\(job\)\)/);
+  assert.match(workerExecutor, /return execute\(commandFromGenerationJob\(job\), context\)/);
   assert.doesNotMatch(activeServerSource, /X-Generation-Job-Worker/i);
   assert.doesNotMatch(worker, /https?:\/\/|fetch\(|\/api\/generate/);
 

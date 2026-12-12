@@ -20,6 +20,63 @@ const {
   resolveDeepSeekModel,
 } = require('../../lib/serverConfig');
 
+// Only the legacy HTML count is cached. Disk availability is checked every time.
+const COUNT_TTL_MS = 60_000;
+let countCache;
+
+async function countRecords(root) {
+  let count = 0;
+  for (const folder of await fs.promises.readdir(root, { withFileTypes: true })) {
+    if (!folder.isDirectory()) continue;
+    try {
+      const entries = await fs.promises.readdir(path.join(root, folder.name), { withFileTypes: true });
+      count += entries.filter(entry => entry.isFile() && entry.name.endsWith('.html')).length;
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error; // A folder can disappear during cleanup.
+    }
+  }
+  return count;
+}
+
+function cachedRecordCount(root) {
+  if (countCache?.root === root && countCache.expires > Date.now()) return countCache.promise;
+  const entry = { root, expires: Infinity };
+  entry.promise = countRecords(root).then(count => {
+    entry.expires = Date.now() + COUNT_TTL_MS;
+    return count;
+  }, error => {
+    if (countCache === entry) countCache = null;
+    throw error;
+  });
+  countCache = entry;
+  return entry.promise;
+}
+
+// fetch resolves at headers. Keep the same deadline for the body and any fallback.
+async function probe(url, { timeoutMs = 3000, headers, format = 'json', fallback } = {}) {
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const start = Date.now();
+  try {
+    let response;
+    try {
+      response = await fetch(url, { method: 'GET', headers, signal });
+    } catch (err) {
+      if (!fallback || signal.aborted) throw err;
+      response = await fetch(fallback, { method: 'GET', headers, signal });
+    }
+    const data = format === 'text' ? await response.text() : await response.json().catch(error => {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    });
+    signal.throwIfAborted();
+    return { response, data, latency: Date.now() - start };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 class HealthCheckService {
   static resolveDeepSeekBaseUrl() {
     const configuredBaseUrl = String(process.env.DEEPSEEK_BASE_URL || '').trim();
@@ -45,51 +102,29 @@ class HealthCheckService {
    * @returns {Promise<Object>} 包含 services 和 system 的健康状态对象
    */
   static async checkAll() {
-    const services = [];
-
-    // 并行检查所有服务（提高性能）
     const checks = [];
-
-    // 1. DeepSeek API
-    checks.push(this.checkDeepSeekApi());
-
-    // 2. Local LLM
-    if (process.env.LLM_BASE_URL) {
-      checks.push(this.checkLocalLLM());
-    }
-
-    // 3. TTS Services
-    if (process.env.TTS_EN_ENDPOINT) {
-      checks.push(this.checkTTSEnglish());
-    }
-    if (process.env.TTS_JA_SBV2_ENDPOINT) {
-      checks.push(this.checkTTSJapanesePrimary());
-    }
+    const add = (name, type, run, critical = false) => {
+      checks.push(Promise.resolve().then(run).catch(error => {
+        log.warn({ name, code: error?.code }, 'health probe failed');
+        return { name, type, critical, status: 'offline', lastCheck: Date.now(), details: {}, message: '健康检查异常' };
+      }));
+    };
+    add('DeepSeek API', 'llm', () => this.checkDeepSeekApi(), true);
+    if (process.env.LLM_BASE_URL) add('Local LLM', 'llm', () => this.checkLocalLLM());
+    if (process.env.TTS_EN_ENDPOINT) add('TTS English (Kokoro)', 'tts', () => this.checkTTSEnglish());
+    const fallback = Boolean(process.env.TTS_JA_SBV2_ENDPOINT);
+    if (fallback) add('TTS Japanese Primary (Style-Bert-VITS2)', 'tts', () => this.checkTTSJapanesePrimary());
     if (process.env.TTS_JA_ENDPOINT) {
-      checks.push(this.checkTTSJapanese({ fallback: Boolean(process.env.TTS_JA_SBV2_ENDPOINT) }));
+      add(fallback ? 'TTS Japanese Fallback (VOICEVOX)' : 'TTS Japanese (VOICEVOX)',
+        'tts', () => this.checkTTSJapanese({ fallback }));
     }
-
-    // 4. OCR Service
     const ocrProvider = (process.env.OCR_PROVIDER || '').toLowerCase();
     if (ocrProvider === 'tesseract' || process.env.OCR_TESSERACT_ENDPOINT) {
-      checks.push(this.checkTesseractOCR());
+      add('OCR (Tesseract)', 'ocr', () => this.checkTesseractOCR());
     }
-
-    // 5. Storage
-    checks.push(this.checkStorage());
-
-    // 6. Selection TTS cache
-    if (SELECTION_TTS_ENABLED) {
-      checks.push(this.checkSelectionTtsCache());
-    }
-
-    // 等待所有检查完成
-    const results = await Promise.allSettled(checks);
-    results.forEach(result => {
-      if (result.status === 'fulfilled') {
-        services.push(result.value);
-      }
-    });
+    add('Storage', 'storage', () => this.checkStorage(), true);
+    if (SELECTION_TTS_ENABLED) add('Selection TTS Cache', 'cache', () => this.checkSelectionTtsCache());
+    const services = await Promise.all(checks);
 
     const criticalServices = services.filter((service) => service.critical);
     const degradedCriticalServices = criticalServices.filter((service) => service.status !== 'online');
@@ -153,24 +188,11 @@ class HealthCheckService {
     }
 
     try {
-      const startTime = Date.now();
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-      let response;
-      try {
-        response = await fetch(url, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${apiKey}`
-          },
-          signal: controller.signal
-        });
-      } finally {
-        clearTimeout(timeoutId);
-      }
-
-      service.latency = Date.now() - startTime;
-      const data = await response.json().catch(() => ({}));
+      const { response, data, latency } = await probe(url, {
+        timeoutMs: 5000,
+        headers: { Authorization: `Bearer ${apiKey}` },
+      });
+      service.latency = latency;
 
       if (response.ok) {
         const models = Array.isArray(data?.data)
@@ -212,34 +234,15 @@ class HealthCheckService {
     };
 
     try {
-      const startTime = Date.now();
-      const baseUrl = process.env.LLM_BASE_URL;
-
-      // 尝试调用 /v1/models 端点
-      const url = `${baseUrl}/models`;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: {
-          'Authorization': `Bearer ${process.env.LLM_API_KEY || 'EMPTY'}`
-        },
-        signal: controller.signal
+      const { response, data, latency } = await probe(`${process.env.LLM_BASE_URL}/models`, {
+        timeoutMs: 5000,
+        headers: { Authorization: `Bearer ${process.env.LLM_API_KEY || 'EMPTY'}` },
       });
-
-      clearTimeout(timeoutId);
-
-      service.latency = Date.now() - startTime;
-
+      service.latency = latency;
       if (response.ok) {
         service.status = 'online';
         service.message = '本地模型正常';
-
-        // 尝试获取模型列表
-        const data = await response.json().catch(() => ({}));
-        if (data.data && Array.isArray(data.data)) {
+        if (Array.isArray(data?.data)) {
           service.details.availableModels = data.data.map(m => m.id || m.name);
         }
       } else {
@@ -270,39 +273,13 @@ class HealthCheckService {
     };
 
     try {
-      const startTime = Date.now();
       const baseUrl = process.env.TTS_EN_ENDPOINT.replace('/v1/audio/speech', '');
-
-      // 尝试访问 /health 或基础 URL
-      let url = `${baseUrl}/health`;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-      let response = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal
-      }).catch(async () => {
-        // 如果 /health 失败，尝试基础 URL
-        url = baseUrl;
-        return await fetch(url, {
-          method: 'GET',
-          signal: controller.signal
-        });
-      });
-
-      clearTimeout(timeoutId);
-
-      service.latency = Date.now() - startTime;
-
-      // 如果能连接上（即使 404 也算服务在线）
-      if (response) {
-        service.status = service.latency > 2000 ? 'degraded' : 'online';
-        service.message = service.latency > 2000 ? '响应缓慢' : '服务正常';
-      } else {
-        service.status = 'offline';
-        service.message = '无法连接';
-      }
+      const { response, latency } = await probe(`${baseUrl}/health`, { fallback: baseUrl, format: 'text' });
+      service.latency = latency;
+      // Some compatible servers lack /health. A 404 still proves reachability.
+      const reachable = response.ok || response.status === 404;
+      service.status = reachable && latency <= 2000 ? 'online' : 'degraded';
+      service.message = !reachable ? `连接异常: ${response.status}` : latency > 2000 ? '响应缓慢' : '服务正常';
     } catch (error) {
       service.status = 'offline';
       service.message = error.name === 'AbortError' ? '请求超时' : error.message;
@@ -328,29 +305,12 @@ class HealthCheckService {
     };
 
     try {
-      const startTime = Date.now();
-      const url = `${endpoint}/status`;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-      const response = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      service.latency = Date.now() - startTime;
-
+      const { response, data, latency } = await probe(`${endpoint}/status`);
+      service.latency = latency;
       if (response.ok) {
-        service.status = service.latency > 2000 ? 'degraded' : 'online';
-        service.message = service.latency > 2000 ? '响应缓慢' : '服务正常';
-
-        const status = await response.json().catch(() => null);
-        if (status?.devices) {
-          service.details.devices = status.devices;
-        }
+        service.status = latency > 2000 ? 'degraded' : 'online';
+        service.message = latency > 2000 ? '响应缓慢' : '服务正常';
+        if (data?.devices) service.details.devices = data.devices;
       } else {
         service.status = 'degraded';
         service.message = `连接异常: ${response.status}`;
@@ -380,30 +340,12 @@ class HealthCheckService {
     };
 
     try {
-      const startTime = Date.now();
-      const url = `${endpoint}/version`;
-
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3000);
-
-      const response = await fetch(url, {
-        method: 'GET',
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      service.latency = Date.now() - startTime;
-
+      const { response, data, latency } = await probe(`${endpoint}/version`, { format: 'text' });
+      service.latency = latency;
       if (response.ok) {
-        service.status = service.latency > 2000 ? 'degraded' : 'online';
-        service.message = service.latency > 2000 ? '响应缓慢' : '服务正常';
-
-        // 获取版本信息
-        const version = await response.text().catch(() => null);
-        if (version) {
-          service.details.version = version;
-        }
+        service.status = latency > 2000 ? 'degraded' : 'online';
+        service.message = latency > 2000 ? '响应缓慢' : '服务正常';
+        if (data) service.details.version = data;
       } else {
         service.status = 'degraded';
         service.message = `连接异常: ${response.status}`;
@@ -435,25 +377,12 @@ class HealthCheckService {
     };
 
     try {
-      const startTime = Date.now();
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 5000);
-
-      const response = await fetch(`${baseUrl}/health`, {
-        method: 'GET',
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-      service.latency = Date.now() - startTime;
-
+      const { response, data, latency } = await probe(`${baseUrl}/health`, { timeoutMs: 5000 });
+      service.latency = latency;
       if (response.ok) {
-        service.status = service.latency > 2000 ? 'degraded' : 'online';
-        service.message = service.latency > 2000 ? '响应缓慢' : '服务正常';
-        const data = await response.json().catch(() => ({}));
-        if (data.engine) {
-          service.details.engine = data.engine;
-        }
+        service.status = latency > 2000 ? 'degraded' : 'online';
+        service.message = latency > 2000 ? '响应缓慢' : '服务正常';
+        if (data?.engine) service.details.engine = data.engine;
       } else {
         service.status = 'degraded';
         service.message = `连接异常: ${response.status}`;
@@ -482,77 +411,24 @@ class HealthCheckService {
     try {
       const recordsPath = process.env.RECORDS_PATH || '/data/trilingual_records';
 
-      if (!fs.existsSync(recordsPath)) {
-        service.status = 'offline';
-        service.message = '存储路径不存在';
-        return service;
-      }
-
-      // 计算目录大小
-      const getDirectorySize = (dir) => {
-        let size = 0;
-
-        try {
-          const files = fs.readdirSync(dir, { withFileTypes: true });
-
-          for (const file of files) {
-            const filePath = path.join(dir, file.name);
-
-            try {
-              if (file.isDirectory()) {
-                size += getDirectorySize(filePath);
-              } else {
-                const stats = fs.statSync(filePath);
-                size += stats.size;
-              }
-            } catch (err) {
-              // 跳过无法访问的文件
-              log.warn({ filePath }, 'storage: cannot access file');
-            }
-          }
-        } catch (err) {
-          log.error({ err, dir }, 'storage: cannot read directory');
-        }
-
-        return size;
-      };
-
-      const used = getDirectorySize(recordsPath);
-      const total = 6 * 1024 * 1024 * 1024; // 假设 6GB 总容量
-      const percentage = (used / total) * 100;
-
-      // 统计记录数
-      let recordsCount = 0;
-
-      try {
-        const folders = fs.readdirSync(recordsPath, { withFileTypes: true })
-          .filter(entry => entry.isDirectory());
-
-        folders.forEach(folder => {
-          try {
-            const folderPath = path.join(recordsPath, folder.name);
-            const htmlFiles = fs.readdirSync(folderPath)
-              .filter(file => file.endsWith('.html'));
-            recordsCount += htmlFiles.length;
-          } catch (err) {
-            // 跳过无法访问的文件夹
-          }
-        });
-      } catch (err) {
-        log.error({ err }, 'storage: cannot count records');
-      }
-
+      const [, stats, recordsCount] = await Promise.all([
+        fs.promises.access(recordsPath, fs.constants.R_OK | fs.constants.W_OK),
+        fs.promises.statfs(recordsPath),
+        cachedRecordCount(recordsPath),
+      ]);
+      const total = stats.blocks * stats.bsize;
+      const freeBytes = stats.bavail * stats.bsize;
+      if (!(total > 0) || !Number.isFinite(freeBytes)) throw new Error('Storage capacity unavailable');
+      // Use space available to this process, not privileged reserved blocks.
+      const used = total - freeBytes;
+      const percentage = used / total * 100;
       service.status = percentage > 90 ? 'degraded' : 'online';
       service.message = percentage > 90 ? '存储空间不足' : '存储正常';
-      service.details = {
-        used,
-        total,
-        percentage: Math.round(percentage * 100) / 100,
-        recordsCount
-      };
+      service.details = { used, total, freeBytes, percentage: Math.round(percentage * 100) / 100, recordsCount };
     } catch (error) {
       service.status = 'offline';
-      service.message = error.message;
+      service.message = '无法读取存储容量或访问存储目录';
+      service.details.errorCode = error.code || 'STORAGE_CHECK_FAILED';
     }
 
     return service;

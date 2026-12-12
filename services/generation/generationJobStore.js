@@ -22,6 +22,7 @@ function createGenerationJobStore({ dbService }) {
       cancel: jobs.cancel,
       clearCompleted: jobs.clearCompleted,
       create: jobs.create,
+      commitResult: jobs.commitResult,
       recoverStaleRunning: jobs.recoverStaleRunning,
       retry: jobs.retry,
       syncLinkedTextbookDerivation: textbooks.syncDerivationJobStatus,

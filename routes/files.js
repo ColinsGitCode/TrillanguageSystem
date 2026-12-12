@@ -2,7 +2,6 @@
 
 const express = require('express');
 const path = require('path');
-const { deleteRecordFiles } = require('../services/storage/fileManager');
 const { cardLibrary } = require('../services/application/cardLibrary');
 const log = require('../lib/logger').child({ module: 'routes/files' });
 
@@ -130,11 +129,10 @@ router.delete('/api/records/by-file', (req, res) => {
             archivedStudyItems = result?.database?.archivedStudyItems || 0;
             cleanupErrors = result?.cleanupErrors || [];
             annotationsDeleted += result?.database?.deletedAnnotations || 0;
+        } else {
+            const orphanFiles = cardLibrary.deleteOrphanFiles(folder, baseRaw);
+            orphanFiles.forEach(p => deletedPaths.add(p));
         }
-
-        // 2) 兜底：按文件名扫描删除
-        const fallbackDeleted = deleteRecordFiles(folder, baseRaw);
-        fallbackDeleted.forEach((p) => deletedPaths.add(p));
 
         res.json({
             success: true,

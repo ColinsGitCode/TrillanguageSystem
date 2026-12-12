@@ -204,7 +204,7 @@ function escapeRegex(value) {
     return String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function deleteRecordFiles(folderName, baseName) {
+function deleteRecordFiles(folderName, baseName, { retainedFiles, exactPaths = [], onError = () => {} }) {
     const folderPath = resolveFolder(folderName);
     if (!folderPath) throw new Error('Folder not found');
     const rawBase = String(baseName || '');
@@ -231,19 +231,29 @@ function deleteRecordFiles(folderName, baseName) {
         .filter((entry) => entry.isFile())
         .map((entry) => entry.name);
 
+    // Compare configured and real paths (e.g. /var -> /private/var). Only
+    // unlink ordinary files in this folder, even when using historical DB paths.
+    const configured = path.resolve(baseDir, folderName);
+    const names = new Set(files.filter(name => candidates.has(name)
+        || audioRegexes.some(re => re.test(name)) || trainingRegexes.some(re => re.test(name))));
+    for (const file of exactPaths) {
+        const parent = path.dirname(path.resolve(file));
+        if (parent === configured || parent === folderPath) names.add(path.basename(file));
+    }
+    const paths = [...names].map(name => [path.join(folderPath, name), path.join(configured, name)]);
+    const retained = retainedFiles(folderName, rawBase, paths.flat());
     const deleted = [];
-    for (const name of files) {
-        if (candidates.has(name) || audioRegexes.some((re) => re.test(name)) || trainingRegexes.some((re) => re.test(name))) {
-            const filePath = path.join(folderPath, name);
-            try {
-                fs.unlinkSync(filePath);
-                deleted.push(filePath);
-            } catch (err) {
-                log.warn({ err, filePath }, 'delete: failed to remove file');
-            }
+    for (const [filePath, alias] of paths) {
+        if (retained.has(filePath) || retained.has(alias)) continue;
+        try {
+            if (!fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) continue;
+            fs.unlinkSync(filePath);
+            deleted.push(filePath);
+        } catch (err) {
+            log.warn({ err, filePath }, 'delete: failed to remove file');
+            onError(filePath, err);
         }
     }
-
     return deleted;
 }
 

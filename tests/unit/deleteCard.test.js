@@ -30,9 +30,12 @@ test.describe('deleteCard application use case', () => {
           databaseCommitted = true;
           return { deleted: 1, archivedStudyItems: 2, deletedAnnotations: 1 };
         },
-        deleteRecordFiles: () => {
+        deleteRecordFiles: (folder, base, paths) => {
           assert.equal(databaseCommitted, true);
-          return [];
+          assert.deepEqual([folder, base], ['20260714', 'card']);
+          assert.deepEqual(paths, [markdown, audio]);
+          for (const file of paths) fs.unlinkSync(file);
+          return paths;
         },
       });
       const result = execute(7);

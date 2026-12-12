@@ -228,6 +228,24 @@ function update(db, jobId, patch = {}) {
   return getById(db, jobId);
 }
 
+// One synchronous commit for admission, the card and the durable job outcome.
+// An audit event is not part of this transaction and cannot undo its result.
+function commitResult(db, jobId, save) {
+  return db.transaction(() => {
+    const summary = save();
+    const result = db.prepare(`
+      UPDATE generation_jobs SET status = 'success', finished_at = ?, result_generation_id = ?,
+        result_folder = ?, result_base_filename = ?, result_summary_json = ?
+      WHERE id = ? AND status = 'running'
+    `).run(new Date().toISOString(), summary.generationId, summary.folder, summary.baseName,
+      JSON.stringify(summary), jobId);
+    if (result.changes !== 1) {
+      throw Object.assign(new Error('Generation job is no longer running'), { code: 'JOB_NOT_RUNNING' });
+    }
+    return summary;
+  }).immediate();
+}
+
 function recoverStaleRunning(db) {
   const tx = db.transaction(() => {
     const rows = db.prepare(`
@@ -347,6 +365,7 @@ module.exports = {
   getSummary,
   hasActiveDuplicate,
   update,
+  commitResult,
   recoverStaleRunning,
   takeNextQueued,
   retry,

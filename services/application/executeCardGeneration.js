@@ -239,13 +239,23 @@ function createCardGenerationUseCase(customPorts = {}) {
           admissionStatus: dbData.learningAdmission.status,
           markdown: dbData.generation.markdownContent,
         });
-        generationId = ports.insertGeneration(dbData);
-        ports.validatePersistedAdmission({
-          generation: ports.getGenerationById(generationId),
-          tags: ports.listCardTags(generationId),
-          expectedHash: admission.contentHash,
-          expectedAudioRows: e2eTestMode ? 0 : normalizedAudioTasks.length,
-        });
+        const save = () => {
+          const id = ports.insertGeneration(dbData);
+          // Direct HTTP generation still uses the existing compensating cleanup.
+          if (!context.commitGeneration) generationId = id;
+          ports.validatePersistedAdmission({
+            generation: ports.getGenerationById(id),
+            tags: ports.listCardTags(id),
+            expectedHash: admission.contentHash,
+            expectedAudioRows: e2eTestMode ? 0 : normalizedAudioTasks.length,
+          });
+          return {
+            success: true, generationId: id, result, observability, admission,
+            provider_used: providerUsed, card_type: cardType, source_mode: sourceMode,
+            duplicate_policy: duplicateAdmission.policy,
+          };
+        };
+        generationId = context.commitGeneration ? context.commitGeneration(save) : save().generationId;
         ports.log.info({ generationId }, 'inserted generation');
         if (typeof ports.persistPronunciation === 'function') {
           try {
@@ -313,6 +323,8 @@ function createCardGenerationUseCase(customPorts = {}) {
         admission,
       };
     } catch (error) {
+      // Never remove an accepted card once its job has durably completed.
+      if (generationId && context.commitGeneration) throw error;
       if (generationId) {
         try {
           ports.deleteGeneration(generationId);
