@@ -150,3 +150,30 @@ test('a queued focus scroll does not dismiss the editor, but moving the reader d
   await reader.evaluate((node, top) => { node.scrollTop = top > 0 ? 0 : 64; }, scrolled);
   await expect(dialog).toBeHidden();
 });
+
+test('passing over another reading cannot replace an open correction draft', async ({ page }) => {
+  const { input, dialog } = await openEditor(page);
+  await input.fill('てすとあ');
+  const word = page.getByTestId('react-card-content').locator('.pronunciation-token:not([data-pronunciation-surface="テスト"])').first();
+  await expect(word).toBeAttached();
+  await page.clock.install();
+  await word.dispatchEvent('mouseover', { relatedTarget: null });
+  await page.clock.runFor(350);
+  await expect(dialog).toBeVisible();
+  await expect(input).toHaveValue('てすとあ');
+  await expect(page.getByRole('tooltip', { name: '日语读音' })).toHaveCount(0);
+});
+
+test('leaving a word before the tooltip delay cancels its keyboard preview', async ({ page }) => {
+  const { token, dialog } = await openEditor(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  const close = page.getByTestId('react-card-modal-close');
+  await close.focus();
+  await page.clock.install();
+  await token.focus();
+  await close.focus();
+  await page.clock.runFor(350);
+  await expect(close).toBeFocused();
+  await expect(page.getByRole('tooltip', { name: '日语读音' })).toHaveCount(0);
+});

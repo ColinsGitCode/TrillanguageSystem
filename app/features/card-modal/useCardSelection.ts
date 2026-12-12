@@ -30,14 +30,16 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
   const [selected, setSelected] = useState<CardTextSelection | null>(null);
   const [visible, setVisible] = useState(false);
   const active = useRef<CardTextSelection | null>(null);
+  const sequence = useRef(0);
   // A structured lesson's lead sits beside the Markdown, not inside it.
   const selectionRoot = () => includeLessonLead
     ? contentRef.current?.closest<HTMLDivElement>('.card-reading-column') : contentRef.current;
 
-  function update(next: CardTextSelection | null) {
-    active.current = next;
-    setSelected(next);
-    setVisible(Boolean(next));
+  function update(next: Omit<CardTextSelection, 'occurrence'> | null) {
+    const capture = next && { ...next, occurrence: ++sequence.current };
+    active.current = capture;
+    setSelected(capture);
+    setVisible(Boolean(capture));
     onChange();
   }
 

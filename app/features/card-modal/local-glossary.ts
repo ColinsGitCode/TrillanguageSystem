@@ -85,12 +85,12 @@ export const localGlossaryApi = {
     generationId?: number | null;
     reading?: string | null;
     context?: string;
-  }) => {
+  }, signal?: AbortSignal) => {
     const params = new URLSearchParams({ text: payload.text, language: payload.language });
     if (payload.generationId) params.set('generationId', String(payload.generationId));
     if (payload.reading) params.set('reading', payload.reading);
     if (payload.context) params.set('context', payload.context);
-    return requestJson<{ success: true; lookup: LocalGlossaryLookup }>(`/api/local-glossary/lookup?${params}`);
+    return requestJson<{ success: true; lookup: LocalGlossaryLookup }>(`/api/local-glossary/lookup?${params}`, { signal });
   },
   recordFeedback: (payload: LocalGlossaryFeedback) =>
     requestJson<{ success: true }>('/api/local-glossary/feedback', {

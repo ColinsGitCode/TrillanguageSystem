@@ -119,7 +119,7 @@ export function CardSelectionToolbar({
         <div className="csa-gloss-slot">
           <Suspense fallback={<span className="csa-gloss is-muted" role="status">正在载入本地释义…</span>}>
             <DeferredSelectionGlossaryInline
-              key={[toolbar.phrase, toolbar.contextText, toolbar.language, toolbar.pronunciationToken?.readingHiragana].join('|')}
+              key={toolbar.occurrence}
               detailHost={detailHost}
               readOnly={readOnly}
               onNote={openNote}
