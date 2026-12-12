@@ -19,6 +19,7 @@ import { useSelectionCommands } from './useSelectionCommands';
 import { useCardDialogLifecycle } from './useCardDialogLifecycle';
 import { CardReadingBody } from './CardReadingBody';
 import { useCardNavigation } from './useCardNavigation';
+import { CardModalPager } from './CardModalPager';
 import { useCardAnnotations } from './useCardAnnotations';
 import { useCardNotes } from './useCardNotes';
 import { useCardAudio } from './useCardAudio';
@@ -37,7 +38,6 @@ const DeferredCardEngagementSummary = lazy(async () => {
   const module = await import('./CardEngagementMeta');
   return { default: module.CardEngagementSummary };
 });
-const DeferredCardModalPager = lazy(() => import('./CardModalPager').then((m) => ({ default: m.CardModalPager })));
 
 type Props = {
   selection: ReaderSelection;
@@ -236,11 +236,8 @@ export function CardModal({
           )}
           </div>}
         </div>
-        {pager && (
-          <Suspense fallback={null}>
-            <DeferredCardModalPager pager={pager} />
-          </Suspense>
-        )}
+        {/* Shortcuts activate these controls as soon as the reader is interactive. */}
+        {pager && <CardModalPager pager={pager} />}
 
         {showToolbar && (
           <Suspense fallback={null}>

@@ -60,7 +60,7 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
     const phrase = item.selector.textQuote.exact;
     window.getSelection()?.removeAllRanges();
     update({
-      phrase, contextText: phrase, annotationId, focusToolbar,
+      root: container, phrase, contextText: phrase, annotationId, focusToolbar,
       language: inferLookupLanguage(phrase), pronunciationToken: null,
       range: null, anchor: item.selector, originalAnchor: null, scope: 'original',
     });
@@ -95,7 +95,7 @@ export function useCardSelection({ contentRef, includeLessonLead, annotations, o
     }
     const isJapanese = rangeIntersectsPronunciationToken(container, candidate.range);
     update({
-      phrase: candidate.normalized, contextText: candidate.contextText, focusToolbar,
+      root: container, phrase: candidate.normalized, contextText: candidate.contextText, focusToolbar,
       language: isJapanese ? 'ja' : inferLookupLanguage(candidate.normalized),
       pronunciationToken: pronunciationTokenForRange(container, candidate.range),
       annotationId: null, range: candidate.range.cloneRange(), anchor,

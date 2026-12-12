@@ -267,6 +267,24 @@ test('shadow playback repeats only the lead and cancels pending audio on paging'
   await expect.poll(() => page.evaluate(() => window.playing === null)).toBe(true);
 });
 
+test('the first arrow key works as soon as the lesson is readable', async ({ page }) => {
+  // A separately deferred pager used to consume the key before its link existed.
+  const gate = Promise.withResolvers();
+  await page.route(/\/assets\/CardModalPager-[^/]+\.js$/u, async route => {
+    await gate.promise;
+    return route.continue();
+  });
+  try {
+    await page.goto('/lesson-card/' + slug + '/morning-01');
+    await expect(page.getByRole('group', { name: '这一句', exact: true })).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+  } finally {
+    gate.resolve();
+  }
+  await expect(page.locator('.lesson-card-position')).toHaveText('第 2 / 2 句');
+  await expect(page).toHaveURL(/\/evening-02$/u);
+});
+
 test('paging aborts the pending prefetch and releases completed audio blobs', async ({ page }) => {
   await page.addInitScript(() => {
     const fetch = window.fetch.bind(window);

@@ -74,6 +74,14 @@
       "maxRawBytes": 6000,
       "maxGzipBytes": 2800
     },
+    "SelectionMenuButton": {
+      "maxRawBytes": 2000,
+      "maxGzipBytes": 1100
+    },
+    "SelectionMenuSurface": {
+      "maxRawBytes": 90000,
+      "maxGzipBytes": 32000
+    },
     "CardSelectionToolbar": {
       "maxRawBytes": 11000,
       "maxGzipBytes": 4600

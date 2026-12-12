@@ -5,11 +5,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type RefObject,
 } from 'react';
-import { annotationBounds, type CardTextSelection } from './selection';
+import { annotationBounds } from './selection';
 
 // Position changes must not create a new selection or reset the toolbar controls.
 export function useToolbarViewportClamp(
-  selected: CardTextSelection,
+  range: Range | null,
+  annotationId: string | null,
   toolbarRef: RefObject<HTMLDivElement | null>,
   contentRef: RefObject<HTMLDivElement | null>,
 ) {
@@ -18,10 +19,9 @@ export function useToolbarViewportClamp(
     const clampToViewport = () => {
       const node = toolbarRef.current;
       if (!node) return;
-      const { range, annotationId } = selected;
       const rect = annotationId && contentRef.current
         ? annotationBounds(contentRef.current, annotationId)
-        : range?.commonAncestorContainer.isConnected ? range.getBoundingClientRect() : null;
+        : range && !range.collapsed && range.commonAncestorContainer.isConnected ? range.getBoundingClientRect() : null;
       if (!rect) return;
       const anchorLeft = rect.left + rect.width / 2;
       const { top: anchorTop, bottom: anchorBottom } = rect;
@@ -68,7 +68,7 @@ export function useToolbarViewportClamp(
       window.removeEventListener('resize', scheduleClamp);
       window.visualViewport?.removeEventListener('resize', scheduleClamp);
     };
-  }, [selected, toolbarRef, contentRef]);
+  }, [range, annotationId, toolbarRef, contentRef]);
   return position;
 }
 

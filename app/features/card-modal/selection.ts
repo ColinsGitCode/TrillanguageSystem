@@ -8,6 +8,7 @@ export type SelectionScope = 'original' | 'word' | 'phrase' | 'sentence';
 // Each capture is a separate occurrence, even if the phrase and offsets repeat.
 export type CardTextSelection = {
   occurrence: number;
+  root: HTMLElement;
   phrase: string;
   contextText: string;
   language: CardLookupLanguage | null;

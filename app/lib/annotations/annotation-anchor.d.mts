@@ -10,7 +10,8 @@ export function createAnchor(
 
 export function resolveAnchor(
   root: HTMLElement,
-  selector: CardAnnotationSelector
+  selector: CardAnnotationSelector,
+  options?: { allowQuoteOnly?: boolean }
 ): {
   status: string;
   range: Range | null;

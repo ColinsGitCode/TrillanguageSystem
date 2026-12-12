@@ -206,7 +206,7 @@ function rangeFromOffsets(root, map, start, end) {
   return range;
 }
 
-export function resolveAnchor(root, selector) {
+export function resolveAnchor(root, selector, { allowQuoteOnly = true } = {}) {
   if (selector?.projectionVersion !== PROJECTION_VERSION || !selector?.textQuote) {
     return { status: 'projection-version-mismatch', range: null };
   }
@@ -217,10 +217,10 @@ export function resolveAnchor(root, selector) {
 
   let start = null;
   let status = 'orphaned';
-  if (contextual.length === 1) {
+  if (contextual.length === 1 && (allowQuoteOnly || selector.textQuote.prefix || selector.textQuote.suffix)) {
     start = contextual[0];
     status = hits.length === 1 ? 'quote-unique' : 'quote-context';
-  } else if (hits.length === 1) {
+  } else if (allowQuoteOnly && hits.length === 1) {
     start = hits[0];
     status = 'quote-unique';
   } else {

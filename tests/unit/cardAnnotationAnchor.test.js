@@ -66,3 +66,27 @@ test('legacy loanword blocks do not change anchors used by A2 cards', async () =
     dom.window.close();
   }
 });
+
+test('temporary highlights require context or position without changing saved annotation recovery', async () => {
+  const { createAnchor, resolveAnchor } = await import('../../app/lib/annotations/annotation-anchor.mjs');
+  const dom = new JSDOM('<p>old word here</p>');
+  try {
+    const root = dom.window.document.querySelector('p');
+    const range = dom.window.document.createRange();
+    range.setStart(root.firstChild, 4);
+    range.setEnd(root.firstChild, 8);
+    const anchor = createAnchor(root, range);
+    const temporary = () => resolveAnchor(root, anchor, { allowQuoteOnly: false });
+
+    root.textContent = 'unrelated word elsewhere';
+    assert.equal(temporary().range, null);
+    assert.equal(resolveAnchor(root, anchor).range.toString(), 'word');
+
+    root.textContent = 'new word elsewhere';
+    assert.equal(temporary().status, 'position-confirmed');
+    root.textContent = 'word and old word here';
+    assert.equal(temporary().start, 13);
+  } finally {
+    dom.window.close();
+  }
+});

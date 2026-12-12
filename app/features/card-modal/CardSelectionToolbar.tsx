@@ -2,7 +2,6 @@ import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type RefO
 import { Copy, Eraser } from 'lucide-react';
 import type { AnnotationColor } from '../../lib/cards/cards-api';
 import type { CardType } from '../../lib/cards/types';
-import { CARD_TYPE_LABEL, HIGHLIGHT_COLORS, SELECTION_CARD_TYPES } from './card-modal-model';
 import type { CardTextSelection, SelectionScope } from './selection';
 import { handleToolbarKeyDown, preserveSelectionOutsideActions, useToolbarViewportClamp } from './selection-toolbar';
 import { useSelectionHighlight } from './useSelectionHighlight';
@@ -51,17 +50,10 @@ export function CardSelectionToolbar({
   const [previewExpanded, setPreviewExpanded] = useState(false);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const toolbarFirstActionRef = useRef<HTMLButtonElement>(null);
-  const generateTriggerRef = useRef<HTMLButtonElement>(null);
-  const [genMenuOpen, setGenMenuOpen] = useState(false);
-  const [colorMenuOpen, setColorMenuOpen] = useState(false);
-  const position = useToolbarViewportClamp(toolbar, toolbarRef, contentRef);
-  useSelectionHighlight(toolbar.range);
+  const visibleRange = useSelectionHighlight(toolbar);
+  const position = useToolbarViewportClamp(visibleRange, toolbar.annotationId, toolbarRef, contentRef);
   useToolbarNavigation(toolbarRef, true, true);
 
-  useEffect(() => {
-    setGenMenuOpen(false);
-    setColorMenuOpen(false);
-  }, [toolbar]);
   useEffect(() => setPreviewExpanded(false), [toolbar.phrase]);
 
   // The first action may mount later than the toolbar's Suspense fallback.
@@ -77,11 +69,6 @@ export function CardSelectionToolbar({
     focusPending.current = toolbar.focusToolbar;
     focusFirstAction(toolbarFirstActionRef.current);
   }, [toolbar]);
-
-  const restoreGenerateTriggerFocus = (event: Event) => {
-    event.preventDefault();
-    generateTriggerRef.current?.focus({ preventScroll: true });
-  };
 
   const copySelectedText = async () => {
     const text = toolbar.phrase;
@@ -138,9 +125,9 @@ export function CardSelectionToolbar({
       </div>
       <Suspense fallback={<span role="status">正在载入选区操作…</span>}><div className="csa-action-row" data-testid="card-selection-action-row">
         <div className="csa-action-tabs">
-          {!readOnly && <DeferredSelectionHighlightAction colorMenuOpen={colorMenuOpen} setColorMenuOpen={setColorMenuOpen}
+          {!readOnly && <DeferredSelectionHighlightAction key={toolbar.occurrence} showToast={showToast}
             toolbarFirstActionRef={focusFirstAction} annotationMode={annotationMode} isSavingAnnotation={isSavingAnnotation}
-            annotationId={toolbar.annotationId} colors={HIGHLIGHT_COLORS} saveHighlight={saveHighlight} />}
+            annotationId={toolbar.annotationId} saveHighlight={saveHighlight} />}
           {!readOnly && toolbar.annotationId && (
             <button
               type="button"
@@ -166,14 +153,14 @@ export function CardSelectionToolbar({
           <Suspense fallback={<span className="csa-tool-loading" aria-label="正在载入朗读工具" />}>
             <DeferredSelectionTtsControls occurrence={toolbar.occurrence} phrase={toolbar.phrase} languageHint={toolbar.language} feedbackHost={detailHost} />
           </Suspense>
-          <Suspense fallback={null}><DeferredSelectionMoreActions hasPronunciation={Boolean(toolbar.pronunciationToken)} readOnly={readOnly}
+          <Suspense fallback={null}><DeferredSelectionMoreActions key={toolbar.occurrence} showToast={showToast}
+            hasPronunciation={Boolean(toolbar.pronunciationToken)} readOnly={readOnly}
             triggerRef={lookupTriggerRef} onKnowledge={openKnowledgeLookup} onNote={openNote}
             onPronunciation={() => onPronunciation(toolbar.pronunciationToken?.tokenKey || null)} /></Suspense>
         </div>
         {onGenerate && <div className="csa-primary-actions">
-          <DeferredSelectionGenerateAction genMenuOpen={genMenuOpen} setGenMenuOpen={setGenMenuOpen}
-            generateTriggerRef={generateTriggerRef} pending={generating} restoreGenerateTriggerFocus={restoreGenerateTriggerFocus}
-            types={SELECTION_CARD_TYPES} labels={CARD_TYPE_LABEL} onGenerate={onGenerate} />
+          <DeferredSelectionGenerateAction key={toolbar.occurrence} showToast={showToast}
+            pending={generating} onGenerate={onGenerate} />
         </div>}
       </div>
       </Suspense>
