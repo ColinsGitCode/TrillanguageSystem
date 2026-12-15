@@ -15,6 +15,7 @@ export interface BriefStoryCardProps {
   displayMode: BriefDisplayMode;
   showReading: boolean;
   audioState: BriefAudioState;
+  libraryPhrases: Set<string>;
   savedPhrases: Set<string>;
   savingPhrase: string | null;
   canSaveCard: boolean;
@@ -27,6 +28,7 @@ export function BriefStoryCard({
   displayMode,
   showReading,
   audioState,
+  libraryPhrases,
   savedPhrases,
   savingPhrase,
   canSaveCard,
@@ -39,6 +41,7 @@ export function BriefStoryCard({
   const slowId = `story-${story.id}-ja-slow`;
   const enId = `story-${story.id}-en`;
   const isPlaying = (id: string) => audioState.activeId === id && audioState.phase !== 'idle';
+  const inLibrary = libraryPhrases.has(story.nhkQuote.ja);
   const quoteSaved = savedPhrases.has(story.nhkQuote.ja);
   const quoteSaving = savingPhrase === story.nhkQuote.ja;
 
@@ -128,12 +131,12 @@ export function BriefStoryCard({
             {canSaveCard && (
               <button
                 type="button"
-                className={quoteSaved ? 'brief-save-btn saved' : 'brief-save-btn'}
-                disabled={quoteSaving}
+                className={inLibrary || quoteSaved ? 'brief-save-btn saved' : 'brief-save-btn'}
+                disabled={quoteSaving || inLibrary}
                 onClick={() => onSaveCard(story.nhkQuote.ja)}
               >
-                {quoteSaved ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                {quoteSaving ? '入卡中…' : quoteSaved ? '已入队列' : '制卡'}
+                {inLibrary || quoteSaved ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                {quoteSaving ? '入卡中…' : inLibrary ? '已在词库' : quoteSaved ? '已入队列' : '制卡'}
               </button>
             )}
           </div>

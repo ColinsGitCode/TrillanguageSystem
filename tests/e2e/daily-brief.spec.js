@@ -68,12 +68,52 @@ test('renders bilingual daily brief, switches language/date, and enqueues vocabu
       json: {
         success: true,
         brief: SAMPLE_TODAY,
+        existingPhrases: [],
         availableDates: ['2026-12-15', '2026-12-14'],
       },
     });
   });
+  await page.route('**/api/briefs?*', async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        query: '昨日',
+        briefs: [{
+          date: '2026-12-14',
+          title: '昨日测试时政综述',
+          overviewZh: '中文主线',
+          overviewEn: 'English overview',
+          itemCount: 1,
+          vocabCount: 1,
+          generatedAtUtc: '2026-12-14T00:00:00.000Z',
+          matchCount: 1,
+          matchSnippet: '昨日测试时政综述',
+        }],
+      },
+    });
+  });
+  await page.route('**/api/local-glossary/lookup*', async (route) => {
+    await route.fulfill({
+      json: {
+        success: true,
+        lookup: {
+          status: 'exact',
+          query: { text: '非核三原則', language: 'ja', canonicalForm: '非核三原則' },
+          gloss: {
+            zhGloss: '非核三原则（不拥有、不制造、不运进核武器）',
+            sourceKind: 'dictionary',
+            confidence: 'high',
+            lemma: '非核三原則',
+            reading: 'ひかくさんげんそく',
+            partOfSpeech: '名詞',
+          },
+          alternatives: [],
+        },
+      },
+    });
+  });
   await page.route('**/api/briefs/2026-12-14', async (route) => {
-    await route.fulfill({ json: { success: true, brief: SAMPLE_YESTERDAY } });
+    await route.fulfill({ json: { success: true, brief: SAMPLE_YESTERDAY, existingPhrases: ['非核三原則'] } });
   });
   await page.route('**/api/tts/selection/prewarm', async (route) => {
     await route.fulfill({ status: 202, json: { success: true, items: [] } });
@@ -107,17 +147,24 @@ test('renders bilingual daily brief, switches language/date, and enqueues vocabu
   await expect(page.getByText('English overview: Diet legislative debates')).toBeVisible();
 
   await page.getByRole('button', { name: '中英双语', exact: true }).click();
-  await page.getByRole('button', { name: '读音 开' }).click();
+  await page.getByRole('button', { name: '注音 开' }).click();
   await expect(page.getByText('せいふはひかくさんげんそくのあつかいをみなおすことをけんとうしています。')).toBeHidden();
 
   const vocabSection = page.getByRole('region', { name: '今日日英中政治词汇卡' });
+  await vocabSection.getByRole('button', { name: '查词 非核三原則' }).click();
+  await expect(page.getByTestId('brief-selection-lookup')).toContainText('非核三原则（不拥有、不制造、不运进核武器）');
+  await page.getByRole('button', { name: '关闭查词面板' }).click();
+
   await vocabSection.getByRole('button', { name: '制卡' }).click();
   await expect.poll(() => enqueued.length).toBe(1);
   expect(enqueued[0].phrase).toBe('非核三原則');
   expect(enqueued[0].card_type).toBe('trilingual');
 
-  await page.getByRole('button', { name: '上一期' }).click();
+  await page.getByLabel('搜索历史时政综述').fill('昨日');
+  await expect(page.getByTestId('brief-search-results')).toContainText('昨日测试时政综述');
+  await page.getByTestId('brief-search-results').getByRole('button', { name: /2026-12-14/ }).click();
   await expect(page.getByRole('heading', { name: '昨日测试时政综述' })).toBeVisible();
+  await expect(vocabSection.getByRole('button', { name: '已在词库' })).toBeDisabled();
 });
 
 test('shows clean empty and disabled states on /brief', async ({ page }) => {

@@ -70,6 +70,28 @@ export type BriefSummary = {
   itemCount: number;
   vocabCount: number;
   generatedAtUtc: string;
+  matchCount?: number;
+  matchSnippet?: string;
 };
 
 export type BriefDisplayMode = 'bilingual' | 'zh' | 'en';
+
+export type BriefGlossaryGloss = {
+  zhGloss: string;
+  sourceKind: string;
+  confidence: 'high' | 'medium' | 'low';
+  lemma: string | null;
+  reading: string | null;
+  partOfSpeech: string | null;
+};
+
+export type BriefGlossaryLookup = {
+  status: 'exact' | 'candidate' | 'missing';
+  query: {
+    text: string;
+    language: 'en' | 'ja';
+    canonicalForm: string;
+  };
+  gloss: BriefGlossaryGloss | null;
+  alternatives: BriefGlossaryGloss[];
+};

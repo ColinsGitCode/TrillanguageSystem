@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import {
+  BookOpen,
   CalendarDays,
   Check,
   ChevronLeft,
@@ -11,8 +12,10 @@ import {
   Play,
   Plus,
   Repeat,
+  Search,
   Square,
   Volume2,
+  X,
 } from 'lucide-react';
 import { ProductShell } from '../../components/ProductShell';
 import { PageHeader } from '../../components/PageHeader';
@@ -21,7 +24,9 @@ import { publishShellActivity, publishShellFeedback } from '../../components/she
 import { ApiError } from '../../lib/api/client';
 import { cardsApi } from '../../lib/cards/cards-api';
 import { workspaceRuntimeApi } from '../../lib/runtime/workspace';
+import { inferSelectionTtsLanguage } from '../../lib/selection-tts/selection-tts';
 import { briefApi } from './brief-api';
+import { BriefSelectionLookup, type BriefLookupTarget } from './BriefSelectionLookup';
 import { BriefStoryCard } from './BriefStoryCard';
 import { useBriefAudio, type BriefAudioTrack } from './useBriefAudio';
 import type { BriefDisplayMode } from './types';
@@ -55,8 +60,11 @@ export function DailyBriefPage() {
   const requestedDate = searchParams.get('date') || '';
   const [displayMode, setDisplayMode] = useState<BriefDisplayMode>('bilingual');
   const [showReading, setShowReading] = useState(true);
+  const [archiveQuery, setArchiveQuery] = useState('');
   const [savedPhrases, setSavedPhrases] = useState<Set<string>>(() => new Set());
   const [savingPhrase, setSavingPhrase] = useState<string | null>(null);
+  const [lookupTarget, setLookupTarget] = useState<BriefLookupTarget | null>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const audio = useBriefAudio();
 
   const runtimeQuery = useQuery({
@@ -75,8 +83,18 @@ export function DailyBriefPage() {
     enabled: Boolean(requestedDate) && latestQuery.isSuccess,
     retry: false,
   });
+  const trimmedArchiveQuery = archiveQuery.trim();
+  const searchQuery = useQuery({
+    queryKey: ['brief', 'search', trimmedArchiveQuery],
+    queryFn: () => briefApi.search(trimmedArchiveQuery),
+    enabled: latestQuery.isSuccess && trimmedArchiveQuery.length > 0,
+    retry: false,
+  });
 
   const activeBrief = requestedDate ? (dateQuery.data?.brief || null) : (latestQuery.data?.brief || null);
+  const libraryPhrases = useMemo(() => new Set(
+    (requestedDate ? dateQuery.data?.existingPhrases : latestQuery.data?.existingPhrases) || []
+  ), [dateQuery.data?.existingPhrases, latestQuery.data?.existingPhrases, requestedDate]);
   const availableDates = useMemo(() => latestQuery.data?.availableDates || [], [latestQuery.data]);
   const currentDate = activeBrief?.date || requestedDate || availableDates[0] || '';
   const currentIndex = currentDate ? availableDates.indexOf(currentDate) : -1;
@@ -86,6 +104,8 @@ export function DailyBriefPage() {
 
   const selectDate = (date: string) => {
     audio.stop();
+    setLookupTarget(null);
+    setArchiveQuery('');
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       if (!date || date === availableDates[0]) next.delete('date');
@@ -129,6 +149,18 @@ export function DailyBriefPage() {
     audio.prewarm([...jaNormalTracks.slice(0, 2), ...enTracks.slice(0, 2)]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- prewarm once per loaded brief date
   }, [activeBrief?.date]);
+
+  const inspectSelection = useCallback(() => {
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed || !contentRef.current) return;
+    const anchorNode = selection.anchorNode;
+    if (!anchorNode || !contentRef.current.contains(anchorNode)) return;
+    const raw = selection.toString().replace(/\s+/g, ' ').trim();
+    if (!raw || raw.length > 48) return;
+    const language = inferSelectionTtsLanguage(raw);
+    if (!language) return;
+    setLookupTarget({ text: raw, language });
+  }, []);
 
   const handleSaveCard = async (phrase: string) => {
     const clean = phrase.trim();
@@ -187,38 +219,60 @@ export function DailyBriefPage() {
           testId="brief-page-header"
           eyebrow="NHK 政治 × BBC News · 每日双语晨报"
           title="每日日本时政综述"
-          description="结合 NHK 本土政治细节与 BBC 英文国际视角，支持核心句连播跟读与一键沉淀为三语学习卡。"
+          description="结合 NHK 本土政治细节与 BBC 英文国际视角；划词可查本地词典，支持核心句连播跟读与一键沉淀为三语学习卡。"
           actions={availableDates.length > 0 ? (
             <div className="brief-controls">
-              <div className="brief-date-nav" aria-label="切换日期">
-                <button
-                  type="button"
-                  aria-label="上一期"
-                  disabled={!olderDate}
-                  onClick={() => olderDate && selectDate(olderDate)}
-                >
-                  <ChevronLeft aria-hidden="true" />
-                </button>
-                <label className="brief-date-select">
-                  <CalendarDays aria-hidden="true" />
-                  <select
-                    aria-label="选择时政综述日期"
-                    value={currentDate}
-                    onChange={(event) => selectDate(event.target.value)}
+              <div className="brief-controls-row">
+                <div className="brief-date-nav" aria-label="切换日期">
+                  <button
+                    type="button"
+                    aria-label="上一期"
+                    disabled={!olderDate}
+                    onClick={() => olderDate && selectDate(olderDate)}
                   >
-                    {availableDates.map((date) => (
-                      <option key={date} value={date}>{date}</option>
-                    ))}
-                  </select>
+                    <ChevronLeft aria-hidden="true" />
+                  </button>
+                  <label className="brief-date-select">
+                    <CalendarDays aria-hidden="true" />
+                    <select
+                      aria-label="选择时政综述日期"
+                      value={currentDate}
+                      onChange={(event) => selectDate(event.target.value)}
+                    >
+                      {availableDates.map((date) => (
+                        <option key={date} value={date}>{date}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    aria-label="下一期"
+                    disabled={!newerDate}
+                    onClick={() => newerDate && selectDate(newerDate)}
+                  >
+                    <ChevronRight aria-hidden="true" />
+                  </button>
+                </div>
+                <label className="brief-archive-search">
+                  <Search aria-hidden="true" />
+                  <input
+                    type="search"
+                    value={archiveQuery}
+                    onChange={(event) => setArchiveQuery(event.target.value)}
+                    placeholder="搜历史期数（如：非核三原則、G20）"
+                    aria-label="搜索历史时政综述"
+                  />
+                  {archiveQuery && (
+                    <button
+                      type="button"
+                      className="brief-search-clear"
+                      aria-label="清空搜索"
+                      onClick={() => setArchiveQuery('')}
+                    >
+                      <X aria-hidden="true" />
+                    </button>
+                  )}
                 </label>
-                <button
-                  type="button"
-                  aria-label="下一期"
-                  disabled={!newerDate}
-                  onClick={() => newerDate && selectDate(newerDate)}
-                >
-                  <ChevronRight aria-hidden="true" />
-                </button>
               </div>
               <div className="brief-mode-bar">
                 <div className="brief-segments" role="group" aria-label="显示语言">
@@ -240,12 +294,45 @@ export function DailyBriefPage() {
                   aria-pressed={showReading}
                   onClick={() => setShowReading((v) => !v)}
                 >
-                  读音 {showReading ? '开' : '关'}
+                  注音 {showReading ? '开' : '关'}
                 </button>
               </div>
             </div>
           ) : undefined}
         />
+
+        {trimmedArchiveQuery && (
+          <section className="surface brief-search-panel" aria-label="历史期数搜索结果" data-testid="brief-search-results">
+            <div className="brief-section-heading">
+              <h3>搜索「{trimmedArchiveQuery}」</h3>
+              <span>
+                {searchQuery.isLoading
+                  ? '正在搜索…'
+                  : `找到 ${searchQuery.data?.briefs.length || 0} 期相关综述`}
+              </span>
+            </div>
+            {searchQuery.isError && <p className="brief-lookup-status">搜索暂不可用，请稍后重试。</p>}
+            {!searchQuery.isLoading && !searchQuery.isError && (searchQuery.data?.briefs.length || 0) === 0 && (
+              <p className="brief-lookup-status">历史综述里还没有匹配该关键词的报道。</p>
+            )}
+            <div className="brief-search-list">
+              {(searchQuery.data?.briefs || []).map((match) => (
+                <button
+                  key={match.date}
+                  type="button"
+                  className={match.date === currentDate ? 'brief-search-hit selected' : 'brief-search-hit'}
+                  onClick={() => selectDate(match.date)}
+                >
+                  <div>
+                    <span className="brief-search-date">{match.date}</span>
+                    <strong>{match.title}</strong>
+                  </div>
+                  {match.matchSnippet && <small>{match.matchSnippet}</small>}
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {loading ? (
           <PageState
@@ -292,7 +379,7 @@ export function DailyBriefPage() {
             testId="brief-empty"
           />
         ) : (
-          <div className="brief-content">
+          <div className="brief-content" ref={contentRef} onMouseUp={inspectSelection}>
             <section className="surface brief-overview-card" data-testid="brief-overview">
               <div className="brief-issue-meta">
                 <span><Newspaper aria-hidden="true" /> {activeBrief.date} · {activeBrief.timeZone}</span>
@@ -369,7 +456,7 @@ export function DailyBriefPage() {
             <section className="brief-stories-section" aria-label="核心时政要闻">
               <div className="brief-section-heading">
                 <h3>核心时政要闻</h3>
-                <span>NHK 本土主线 · 英文对照</span>
+                <span>NHK 本土主线 · 英文对照 · 划词可查词典</span>
               </div>
               <div className="brief-story-list">
                 {activeBrief.items.map((story) => (
@@ -379,6 +466,7 @@ export function DailyBriefPage() {
                     displayMode={displayMode}
                     showReading={showReading}
                     audioState={audio.state}
+                    libraryPhrases={libraryPhrases}
                     savedPhrases={savedPhrases}
                     savingPhrase={savingPhrase}
                     canSaveCard={canSaveCard}
@@ -438,12 +526,13 @@ export function DailyBriefPage() {
               <section className="surface brief-vocab-section" aria-label="今日日英中政治词汇卡">
                 <div className="brief-section-heading">
                   <h3>今日日・英・中政治词汇卡</h3>
-                  <span>点击朗读或一键入库生成三语学习卡</span>
+                  <span>点击朗读、查本地词典或一键入库生成三语学习卡</span>
                 </div>
                 <div className="brief-vocab-list">
                   {activeBrief.vocabulary.map((entry, idx) => {
                     const jaId = `vocab-${idx}-ja`;
                     const enId = `vocab-${idx}-en`;
+                    const inLibrary = libraryPhrases.has(entry.ja);
                     const saved = savedPhrases.has(entry.ja);
                     const saving = savingPhrase === entry.ja;
                     return (
@@ -474,15 +563,23 @@ export function DailyBriefPage() {
                           >
                             <Volume2 aria-hidden="true" />英
                           </button>
+                          <button
+                            type="button"
+                            className="brief-audio-btn"
+                            aria-label={`查词 ${entry.ja}`}
+                            onClick={() => setLookupTarget({ text: entry.ja, language: 'ja', reading: entry.reading })}
+                          >
+                            <BookOpen aria-hidden="true" />查词
+                          </button>
                           {canSaveCard && (
                             <button
                               type="button"
-                              className={saved ? 'brief-save-btn saved' : 'brief-save-btn'}
-                              disabled={saving}
+                              className={inLibrary || saved ? 'brief-save-btn saved' : 'brief-save-btn'}
+                              disabled={saving || inLibrary}
                               onClick={() => void handleSaveCard(entry.ja)}
                             >
-                              {saved ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
-                              {saving ? '…' : saved ? '已入列' : '制卡'}
+                              {inLibrary || saved ? <Check aria-hidden="true" /> : <Plus aria-hidden="true" />}
+                              {saving ? '…' : inLibrary ? '已在词库' : saved ? '已入列' : '制卡'}
                             </button>
                           )}
                         </div>
@@ -512,6 +609,18 @@ export function DailyBriefPage() {
           </div>
         )}
       </div>
+
+      <BriefSelectionLookup
+        target={lookupTarget}
+        audioState={audio.state}
+        inLibrary={Boolean(lookupTarget && libraryPhrases.has(lookupTarget.text))}
+        isQueued={Boolean(lookupTarget && savedPhrases.has(lookupTarget.text))}
+        isSaving={Boolean(lookupTarget && savingPhrase === lookupTarget.text)}
+        canSaveCard={canSaveCard}
+        onPlay={audio.playClip}
+        onSaveCard={(phrase) => void handleSaveCard(phrase)}
+        onClose={() => setLookupTarget(null)}
+      />
     </ProductShell>
   );
 }

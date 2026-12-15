@@ -7,10 +7,13 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   briefEnabled,
+  enrichBriefRuby,
   isValidBriefDate,
   listBriefs,
+  parseRubyHtmlToSegments,
   readBrief,
   readLatestBrief,
+  searchBriefs,
   validateBrief,
   writeBriefAtomic,
 } = require('../../services/dailyBrief/dailyBriefService');
@@ -130,7 +133,28 @@ test('dailyBriefService writes atomically, sorts newest first, and ignores corru
     const exact = await readBrief(dir, '2026-12-14');
     assert.equal(exact.title, '昨日综述');
     assert.equal(await readBrief(dir, '2026-12-10'), null);
+
+    const hits = await searchBriefs(dir, '昨日综述');
+    assert.equal(hits.length, 1);
+    assert.equal(hits[0].date, '2026-12-14');
+    assert.ok(hits[0].matchCount >= 1);
+    assert.ok(hits[0].matchSnippet.includes('昨日综述'));
   } finally {
     await fs.rm(dir, { recursive: true, force: true });
   }
+});
+
+test('dailyBriefService parses valid ruby HTML and skips malformed segments safely', async () => {
+  const ja = '政府は非核三原則を検討。';
+  const html = '<ruby>政府<rt>せいふ</rt></ruby>は<ruby>非核三原則<rt>ひかくさんげんそく</rt></ruby>を<ruby>検討<rt>けんとう</rt></ruby>。';
+  const segments = parseRubyHtmlToSegments(html, ja);
+  assert.equal(segments.length, 6);
+  assert.deepEqual(segments[0], { base: '政府', reading: 'せいふ' });
+  assert.equal(parseRubyHtmlToSegments('<ruby>政府<rt>BAD</rt></ruby>', '政府'), undefined);
+
+  const brief = makeBrief('2026-12-15');
+  delete brief.items[0].nhkQuote.ruby;
+  brief.items[0].nhkQuote.ja = ja;
+  const enriched = await enrichBriefRuby(brief, async () => html);
+  assert.equal(enriched.items[0].nhkQuote.ruby.length, 6);
 });

@@ -42,9 +42,9 @@ function sampleBrief(date) {
   };
 }
 
-async function startServer(policy, root) {
+async function startServer(policy, root, extra = {}) {
   const app = express();
-  app.use(createDailyBriefRouter(policy, { env: { DAILY_BRIEF_ROOT: root, DAILY_BRIEF_ENABLED: '1' } }));
+  app.use(createDailyBriefRouter(policy, { env: { DAILY_BRIEF_ROOT: root, DAILY_BRIEF_ENABLED: '1' }, ...extra }));
   const server = http.createServer(app);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -59,7 +59,10 @@ test('GET /api/briefs serves latest, list, and date endpoints in owner mode and 
   await writeBriefAtomic(dir, sampleBrief('2026-12-14'));
   await writeBriefAtomic(dir, sampleBrief('2026-12-15'));
 
-  const ownerSrv = await startServer({ mode: 'owner' }, dir);
+  const ownerSrv = await startServer({ mode: 'owner' }, dir, {
+    findExistingPhrases: (phrases) => phrases.filter((p) => p === '与野党'),
+    annotateRuby: async () => '<ruby>与野党<rt>よやとう</rt></ruby>の<ruby>協議<rt>きょうぎ</rt></ruby>が<ruby>続<rt>つづ</rt></ruby>いています。',
+  });
   const sandboxSrv = await startServer({ mode: 'sandbox' }, dir);
   try {
     const listRes = await fetch(`${ownerSrv.baseUrl}/api/briefs`);
@@ -68,11 +71,18 @@ test('GET /api/briefs serves latest, list, and date endpoints in owner mode and 
     const listBody = await listRes.json();
     assert.deepEqual(listBody.briefs.map((b) => b.date), ['2026-12-15', '2026-12-14']);
 
+    const searchRes = await fetch(`${ownerSrv.baseUrl}/api/briefs?q=${encodeURIComponent('2026-12-14')}`);
+    assert.equal(searchRes.status, 200);
+    const searchBody = await searchRes.json();
+    assert.deepEqual(searchBody.briefs.map((b) => b.date), ['2026-12-14']);
+
     const latestRes = await fetch(`${ownerSrv.baseUrl}/api/briefs/latest`);
     assert.equal(latestRes.status, 200);
     const latestBody = await latestRes.json();
     assert.equal(latestBody.brief.date, '2026-12-15');
     assert.deepEqual(latestBody.availableDates, ['2026-12-15', '2026-12-14']);
+    assert.deepEqual(latestBody.existingPhrases, ['与野党']);
+    assert.ok(Array.isArray(latestBody.brief.items[0].nhkQuote.ruby));
 
     const exactRes = await fetch(`${ownerSrv.baseUrl}/api/briefs/2026-12-14`);
     assert.equal(exactRes.status, 200);

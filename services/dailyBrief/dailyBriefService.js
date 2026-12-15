@@ -280,6 +280,109 @@ async function listBriefs(root, { limit = 60 } = {}) {
   return summaries;
 }
 
+function parseRubyHtmlToSegments(html, expectedJa) {
+  if (typeof html !== 'string' || typeof expectedJa !== 'string' || !expectedJa) return undefined;
+  const parts = [];
+  const pattern = /<ruby>([^<]+)<rt>([^<]+)<\/rt><\/ruby>/gi;
+  let lastIndex = 0;
+  let match;
+  while ((match = pattern.exec(html)) !== null) {
+    if (match.index > lastIndex) {
+      const plain = html.slice(lastIndex, match.index);
+      if (/[\p{Script=Han}々]/u.test(plain)) return undefined;
+      if (plain.length) parts.push(plain);
+    }
+    const base = match[1];
+    const reading = match[2];
+    if (!IS_HAN.test(base) || !IS_HIRA.test(reading)) return undefined;
+    parts.push({ base, reading });
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < html.length) {
+    const tail = html.slice(lastIndex);
+    if (/[\p{Script=Han}々]/u.test(tail)) return undefined;
+    if (tail.length) parts.push(tail);
+  }
+  if (!parts.length) return undefined;
+  const reconstructed = parts.map((p) => (typeof p === 'string' ? p : p.base)).join('');
+  return reconstructed === expectedJa ? parts : undefined;
+}
+
+async function enrichBriefRuby(brief, toRubyFn) {
+  if (!brief || typeof toRubyFn !== 'function') return brief;
+  const items = await Promise.all(brief.items.map(async (item) => {
+    if (item.nhkQuote.ruby) return item;
+    try {
+      const html = await toRubyFn(item.nhkQuote.ja);
+      const ruby = parseRubyHtmlToSegments(html, item.nhkQuote.ja);
+      if (!ruby) return item;
+      return { ...item, nhkQuote: { ...item.nhkQuote, ruby } };
+    } catch {
+      return item;
+    }
+  }));
+  return { ...brief, items };
+}
+
+function briefSearchFields(brief) {
+  const fields = [brief.title, brief.overview.zh, brief.overview.en];
+  for (const item of brief.items) {
+    fields.push(item.category, item.headlineZh, item.headlineEn, item.summaryZh, item.summaryEn, item.nhkQuote.ja, item.nhkQuote.zh);
+    if (item.bbcAngle) fields.push(item.bbcAngle);
+  }
+  for (const bbc of brief.bbcDigest) {
+    fields.push(bbc.title, bbc.summaryZh, bbc.summaryEn);
+  }
+  for (const v of brief.vocabulary) {
+    fields.push(v.ja, v.reading, v.en, v.zh, v.context);
+  }
+  return fields;
+}
+
+async function searchBriefs(root, rawQuery, { limit = 30 } = {}) {
+  const query = String(rawQuery || '').trim();
+  if (!query) return listBriefs(root, { limit });
+  const needle = query.toLowerCase();
+  const base = await resolveSafeBase(root);
+  if (!base) return [];
+  const entries = await fs.readdir(base);
+  const dates = entries
+    .filter((name) => name.endsWith('.json') && isValidBriefDate(name.slice(0, -5)))
+    .map((name) => name.slice(0, -5))
+    .sort((a, b) => b.localeCompare(a))
+    .slice(0, 180);
+
+  const maxResults = Math.max(1, Math.min(60, Number(limit) || 30));
+  const matches = [];
+  for (const date of dates) {
+    const brief = await readBriefFromBase(base, date).catch(() => null);
+    if (!brief) continue;
+    const fields = briefSearchFields(brief);
+    let hitField = '';
+    let matchCount = 0;
+    for (const field of fields) {
+      if (field && field.toLowerCase().includes(needle)) {
+        matchCount += 1;
+        if (!hitField) hitField = field;
+      }
+    }
+    if (!matchCount) continue;
+    matches.push({
+      date: brief.date,
+      title: brief.title,
+      overviewZh: brief.overview.zh,
+      overviewEn: brief.overview.en,
+      itemCount: brief.items.length,
+      vocabCount: brief.vocabulary.length,
+      generatedAtUtc: brief.generatedAtUtc,
+      matchCount,
+      matchSnippet: hitField.length > 140 ? `${hitField.slice(0, 140)}…` : hitField,
+    });
+    if (matches.length >= maxResults) break;
+  }
+  return matches;
+}
+
 async function readLatestBrief(root) {
   const summaries = await listBriefs(root, { limit: 1 });
   if (!summaries.length) return null;
@@ -315,7 +418,10 @@ module.exports = {
   sanitizeHttpsUrl,
   validateBrief,
   listBriefs,
+  searchBriefs,
   readBrief,
   readLatestBrief,
   writeBriefAtomic,
+  parseRubyHtmlToSegments,
+  enrichBriefRuby,
 };

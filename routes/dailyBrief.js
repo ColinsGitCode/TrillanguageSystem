@@ -4,15 +4,56 @@ const express = require('express');
 const log = require('../lib/logger').child({ module: 'route/daily-brief' });
 const {
   briefEnabled,
+  enrichBriefRuby,
   isValidBriefDate,
   listBriefs,
   readBrief,
   readLatestBrief,
   resolveBriefRoot,
+  searchBriefs,
 } = require('../services/dailyBrief/dailyBriefService');
 
-function createDailyBriefRouter(policy, { env = process.env } = {}) {
+function collectBriefPhrases(brief) {
+  if (!brief) return [];
+  const phrases = [];
+  for (const item of brief.items || []) {
+    if (item.nhkQuote?.ja) phrases.push(item.nhkQuote.ja);
+  }
+  for (const v of brief.vocabulary || []) {
+    if (v.ja) phrases.push(v.ja);
+  }
+  return [...new Set(phrases)];
+}
+
+function createDailyBriefRouter(policy, {
+  env = process.env,
+  annotateRuby = null,
+  findExistingPhrases = null,
+} = {}) {
   const router = express.Router();
+  const rubyCache = new Map();
+
+  async function enrich(brief) {
+    if (!brief || typeof annotateRuby !== 'function') return brief;
+    const key = `${brief.date}:${brief.generatedAtUtc}`;
+    if (rubyCache.has(key)) return rubyCache.get(key);
+    const enriched = await enrichBriefRuby(brief, annotateRuby);
+    rubyCache.set(key, enriched);
+    if (rubyCache.size > 30) {
+      const oldestKey = rubyCache.keys().next().value;
+      rubyCache.delete(oldestKey);
+    }
+    return enriched;
+  }
+
+  function resolveExisting(brief) {
+    if (!brief || typeof findExistingPhrases !== 'function') return [];
+    try {
+      return findExistingPhrases(collectBriefPhrases(brief)) || [];
+    } catch {
+      return [];
+    }
+  }
 
   router.use('/api/briefs', (_req, res, next) => {
     res.set({
@@ -32,8 +73,11 @@ function createDailyBriefRouter(policy, { env = process.env } = {}) {
     try {
       const root = resolveBriefRoot(env);
       const limit = Number(req.query.limit) || 60;
-      const briefs = await listBriefs(root, { limit });
-      return res.json({ success: true, briefs });
+      const query = String(req.query.q || '').trim();
+      const briefs = query
+        ? await searchBriefs(root, query, { limit })
+        : await listBriefs(root, { limit });
+      return res.json({ success: true, query, briefs });
     } catch (error) {
       log.warn({ err: error }, 'failed to list daily briefs');
       return next(error);
@@ -43,13 +87,15 @@ function createDailyBriefRouter(policy, { env = process.env } = {}) {
   router.get('/api/briefs/latest', async (_req, res, next) => {
     try {
       const root = resolveBriefRoot(env);
-      const [brief, summaries] = await Promise.all([
+      const [rawBrief, summaries] = await Promise.all([
         readLatestBrief(root),
         listBriefs(root, { limit: 60 }),
       ]);
+      const brief = await enrich(rawBrief);
       return res.json({
         success: true,
         brief,
+        existingPhrases: resolveExisting(brief),
         availableDates: summaries.map((entry) => entry.date),
       });
     } catch (error) {
@@ -68,14 +114,19 @@ function createDailyBriefRouter(policy, { env = process.env } = {}) {
         });
       }
       const root = resolveBriefRoot(env);
-      const brief = await readBrief(root, date);
-      if (!brief) {
+      const rawBrief = await readBrief(root, date);
+      if (!rawBrief) {
         return res.status(404).json({
           error: '未找到该日期的时政综述',
           code: 'BRIEF_NOT_FOUND',
         });
       }
-      return res.json({ success: true, brief });
+      const brief = await enrich(rawBrief);
+      return res.json({
+        success: true,
+        brief,
+        existingPhrases: resolveExisting(brief),
+      });
     } catch (error) {
       log.warn({ err: error, date: req.params.date }, 'failed to read daily brief');
       return next(error);
