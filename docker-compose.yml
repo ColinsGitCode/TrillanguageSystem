@@ -14,6 +14,7 @@ services:
       # 功能开关（*_ENABLED 等）：留空就用代码里的默认值，默认值和线上一致，
       # 见 lib/serverConfig.js 和 .env.example。只在 .env 里写要改的。
       - NURSERY_HANDBOOK_ENABLED=${NURSERY_HANDBOOK_ENABLED:-}
+      - DAILY_BRIEF_ENABLED=${DAILY_BRIEF_ENABLED:-}
       - PUBLIC_FEEDBACK_URL=${PUBLIC_FEEDBACK_URL:-}
       - DEPLOYMENT_EXPOSURE=${DEPLOYMENT_EXPOSURE:-local}
       - OWNER_GATEWAY_PROTECTED=${OWNER_GATEWAY_PROTECTED:-false}

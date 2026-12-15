@@ -105,3 +105,33 @@ test('GET /api/briefs serves latest, list, and date endpoints in owner mode and 
     await fs.rm(dir, { recursive: true, force: true });
   }
 });
+
+test('GET /api/briefs/latest skips a damaged newest file and retries readings after a converter failure', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'three-lans-brief-api-damaged-'));
+  await writeBriefAtomic(dir, sampleBrief('2026-12-14'));
+  await fs.writeFile(path.join(dir, '2026-12-15.json'), '{bad json', 'utf8');
+  let calls = 0;
+  const srv = await startServer({ mode: 'owner' }, dir, {
+    annotateRuby: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error('converter not ready');
+      return '<ruby>与野党<rt>よやとう</rt></ruby>の<ruby>協議<rt>きょうぎ</rt></ruby>が<ruby>続<rt>つづ</rt></ruby>いています。';
+    },
+  });
+  try {
+    const first = await (await fetch(`${srv.baseUrl}/api/briefs/latest`)).json();
+    assert.equal(first.brief.date, '2026-12-14');
+    assert.deepEqual(first.availableDates, ['2026-12-14']);
+    assert.equal(first.brief.items[0].nhkQuote.ruby, undefined);
+
+    // The failure is not remembered: the next request converts again and gets readings.
+    const second = await (await fetch(`${srv.baseUrl}/api/briefs/latest`)).json();
+    assert.ok(Array.isArray(second.brief.items[0].nhkQuote.ruby));
+    const third = await (await fetch(`${srv.baseUrl}/api/briefs/2026-12-14`)).json();
+    assert.ok(Array.isArray(third.brief.items[0].nhkQuote.ruby));
+    assert.equal(calls, 2, 'a successful conversion is reused for the same sentence');
+  } finally {
+    await srv.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});

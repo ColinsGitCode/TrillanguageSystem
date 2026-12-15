@@ -8,7 +8,6 @@ const {
   isValidBriefDate,
   listBriefs,
   readBrief,
-  readLatestBrief,
   resolveBriefRoot,
   searchBriefs,
 } = require('../services/dailyBrief/dailyBriefService');
@@ -31,19 +30,22 @@ function createDailyBriefRouter(policy, {
   findExistingPhrases = null,
 } = {}) {
   const router = express.Router();
+  // Readings are cached per quote sentence, so a regenerated brief reuses them and a
+  // converter failure is retried on the next request instead of being remembered.
   const rubyCache = new Map();
+  const MAX_CACHED_QUOTES = 300;
+
+  async function cachedRuby(text) {
+    if (rubyCache.has(text)) return rubyCache.get(text);
+    const html = await annotateRuby(text);
+    rubyCache.set(text, html);
+    if (rubyCache.size > MAX_CACHED_QUOTES) rubyCache.delete(rubyCache.keys().next().value);
+    return html;
+  }
 
   async function enrich(brief) {
     if (!brief || typeof annotateRuby !== 'function') return brief;
-    const key = `${brief.date}:${brief.generatedAtUtc}`;
-    if (rubyCache.has(key)) return rubyCache.get(key);
-    const enriched = await enrichBriefRuby(brief, annotateRuby);
-    rubyCache.set(key, enriched);
-    if (rubyCache.size > 30) {
-      const oldestKey = rubyCache.keys().next().value;
-      rubyCache.delete(oldestKey);
-    }
-    return enriched;
+    return enrichBriefRuby(brief, cachedRuby);
   }
 
   function resolveExisting(brief) {
@@ -87,10 +89,9 @@ function createDailyBriefRouter(policy, {
   router.get('/api/briefs/latest', async (_req, res, next) => {
     try {
       const root = resolveBriefRoot(env);
-      const [rawBrief, summaries] = await Promise.all([
-        readLatestBrief(root),
-        listBriefs(root, { limit: 60 }),
-      ]);
+      // The newest valid brief heads the list; damaged files are already skipped.
+      const summaries = await listBriefs(root, { limit: 60 });
+      const rawBrief = summaries.length ? await readBrief(root, summaries[0].date) : null;
       const brief = await enrich(rawBrief);
       return res.json({
         success: true,

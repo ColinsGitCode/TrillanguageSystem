@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { parseFlag } = require('../../lib/envFlag');
+const { DAILY_BRIEF_ENABLED_DEFAULT } = require('../../lib/serverConfig');
 
 const DAILY_BRIEF_SUBDIR = 'daily-briefs';
 const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -19,7 +20,7 @@ function createError(message, status, code) {
 }
 
 function briefEnabled(policy, env = process.env) {
-  return policy?.mode === 'owner' && parseFlag(env.DAILY_BRIEF_ENABLED, true);
+  return policy?.mode === 'owner' && parseFlag(env.DAILY_BRIEF_ENABLED, DAILY_BRIEF_ENABLED_DEFAULT);
 }
 
 function resolveBriefRoot(env = process.env) {
@@ -126,7 +127,9 @@ function validateBrief(data) {
       throw createError('Invalid daily brief story item', 400, 'INVALID_BRIEF');
     }
     seenIds.add(item.id);
-    if (item.bbcAngle !== undefined && item.bbcAngle !== '' && !textOK(item.bbcAngle, 1500)) {
+    // The angle is optional: missing, null and blank all mean "no BBC angle".
+    const bbcAngle = item.bbcAngle == null ? '' : item.bbcAngle;
+    if (typeof bbcAngle !== 'string' || (bbcAngle.trim() && !textOK(bbcAngle, 1500))) {
       throw createError('Invalid brief BBC angle', 400, 'INVALID_BRIEF');
     }
     const quote = item.nhkQuote;
@@ -141,7 +144,7 @@ function validateBrief(data) {
       headlineEn: item.headlineEn.trim(),
       summaryZh: item.summaryZh.trim(),
       summaryEn: item.summaryEn.trim(),
-      ...(item.bbcAngle && item.bbcAngle.trim() ? { bbcAngle: item.bbcAngle.trim() } : {}),
+      ...(bbcAngle.trim() ? { bbcAngle: bbcAngle.trim() } : {}),
       nhkQuote: {
         ja: quote.ja.trim(),
         reading: quote.reading.trim(),
@@ -252,15 +255,20 @@ async function readBrief(root, date) {
   return readBriefFromBase(base, date);
 }
 
+// Damaged files are skipped before counting, so `limit` valid briefs come back even when
+// the newest files are broken. Reading stops after a bounded number of files.
+const MAX_SCANNED_BRIEFS = 180;
+
 async function listBriefs(root, { limit = 60 } = {}) {
   const base = await resolveSafeBase(root);
   if (!base) return [];
+  const wanted = Math.max(1, Math.min(MAX_SCANNED_BRIEFS, Number(limit) || 60));
   const entries = await fs.readdir(base);
   const dates = entries
     .filter((name) => name.endsWith('.json') && isValidBriefDate(name.slice(0, -5)))
     .map((name) => name.slice(0, -5))
     .sort((a, b) => b.localeCompare(a))
-    .slice(0, Math.max(1, Math.min(180, Number(limit) || 60)));
+    .slice(0, MAX_SCANNED_BRIEFS);
 
   const summaries = [];
   for (const date of dates) {
@@ -276,6 +284,7 @@ async function listBriefs(root, { limit = 60 } = {}) {
       vocabCount: brief.vocabulary.length,
       generatedAtUtc: brief.generatedAtUtc,
     });
+    if (summaries.length >= wanted) break;
   }
   return summaries;
 }
@@ -350,7 +359,7 @@ async function searchBriefs(root, rawQuery, { limit = 30 } = {}) {
     .filter((name) => name.endsWith('.json') && isValidBriefDate(name.slice(0, -5)))
     .map((name) => name.slice(0, -5))
     .sort((a, b) => b.localeCompare(a))
-    .slice(0, 180);
+    .slice(0, MAX_SCANNED_BRIEFS);
 
   const maxResults = Math.max(1, Math.min(60, Number(limit) || 30));
   const matches = [];

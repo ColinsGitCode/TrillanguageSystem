@@ -178,3 +178,156 @@ test('shows clean empty and disabled states on /brief', async ({ page }) => {
   await page.goto('/brief');
   await expect(page.getByTestId('brief-disabled')).toBeVisible();
 });
+
+function silentWav() {
+  const samples = 800;
+  const bytes = Buffer.alloc(44 + samples * 2);
+  bytes.write('RIFF', 0); bytes.writeUInt32LE(36 + samples * 2, 4); bytes.write('WAVE', 8);
+  bytes.write('fmt ', 12); bytes.writeUInt32LE(16, 16); bytes.writeUInt16LE(1, 20); bytes.writeUInt16LE(1, 22);
+  bytes.writeUInt32LE(8000, 24); bytes.writeUInt32LE(16000, 28); bytes.writeUInt16LE(2, 32); bytes.writeUInt16LE(16, 34);
+  bytes.write('data', 36); bytes.writeUInt32LE(samples * 2, 40);
+  return bytes;
+}
+
+const RUBY_QUOTE = [
+  { base: '政府', reading: 'せいふ' },
+  'は',
+  { base: '非核三原則', reading: 'ひかくさんげんそく' },
+  'の',
+  { base: '扱', reading: 'あつか' },
+  'いを',
+  { base: '見直', reading: 'みなお' },
+  'すことを',
+  { base: '検討', reading: 'けんとう' },
+  'しています。',
+];
+
+const SAMPLE_WITH_RUBY = {
+  ...SAMPLE_TODAY,
+  items: [
+    { ...SAMPLE_TODAY.items[0], nhkQuote: { ...SAMPLE_TODAY.items[0].nhkQuote, ruby: RUBY_QUOTE } },
+    {
+      ...SAMPLE_TODAY.items[0],
+      id: '02',
+      headlineEn: 'Diet debates continue',
+      nhkQuote: { ja: '与野党の協議が続いています。', reading: 'よやとうのきょうぎがつづいています。', zh: '朝野协商仍在继续。' },
+    },
+  ],
+  vocabulary: [
+    SAMPLE_TODAY.vocabulary[0],
+    { ja: '与野党', reading: 'よやとう', en: 'ruling and opposition parties', zh: '朝野各党', context: '国会协商' },
+  ],
+};
+
+const SAMPLE_OLD = { ...SAMPLE_TODAY, date: '2026-10-01', title: '十月旧期综述' };
+
+async function selectAndRelease(page, selector, pick) {
+  await page.evaluate(({ selector: css, pick: mode }) => {
+    const host = document.querySelector(css);
+    const range = document.createRange();
+    if (mode === 'all') range.selectNodeContents(host);
+    else range.selectNodeContents(host.firstChild);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    host.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  }, { selector, pick });
+}
+
+test('reports existing and queued cards, looks up selections without readings, and keeps old search hits navigable', async ({ page }) => {
+  const lookups = [];
+  const enqueueReplies = [
+    { status: 409, json: { error: 'A card with the same normalized phrase and type already exists', code: 'CARD_DUPLICATE_EXISTS' } },
+    { status: 409, json: { error: 'duplicate_active_generation_job' } },
+  ];
+  await page.route('**/api/briefs/latest', (route) => route.fulfill({
+    json: { success: true, brief: SAMPLE_WITH_RUBY, existingPhrases: [], availableDates: ['2026-12-15', '2026-12-14'] },
+  }));
+  await page.route('**/api/briefs?*', (route) => route.fulfill({
+    json: {
+      success: true,
+      query: '十月',
+      briefs: [{
+        date: '2026-10-01', title: SAMPLE_OLD.title, overviewZh: '中文', overviewEn: 'English',
+        itemCount: 1, vocabCount: 1, generatedAtUtc: '2026-10-01T00:00:00.000Z', matchCount: 1, matchSnippet: SAMPLE_OLD.title,
+      }],
+    },
+  }));
+  await page.route('**/api/briefs/2026-10-01', (route) => route.fulfill({ json: { success: true, brief: SAMPLE_OLD, existingPhrases: [] } }));
+  await page.route('**/api/briefs/2026-12-14', (route) => route.fulfill({ json: { success: true, brief: SAMPLE_YESTERDAY, existingPhrases: [] } }));
+  await page.route('**/api/local-glossary/lookup*', (route) => {
+    lookups.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: { success: true, lookup: { status: 'miss', gloss: null, alternatives: [] } } });
+  });
+  await page.route('**/api/tts/selection/prewarm', (route) => route.fulfill({ status: 202, json: { success: true, items: [] } }));
+  await page.route('**/api/generation-jobs', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    return route.fulfill(enqueueReplies.shift());
+  });
+
+  await page.goto('/brief');
+  await expect(page.getByRole('heading', { name: SAMPLE_WITH_RUBY.title })).toBeVisible();
+  const vocabRows = page.getByRole('region', { name: '今日日英中政治词汇卡' }).locator('.brief-vocab-row');
+
+  // An existing card and an already-queued job are both told apart in plain words.
+  await vocabRows.filter({ hasText: '非核三原則' }).getByRole('button', { name: '制卡' }).click();
+  await expect(page.getByTestId('shell-feedback')).toContainText('卡片库里已经有这张三语卡');
+  await expect(vocabRows.filter({ hasText: '非核三原則' }).getByRole('button', { name: '已在词库' })).toBeDisabled();
+  await vocabRows.filter({ hasText: '与野党' }).getByRole('button', { name: '制卡' }).click();
+  await expect(page.getByTestId('shell-feedback')).toContainText('这个词条已经在制卡队列里');
+  await expect(vocabRows.filter({ hasText: '与野党' }).getByRole('button', { name: '已入列' })).toBeVisible();
+
+  // With 注音 on, the looked-up text is the sentence itself, not sentence plus furigana.
+  const lookupDock = page.getByTestId('brief-selection-lookup');
+  await selectAndRelease(page, '[data-testid="brief-story-01"] .brief-quote-ja', 'all');
+  await expect(lookupDock.locator('strong')).toHaveText(SAMPLE_TODAY.items[0].nhkQuote.ja);
+  await page.getByRole('button', { name: '关闭查词面板' }).click();
+
+  // Kanji alone inside Japanese text is looked up as Japanese.
+  await selectAndRelease(page, '[data-testid="brief-story-01"] .brief-quote-ja ruby:nth-of-type(2)', 'first');
+  await expect(lookupDock.locator('strong')).toHaveText('非核三原則');
+  await expect.poll(() => lookups.some((params) => params.get('text') === '非核三原則' && params.get('language') === 'ja')).toBe(true);
+  await page.getByRole('button', { name: '关闭查词面板' }).click();
+
+  // A search hit older than the listed dates stays reachable from the date controls.
+  await page.getByLabel('搜索历史时政综述').fill('十月');
+  await page.getByTestId('brief-search-results').getByRole('button', { name: /2026-10-01/ }).click();
+  await expect(page.getByRole('heading', { name: SAMPLE_OLD.title })).toBeVisible();
+  await expect(page.getByLabel('选择时政综述日期')).toHaveValue('2026-10-01');
+  await expect(page.getByRole('button', { name: '上一期' })).toBeDisabled();
+  await page.getByRole('button', { name: '下一期' }).click();
+  await expect(page.getByRole('heading', { name: SAMPLE_YESTERDAY.title })).toBeVisible();
+});
+
+test('continuous listening skips a sentence the voice service refuses and plays the rest', async ({ page }) => {
+  const spoken = [];
+  await page.route('**/api/briefs/latest', (route) => route.fulfill({
+    json: { success: true, brief: SAMPLE_WITH_RUBY, existingPhrases: [], availableDates: ['2026-12-15'] },
+  }));
+  await page.route('**/api/tts/selection/prewarm', (route) => route.fulfill({ status: 202, json: { success: true, items: [] } }));
+  await page.route('**/api/tts/selection', (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const { text } = route.request().postDataJSON();
+    spoken.push(text);
+    if (spoken.length === 1) {
+      return route.fulfill({ status: 413, json: { error: '选区不能超过 300 个字符', code: 'SELECTION_TTS_TEXT_TOO_LONG' } });
+    }
+    return route.fulfill({ status: 200, headers: { 'Content-Type': 'audio/wav', 'X-TTS-Cache': 'HIT' }, body: silentWav() });
+  });
+
+  // The test browser has no sound device, so playback is stubbed and "finished" is sent by hand.
+  await page.addInitScript(() => {
+    window.briefPlayers = [];
+    HTMLMediaElement.prototype.play = function play() {
+      window.briefPlayers.push(this);
+      return Promise.resolve();
+    };
+  });
+  await page.goto('/brief');
+  const strip = page.getByTestId('brief-listen-strip');
+  await strip.getByRole('button', { name: '英文速听' }).click();
+  await expect(strip).toContainText('正在播报 2 / 2');
+  await page.evaluate(() => window.briefPlayers.at(-1).dispatchEvent(new Event('ended')));
+  await expect(strip).toContainText('有 1 句无法朗读，已跳过');
+  expect(spoken).toEqual(['Government weighs revising Three Non-Nuclear Principles draft', 'Diet debates continue']);
+});

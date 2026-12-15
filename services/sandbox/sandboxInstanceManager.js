@@ -21,6 +21,7 @@ const OWNER_DEFAULT_ON_SWITCHES = Object.freeze([
   'LANGUAGE_METADATA_A2_ENABLED',
   'LOCAL_GLOSSARY_LLM_ENABLED',
   'NURSERY_HANDBOOK_ENABLED',
+  'DAILY_BRIEF_ENABLED',
 ]);
 
 function numberOption(value, fallback, { min = 1, max = Number.MAX_SAFE_INTEGER } = {}) {

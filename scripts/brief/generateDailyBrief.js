@@ -160,25 +160,64 @@ function buildAllowedUrlSet(feeds) {
   return allowed;
 }
 
-function stripInvalidUrls(brief, allowedUrls, fallbackNhkUrl) {
-  const cleanItems = (brief.items || []).map((item) => {
-    const validSources = (item.sources || []).filter((s) => allowedUrls.has(String(s?.url || '').trim()));
-    return {
-      ...item,
-      sources: validSources.length
-        ? validSources
-        : [{ outlet: 'NHK', label: 'NHK 政治新闻', url: fallbackNhkUrl }],
-    };
-  });
-  const cleanBbcDigest = (brief.bbcDigest || []).filter((entry) => allowedUrls.has(String(entry?.url || '').trim()));
-  return { ...brief, items: cleanItems, bbcDigest: cleanBbcDigest };
+// Comparison form for matching a quoted sentence against feed text.
+function compact(text) {
+  return String(text || '').normalize('NFKC').replace(/[\s「」『』（）()、。，,.!！?？・]/gu, '');
 }
 
-async function synthesizeBriefWithDeepSeek(date, feeds) {
-  const apiKey = String(process.env.DEEPSEEK_API_KEY || '').trim();
-  const baseUrl = String(process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
-  const model = String(process.env.DEEPSEEK_MODEL || 'deepseek-flash').trim();
-  if (!apiKey) throw new Error('DEEPSEEK_API_KEY is required');
+// The feed item a story quotes from: its nhkQuote is taken from an NHK item's description,
+// so the item whose title or description contains the quote is the story's source.
+function findQuotedNhkItem(item, nhkItems) {
+  const quote = compact(item?.nhkQuote?.ja);
+  if (quote.length < 6) return null;
+  return nhkItems.find((entry) => {
+    const text = compact(`${entry.title}${entry.description}`);
+    return text.includes(quote) || (quote.length >= 12 && text.includes(quote.slice(0, 12)));
+  }) || null;
+}
+
+// Keeps only URLs that came from the fetched feeds. A story whose links were all invented
+// gets the NHK item it quotes; a story that cannot be traced to any feed item is dropped
+// rather than shown under someone else's link.
+function stripInvalidUrls(brief, allowedUrls, nhkItems = []) {
+  const cleanItems = [];
+  const dropped = [];
+  for (const item of brief.items || []) {
+    const validSources = (item.sources || []).filter((s) => allowedUrls.has(String(s?.url || '').trim()));
+    if (validSources.length) {
+      cleanItems.push({ ...item, sources: validSources });
+      continue;
+    }
+    const quoted = findQuotedNhkItem(item, nhkItems);
+    if (quoted) {
+      cleanItems.push({ ...item, sources: [{ outlet: 'NHK', label: 'NHK 政治新闻', url: quoted.link }] });
+    } else {
+      dropped.push(String(item?.id || '?'));
+    }
+  }
+  const cleanBbcDigest = (brief.bbcDigest || []).filter((entry) => allowedUrls.has(String(entry?.url || '').trim()));
+  return { brief: { ...brief, items: cleanItems, bbcDigest: cleanBbcDigest }, dropped };
+}
+
+// Selection TTS refuses longer text (SELECTION_TTS_MAX_CHARS, default 300); the page plays
+// quotes and English headlines through it.
+const VOICED_MAX_CHARS = 300;
+
+// The project's DeepSeek client: model-name resolution, the thinking setting, timeouts and
+// structured errors. Loaded after dotenv, and given the settings explicitly, because
+// lib/serverConfig reads its defaults when first required.
+function defaultGenerateJson(prompt) {
+  const { generateJson } = require('../../services/llm/deepseekService');
+  return generateJson(prompt, {
+    model: process.env.DEEPSEEK_MODEL || undefined,
+    thinking: process.env.DEEPSEEK_THINKING || undefined,
+    temperature: 0.2,
+    timeoutMs: 180000,
+  });
+}
+
+async function synthesizeBriefWithDeepSeek(date, feeds, { generateJson = defaultGenerateJson } = {}) {
+  if (!String(process.env.DEEPSEEK_API_KEY || '').trim()) throw new Error('DEEPSEEK_API_KEY is required');
 
   const systemPrompt = [
     'You are an objective, strictly neutral Japanese & international politics news editor for a trilingual (ZH/JA/EN) learner.',
@@ -189,9 +228,10 @@ async function synthesizeBriefWithDeepSeek(date, feeds) {
     '3. Select the 4 to 5 most substantive Japanese politics / diplomacy / policy stories from nhkPolitics (skip routine PM schedule logs unless major).',
     '4. When BBC feeds cover a related topic (e.g., G20, regional diplomacy, Japan society/economy), incorporate the BBC angle in `bbcAngle` and add that BBC URL to `sources`. When BBC has no separate piece for a domestic Diet/ministry item, omit `bbcAngle` and provide a clear journalistic `summaryEn` attributed to NHK.',
     '5. In `bbcDigest`, include 1 to 3 relevant latest BBC items from `bbcJapan` / `bbcAsia` / `bbcWorld` (Japan or closely linked regional diplomacy).',
-    '6. In `nhkQuote`, quote ONE crisp Japanese sentence verbatim (or directly adapted without changing meaning) from the NHK item description, provide full hiragana `reading` and faithful Chinese `zh`. Omit `ruby` (leave ruby undefined) unless 100% certain every kanji segment is pure Han and concatenates exactly to `ja`.',
+    '6. In `nhkQuote`, quote ONE crisp Japanese sentence verbatim from the NHK item description (at most 120 characters; it is read aloud), provide full hiragana `reading` and faithful Chinese `zh`. Omit `ruby`.',
     '7. Provide 6 to 8 high-frequency Japanese political vocabulary items in `vocabulary` with hiragana `reading`, idiomatic news English `en`, concise Chinese `zh`, and today-specific `context`.',
     '8. Provide 2 concise `watchNext` items (`zh` and `en`).',
+    '9. Keep every `headlineEn` under 160 characters; it is read aloud.',
   ].join('\n');
 
   const userPayload = {
@@ -224,32 +264,14 @@ async function synthesizeBriefWithDeepSeek(date, feeds) {
     feeds,
   };
 
-  const endpoint = /\/chat\/completions$/i.test(baseUrl) ? baseUrl : `${baseUrl}/chat/completions`;
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${apiKey}`,
-    },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: JSON.stringify(userPayload) },
-      ],
-    }),
-    signal: AbortSignal.timeout(90000),
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`DeepSeek API failed (${res.status}): ${errText.slice(0, 400)}`);
+  const prompt = `${systemPrompt}\n\nInput (JSON):\n${JSON.stringify(userPayload)}`;
+  const result = await generateJson(prompt);
+  let parsed;
+  try {
+    parsed = JSON.parse(result.text);
+  } catch {
+    throw new Error('DeepSeek returned text that is not JSON');
   }
-  const body = await res.json();
-  const content = body?.choices?.[0]?.message?.content;
-  if (!content) throw new Error('DeepSeek returned empty content');
-  const parsed = JSON.parse(content);
   parsed.format = 'daily-brief/v1';
   parsed.date = date;
   parsed.timeZone = 'Asia/Tokyo';
@@ -261,19 +283,26 @@ async function synthesizeBriefWithDeepSeek(date, feeds) {
     });
   }
   const allowedUrls = buildAllowedUrlSet(feeds);
-  const grounded = stripInvalidUrls(parsed, allowedUrls, feeds.nhkPolitics[0].link);
-  return validateBrief(grounded);
+  const { brief: grounded, dropped } = stripInvalidUrls(parsed, allowedUrls, feeds.nhkPolitics);
+  if (dropped.length) console.warn(`Dropped ${dropped.length} story item(s) without a traceable feed source: ${dropped.join(', ')}`);
+  const validated = validateBrief(grounded);
+  const tooLong = validated.items.filter((item) => (
+    Array.from(item.nhkQuote.ja).length > VOICED_MAX_CHARS || Array.from(item.headlineEn).length > VOICED_MAX_CHARS
+  ));
+  if (tooLong.length) console.warn(`${tooLong.length} story item(s) are too long to read aloud; the page skips them.`);
+  return validated;
 }
 
 async function prewarmSelectionTts(prewarmUrl, brief) {
   if (!prewarmUrl) return;
   const items = [];
+  const voiced = (text) => Boolean(text) && Array.from(text).length <= VOICED_MAX_CHARS;
   for (const story of brief.items.slice(0, 5)) {
-    if (story.nhkQuote?.ja) {
+    if (voiced(story.nhkQuote?.ja)) {
       items.push({ text: story.nhkQuote.ja, language: 'ja', speed: 1 });
       items.push({ text: story.nhkQuote.ja, language: 'ja', speed: 0.8 });
     }
-    if (story.headlineEn) {
+    if (voiced(story.headlineEn)) {
       items.push({ text: story.headlineEn, language: 'en', speed: 1 });
     }
   }
@@ -338,4 +367,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { parseRssXml, extractBbcJapanArticles, stripInvalidUrls, todayJst };
+module.exports = { parseRssXml, extractBbcJapanArticles, findQuotedNhkItem, stripInvalidUrls, synthesizeBriefWithDeepSeek, todayJst };

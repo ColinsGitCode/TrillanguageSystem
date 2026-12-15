@@ -58,6 +58,9 @@ function buildRequestBody(prompt, options = {}) {
   if (options.responseFormat === 'json') {
     body.response_format = { type: 'json_object' };
   }
+  if (Number.isFinite(options.temperature)) {
+    body.temperature = options.temperature;
+  }
 
   return body;
 }

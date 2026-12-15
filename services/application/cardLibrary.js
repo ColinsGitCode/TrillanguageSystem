@@ -6,7 +6,8 @@
 
 const dbService = require('../storage/databaseService');
 const { deleteRecordFiles } = require('../storage/fileManager');
-const { retainedRecordFiles } = require('../storage/db/generations');
+const { listDuplicateCandidates, retainedRecordFiles } = require('../storage/db/generations');
+const { normalizeTagValue } = require('../../lib/cardContent');
 const { createDeleteCardUseCase } = require('./deleteCard');
 const log = require('../../lib/logger').child({ module: 'app/delete-card' });
 
@@ -25,6 +26,22 @@ const deleteCard = createDeleteCardUseCase({
   log,
 });
 
+const MAX_EXISTING_PHRASE_QUERY = 60;
+
+// Which of these phrases already have a card of this type, compared the way the duplicate
+// check compares them (normalized phrase, same card type), so a phrase reported here is
+// exactly one that card creation would refuse. Returns the phrases as they were passed in.
+function findExistingPhrases(phrases, cardType = 'trilingual') {
+  if (!Array.isArray(phrases)) return [];
+  const wanted = [...new Set(phrases.map((phrase) => String(phrase || '').trim()).filter(Boolean))]
+    .slice(0, MAX_EXISTING_PHRASE_QUERY);
+  if (!wanted.length) return [];
+  const existing = new Set(
+    listDuplicateCandidates(dbService.db, cardType).map((row) => normalizeTagValue(row.phrase))
+  );
+  return wanted.filter((phrase) => existing.has(normalizeTagValue(phrase)));
+}
+
 const cardLibrary = Object.freeze({
   listCards: (filters) => dbService.queryGenerations(filters),
   countCards: (filters) => dbService.getTotalCount(filters),
@@ -34,6 +51,7 @@ const cardLibrary = Object.freeze({
   listRecentCards: (limit) => dbService.getRecentGenerations(limit),
   getStatistics: (filters) => dbService.getStatistics(filters),
   findDuplicates: (phrase, cardType) => dbService.findDuplicateGenerations(phrase, cardType),
+  findExistingPhrases,
   deleteCard,
   deleteOrphanFiles: (folder, base) => cleanupFiles(folder, base),
 });

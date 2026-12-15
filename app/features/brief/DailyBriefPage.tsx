@@ -36,6 +36,24 @@ function apiCode(error: unknown) {
   return 'code' in error.payload ? String((error.payload as { code?: unknown }).code || '') : '';
 }
 
+// 409 from POST /api/generation-jobs: a card already exists, or the phrase is already queued.
+function duplicateKind(error: unknown): 'library' | 'queued' | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  if (apiCode(error) === 'CARD_DUPLICATE_EXISTS') return 'library';
+  if (error.message === 'duplicate_active_generation_job') return 'queued';
+  return null;
+}
+
+// The selected text as read, without the furigana that <rt> adds when 注音 is on.
+function selectedTextWithoutReadings(selection: Selection) {
+  if (!selection.rangeCount) return '';
+  const fragment = selection.getRangeAt(0).cloneContents();
+  fragment.querySelectorAll('rt, rp').forEach((node) => node.remove());
+  return fragment.textContent || '';
+}
+
+const HAN_ONLY = /^[\p{Script=Han}々〆ヵヶ\s]+$/u;
+
 function formatGeneratedAt(value: string) {
   const dt = new Date(value);
   if (Number.isNaN(dt.getTime())) return value;
@@ -62,6 +80,7 @@ export function DailyBriefPage() {
   const [showReading, setShowReading] = useState(true);
   const [archiveQuery, setArchiveQuery] = useState('');
   const [savedPhrases, setSavedPhrases] = useState<Set<string>>(() => new Set());
+  const [knownLibraryPhrases, setKnownLibraryPhrases] = useState<Set<string>>(() => new Set());
   const [savingPhrase, setSavingPhrase] = useState<string | null>(null);
   const [lookupTarget, setLookupTarget] = useState<BriefLookupTarget | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -92,14 +111,21 @@ export function DailyBriefPage() {
   });
 
   const activeBrief = requestedDate ? (dateQuery.data?.brief || null) : (latestQuery.data?.brief || null);
-  const libraryPhrases = useMemo(() => new Set(
-    (requestedDate ? dateQuery.data?.existingPhrases : latestQuery.data?.existingPhrases) || []
-  ), [dateQuery.data?.existingPhrases, latestQuery.data?.existingPhrases, requestedDate]);
+  const libraryPhrases = useMemo(() => new Set([
+    ...((requestedDate ? dateQuery.data?.existingPhrases : latestQuery.data?.existingPhrases) || []),
+    ...knownLibraryPhrases,
+  ]), [dateQuery.data?.existingPhrases, knownLibraryPhrases, latestQuery.data?.existingPhrases, requestedDate]);
   const availableDates = useMemo(() => latestQuery.data?.availableDates || [], [latestQuery.data]);
   const currentDate = activeBrief?.date || requestedDate || availableDates[0] || '';
-  const currentIndex = currentDate ? availableDates.indexOf(currentDate) : -1;
-  const newerDate = currentIndex > 0 ? availableDates[currentIndex - 1] : null;
-  const olderDate = currentIndex >= 0 && currentIndex < availableDates.length - 1 ? availableDates[currentIndex + 1] : null;
+  // A search hit can be older than the dates the list returns; keep it navigable.
+  const navDates = useMemo(() => (
+    !currentDate || availableDates.includes(currentDate)
+      ? availableDates
+      : [...availableDates, currentDate].sort((a, b) => b.localeCompare(a))
+  ), [availableDates, currentDate]);
+  const currentIndex = currentDate ? navDates.indexOf(currentDate) : -1;
+  const newerDate = currentIndex > 0 ? navDates[currentIndex - 1] : null;
+  const olderDate = currentIndex >= 0 && currentIndex < navDates.length - 1 ? navDates[currentIndex + 1] : null;
   const canSaveCard = runtimeQuery.data?.workspace.access === 'read-write';
 
   const selectDate = (date: string) => {
@@ -155,9 +181,13 @@ export function DailyBriefPage() {
     if (!selection || selection.isCollapsed || !contentRef.current) return;
     const anchorNode = selection.anchorNode;
     if (!anchorNode || !contentRef.current.contains(anchorNode)) return;
-    const raw = selection.toString().replace(/\s+/g, ' ').trim();
+    const raw = selectedTextWithoutReadings(selection).replace(/\s+/g, ' ').trim();
     if (!raw || raw.length > 48) return;
-    const language = inferSelectionTtsLanguage(raw);
+    // Kanji alone could be Chinese or Japanese; trust it only inside Japanese text.
+    const anchorElement = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
+    const hostLang = anchorElement?.closest('[lang]')?.getAttribute('lang') || '';
+    const language = inferSelectionTtsLanguage(raw)
+      ?? (hostLang.startsWith('ja') && HAN_ONLY.test(raw) ? 'ja' : null);
     if (!language) return;
     setLookupTarget({ text: raw, language });
   }, []);
@@ -189,12 +219,18 @@ export function DailyBriefPage() {
         });
       }
     } catch (error) {
-      const code = apiCode(error);
-      if (code === 'DUPLICATE_CARD_BLOCKED' || code === 'GENERATION_DUPLICATE_BLOCKED') {
+      const duplicate = duplicateKind(error);
+      if (duplicate === 'library') {
+        setKnownLibraryPhrases((prev) => new Set(prev).add(clean));
+        publishShellFeedback({
+          tone: 'info',
+          message: '卡片库里已经有这张三语卡，可以直接去 Cards Factory 查看。',
+        });
+      } else if (duplicate === 'queued') {
         setSavedPhrases((prev) => new Set(prev).add(clean));
         publishShellFeedback({
           tone: 'info',
-          message: '卡片库中已有相同词条，可直接前往 Cards Factory 复习。',
+          message: '这个词条已经在制卡队列里，生成好后会出现在卡片库。',
         });
       } else {
         publishShellFeedback({
@@ -220,7 +256,7 @@ export function DailyBriefPage() {
           eyebrow="NHK 政治 × BBC News · 每日双语晨报"
           title="每日日本时政综述"
           description="结合 NHK 本土政治细节与 BBC 英文国际视角；划词可查本地词典，支持核心句连播跟读与一键沉淀为三语学习卡。"
-          actions={availableDates.length > 0 ? (
+          actions={navDates.length > 0 ? (
             <div className="brief-controls">
               <div className="brief-controls-row">
                 <div className="brief-date-nav" aria-label="切换日期">
@@ -239,7 +275,7 @@ export function DailyBriefPage() {
                       value={currentDate}
                       onChange={(event) => selectDate(event.target.value)}
                     >
-                      {availableDates.map((date) => (
+                      {navDates.map((date) => (
                         <option key={date} value={date}>{date}</option>
                       ))}
                     </select>

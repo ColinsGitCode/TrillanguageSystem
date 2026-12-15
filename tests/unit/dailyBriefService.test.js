@@ -158,3 +158,31 @@ test('dailyBriefService parses valid ruby HTML and skips malformed segments safe
   const enriched = await enrichBriefRuby(brief, async () => html);
   assert.equal(enriched.items[0].nhkQuote.ruby.length, 6);
 });
+
+test('dailyBriefService treats a null or blank BBC angle as absent but rejects a non-text one', () => {
+  for (const bbcAngle of [null, '', '   ']) {
+    const validated = validateBrief(makeBrief('2026-12-15', { items: [{ ...makeBrief().items[0], bbcAngle }] }));
+    assert.equal('bbcAngle' in validated.items[0], false, `bbcAngle ${JSON.stringify(bbcAngle)}`);
+  }
+  const kept = validateBrief(makeBrief('2026-12-15', { items: [{ ...makeBrief().items[0], bbcAngle: '  BBC view  ' }] }));
+  assert.equal(kept.items[0].bbcAngle, 'BBC view');
+  assert.throws(() => validateBrief(makeBrief('2026-12-15', { items: [{ ...makeBrief().items[0], bbcAngle: 42 }] })), /BBC angle/);
+});
+
+test('dailyBriefService skips damaged newest files before counting, so latest and limits still find valid briefs', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'three-lans-brief-damaged-'));
+  try {
+    await writeBriefAtomic(dir, makeBrief('2026-12-12', { title: '十二日' }));
+    await writeBriefAtomic(dir, makeBrief('2026-12-13', { title: '十三日' }));
+    await fs.writeFile(path.join(dir, '2026-12-14.json'), '{bad json', 'utf8');
+    await fs.writeFile(path.join(dir, '2026-12-15.json'), JSON.stringify({ format: 'daily-brief/v1', date: '2026-12-15' }), 'utf8');
+
+    assert.deepEqual((await listBriefs(dir, { limit: 1 })).map((b) => b.date), ['2026-12-13']);
+    assert.deepEqual((await listBriefs(dir, { limit: 2 })).map((b) => b.date), ['2026-12-13', '2026-12-12']);
+    const latest = await readLatestBrief(dir);
+    assert.equal(latest.date, '2026-12-13');
+    assert.equal(latest.title, '十三日');
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
+});
