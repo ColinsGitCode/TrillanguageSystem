@@ -10,5 +10,6 @@ export default [
   route('textbooks', 'routes/textbooks.tsx'),
   route('knowledge', 'routes/knowledge.tsx'),
   route('dictionary', 'routes/dictionary.tsx'),
+  route('brief', 'routes/brief.tsx'),
   route('lesson-card/:slug/:id', 'routes/_index.tsx', { id: 'lesson-card' }),
 ] satisfies RouteConfig;

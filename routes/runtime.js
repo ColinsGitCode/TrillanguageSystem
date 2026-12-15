@@ -5,6 +5,7 @@ const { parseFlag } = require('../lib/envFlag');
 const packageJson = require('../package.json');
 const { publicWorkspaceDescriptor } = require('../lib/workspaceAccess');
 const { nurseryEnabled } = require('../services/handbooks/nursery');
+const { briefEnabled } = require('../services/dailyBrief/dailyBriefService');
 const { readBuildInfo, sanitizeCommit, sanitizeBuildTime } = require('../lib/buildInfo');
 
 function sanitizePublicUrl(value) {
@@ -46,7 +47,10 @@ function createRuntimeRouter(policy, options = {}) {
     return res.json({
       success: true,
       workspace: publicWorkspaceDescriptor(policy),
-      features: { nurseryHandbook: nurseryEnabled(policy) },
+      features: {
+        nurseryHandbook: nurseryEnabled(policy),
+        dailyBrief: briefEnabled(policy),
+      },
       sandbox: policy.mode === 'sandbox' ? {
         expiresAtUtc: policy.expiresAtUtc,
         resetSupported: policy.resetSupported,

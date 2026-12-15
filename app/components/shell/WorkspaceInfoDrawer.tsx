@@ -23,6 +23,7 @@ const PAGE_BOUNDARY: Record<ProductArea, string> = {
   textbooks: '教材英日原文与官方音频来自用户提供；中文提示和单句语音属于派生内容。',
   knowledge: '待确认候选不会进入正式知识点或学习队列。',
   dictionary: '开放词典保持只读；人工词条以独立覆盖层保存，升级词典不会改写人工内容。',
+  brief: '每日时政只读展示 NHK 与 BBC 官方来源汇总；点击制卡才会创建新的三语学习卡。',
 };
 
 function serviceList(health?: HealthResponse): HealthService[] {

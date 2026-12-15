@@ -9,6 +9,7 @@ import {
   LockKeyhole,
   Menu,
   Moon,
+  Newspaper,
   NotebookTabs,
   RotateCcw,
   SearchCheck,
@@ -46,7 +47,7 @@ const ActivityDrawer = lazy(() => import('./shell/ActivityDrawer').then((m) => (
 const WorkspaceInfoDrawer = lazy(() => import('./shell/WorkspaceInfoDrawer').then((m) => ({ default: m.WorkspaceInfoDrawer })));
 const ConfirmDialog = lazy(() => import('./overlays').then((m) => ({ default: m.ConfirmDialog })));
 
-export type ProductArea = 'factory' | 'today' | 'plan' | 'history' | 'textbooks' | 'knowledge' | 'dictionary';
+export type ProductArea = 'factory' | 'today' | 'plan' | 'history' | 'textbooks' | 'knowledge' | 'dictionary' | 'brief';
 type ActivitySource = NonNullable<ShellActivityCommand['source']>;
 
 type Props = {
@@ -119,6 +120,7 @@ const ACTIVITY_SOURCE_BY_AREA: Record<ProductArea, ActivitySource> = {
   textbooks: 'textbooks',
   knowledge: 'knowledge',
   dictionary: 'browser',
+  brief: 'browser',
 };
 
 export function ProductShell({ active, title, children, focusMode = false, titleActions }: Props) {
@@ -356,7 +358,7 @@ export function ProductShell({ active, title, children, focusMode = false, title
       <aside ref={mobileNavRef} id="react-sidebar" className={`react-sidebar${mobileNav ? ' open' : ''}`}>
         <div className="brand-block">
           <span className="brand-bars"><i /><i /><i /></span>
-          <div><strong>Three LANS</strong><small>{active === 'factory' ? 'Cards Factory' : active === 'textbooks' ? 'Textbook Courses' : active === 'knowledge' ? 'Knowledge Points' : active === 'dictionary' ? 'Local Dictionary' : 'Learning Workbench'}</small></div>
+          <div><strong>Three LANS</strong><small>{active === 'factory' ? 'Cards Factory' : active === 'textbooks' ? 'Textbook Courses' : active === 'knowledge' ? 'Knowledge Points' : active === 'dictionary' ? 'Local Dictionary' : active === 'brief' ? 'Daily Brief' : 'Learning Workbench'}</small></div>
         </div>
         <div
           className={`workspace-mode-chip${workspace?.mode === 'sandbox' ? ' is-sandbox' : ''}${readOnlySandbox ? ' is-read-only' : ''}`}
@@ -405,6 +407,11 @@ export function ProductShell({ active, title, children, focusMode = false, title
                 <BookOpen aria-hidden="true" /><span className="sidebar-nav-label">生活日语</span>
               </a>
             </>
+          )}
+          {workspace?.mode === 'owner' && runtimeQuery.data?.features?.dailyBrief && (
+            <Link className={active === 'brief' ? 'active' : ''} to="/brief" aria-current={active === 'brief' ? 'page' : undefined} title={sidebarCompact ? '每日时政' : undefined}>
+              <Newspaper aria-hidden="true" /><span className="sidebar-nav-label">每日时政</span>
+            </Link>
           )}
           <Link className={active === 'dictionary' ? 'active' : ''} to="/dictionary" aria-current={active === 'dictionary' ? 'page' : undefined} title={sidebarCompact ? '本地词典' : undefined}>
             <BookType aria-hidden="true" /><span className="sidebar-nav-label">本地词典</span>
