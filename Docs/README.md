@@ -1,6 +1,6 @@
 # Docs 文档索引
 
-更新：2026-12-05
+更新：2026-12-15
 
 先读根目录的 `CLAUDE.md`：它是当前架构和规则的权威说明，和下面任何文档冲突时以它和代码为准。`.env.example` 列出全部运行配置及默认值。
 
@@ -30,6 +30,7 @@
 | --- | --- | --- | --- |
 | [Nursery_Handbook](Features/Nursery_Handbook.md) | 保育园日语课程：页面、课程包格式、学习卡、核心结构写法 | 现行 | 2026-12-05 |
 | [Sentence_Practice](Features/Sentence_Practice.md) | 练一句：出题、作答、反馈与自评 | 现行 | 2026-12-05 |
+| [Daily_Brief](Features/Daily_Brief.md) | 每日时政：页面、接口、文件格式与边界 | 现行 | 2026-12-15 |
 | [Manual_Tags](Features/Manual_Tags.md) | 手动标签 | 现行 | 2026-12-05 |
 | [Card_Engagement](Features/Card_Engagement.md) | 卡片打开与查询记录 | 现行 | 2026-12-05 |
 | [Selection_TTS_Product_and_Technical_Design](Features/Selection_TTS_Product_and_Technical_Design.md) | 划词朗读与预热缓存 | 现行 | 2026-12-05 |
@@ -57,6 +58,7 @@
 | --- | --- | --- | --- |
 | [Google_Drive_Core_Backup_Runbook](Operations/Google_Drive_Core_Backup_Runbook.md) | 每日加密异地备份、保留与恢复 | 现行 | 2026-12-04 |
 | [Nursery_Lesson_Packs](Operations/Nursery_Lesson_Packs.md) | 保育园课程包的发布、验收和回退 | 现行 | 2026-12-04 |
+| [Daily_Brief_Runbook](Operations/Daily_Brief_Runbook.md) | 每日时政的生成、07:50 定时任务、补跑、撤下与排障 | 现行 | 2026-12-15 |
 | [Textbook_Courses_Runbook](Operations/Textbook_Courses_Runbook.md) | 教材导入、备份与恢复 | 现行 | 2026-12-05 |
 | [Knowledge_Graph_2_0_Runbook](Operations/Knowledge_Graph_2_0_Runbook.md) | 知识图谱回填、Canary、增量维护与回退 | 现行 | 2026-12-05 |
 | [Selection_TTS_Runbook](Operations/Selection_TTS_Runbook.md) | 划词朗读开关、排障与缓存清理 | 现行 | 2026-12-05 |

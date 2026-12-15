@@ -20,6 +20,7 @@ Current runtime capabilities:
 - `/dictionary` local glossary management and `/knowledge` Knowledge Graph 2.0 (unavailable unless `KG_ENABLED`);
 - 练一句 sentence practice at `/practice`;
 - 保育园日语 handbook at `/handbook/nursery` and its lesson card reader at `/lesson-card/:slug/:id`;
+- 每日时政 daily brief at `/brief`: a private NHK/BBC bilingual political brief generated each morning, with local glossary lookup, read-aloud and card saving;
 - manual tags, card engagement events, the onboarding checklist and the Activity Center;
 - encrypted daily off-host backup of core data to Google Drive, with offline restore.
 
@@ -53,6 +54,7 @@ Since 2026-10-30 the project runs and is developed on **X86-MAC** (SSH alias `ts
 - `/Users/colin/ThreeLANS/bin/compose`: Compose bound to the runtime directory and Docker context `colima`. Never run `down -v` or a global Docker prune. Release evidence, SQLite backups and rollback image tags live under `/Users/colin/ThreeLANS/releases/`.
 - `/Users/colin/ThreeLANS/textbook_sources/`: private textbook and handbook content (including the nursery lesson library). It never enters Git or an image.
 - Daily off-host backup: LaunchAgent `com.threelans.core-backup.daily` runs at 04:15 Asia/Tokyo from `/Users/colin/ThreeLANS/backups/google-drive/tools`, a pinned copy of `scripts/backup/`, last synced on 2026-12-05 at 208d5fd. It does not follow the checkout: after changing `scripts/backup/`, keep the previous copy, install the changed files with mode 0600, and verify with one manual `upload.js run --origin manual` under a launchd-like minimal environment (`env -i` with PATH and TZ only). Archives are encrypted on the host with only the public key; the private key stays offline with the owner and must never be copied to X86-MAC or Drive. Card audio, model caches and `.env` are excluded. Contents, deadlines, retention (30 days, at least three kept, trash only) and restore: `Docs/Operations/Google_Drive_Core_Backup_Runbook.md`.
+- Daily brief: LaunchAgent `com.colin.threelans.daily-brief` runs at 07:50 Asia/Tokyo through `/Users/colin/ThreeLANS/bin/run-daily-brief.sh`, which runs `scripts/brief/generateDailyBrief.js` straight from `source-repository` with the runtime `.env` and writes `textbook_sources/daily-briefs/<date>.json`. Unlike the backup it is not a pinned copy: a pushed change to the generator or the modules it loads takes effect at the next run, so dry-run it after changing them. Schedule, manual runs, withdrawal and troubleshooting: `Docs/Operations/Daily_Brief_Runbook.md`.
 
 ## Runtime architecture
 
@@ -148,6 +150,7 @@ One directory per domain; files inside are the source of truth for names.
       selectionTts/       selection TTS service and its ephemeral cache
       localGlossary/      layered gloss lookup, glossary, imported dictionaries, evaluation
       languageMetadata/   JLM proposals, extraction, corrections
+      dailyBrief/         daily brief file reading, validation, search and furigana enrichment
       manualTags/  onboarding/  practice/  handbooks/  sandbox/  fixtures/
 
 **Data access.** `databaseService` keeps only the shared connection and busy retry, schema initialization and the core card store (generations, card tags, statistics). A feature binds its own `services/storage/db` modules, usually with `bindRepository` from `services/storage/repositoryBinding.js` (reads as they are, writes inside the busy retry), and does not add wrappers to `databaseService`. A domain that only looks up another domain's row reads that SQL module instead of importing the other domain. Routes do not call `databaseService` methods: they go through domain services or `services/application/cardLibrary.js`, and use the connection only to compose services and in the E2E-only test reset.
@@ -216,7 +219,7 @@ Detail: `Docs/Features/Unified_Selection_and_Local_Chinese_Glossary.md` and `Doc
 
 ## Frontend
 
-Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learning`, `textbooks`, `knowledge`, `dictionary`, `manual-tags`, `practice`), route modules in `app/routes/` (registered in `app/routes.ts`), the shell and shared UI in `app/components/`, shared clients and logic in `app/lib/`, and styles in `app/styles/`. Code used by more than one feature lives in `app/lib/` or `app/components/`: card types, the `cardsApi` client, Markdown rendering and `card-layout.mjs` in `app/lib/cards/`; annotation anchoring in `app/lib/annotations/`; the reading overlay in `app/lib/pronunciation/`; selection TTS in `app/lib/selection-tts/`; `PronunciationText` in `app/components/pronunciation/`. The shell has Cards Factory (which includes the card library) and the Learning Workbench. User-visible learning routes are `/learn`, `/learn/plan`, `/learn/session` and `/learn/history`; the review session is entered from today's learning, not the sidebar.
+Feature code lives in `app/features/<feature>/` (`factory`, `card-modal`, `learning`, `textbooks`, `knowledge`, `dictionary`, `manual-tags`, `practice`, `brief`), route modules in `app/routes/` (registered in `app/routes.ts`), the shell and shared UI in `app/components/`, shared clients and logic in `app/lib/`, and styles in `app/styles/`. Code used by more than one feature lives in `app/lib/` or `app/components/`: card types, the `cardsApi` client, Markdown rendering and `card-layout.mjs` in `app/lib/cards/`; annotation anchoring in `app/lib/annotations/`; the reading overlay in `app/lib/pronunciation/`; selection TTS in `app/lib/selection-tts/`; `PronunciationText` in `app/components/pronunciation/`. The shell has Cards Factory (which includes the card library) and the Learning Workbench. User-visible learning routes are `/learn`, `/learn/plan`, `/learn/session` and `/learn/history`; the review session is entered from today's learning, not the sidebar.
 
 `marked`, DOMPurify, React Query and Lucide are production dependencies bundled into hashed local assets.
 
@@ -262,6 +265,15 @@ Detail: `Docs/Features/Nursery_Handbook.md`; publishing and rollback: `Docs/Oper
 - Library prompts come from the target language's example sentences on existing trilingual cards and their Chinese translations; another scenario for the same expression uses another example first, and DeepSeek drafts a new scenario only when the examples are used up. The reference answer stays on the server.
 - A submitted answer is saved before DeepSeek returns one piece of feedback, never a score or pass/fail. Failed feedback can be retried without overwriting the answer. The learner chooses 能独立表达, 还要练 or 我不同意. DeepSeek receives only the current scenario, target, reference example and submitted text.
 - Migration 017 adds only `sentence_practice_attempts`. Practice never reads or writes review scheduling, Review Events, queues or card Markdown, and unsubmitted prompts are not history.
+
+## Daily brief
+
+`/brief` (每日时政) is owner-workspace only. Detail: `Docs/Features/Daily_Brief.md`; operations: `Docs/Operations/Daily_Brief_Runbook.md`.
+
+- Brief files (`daily-brief/v1` JSON) are private content outside Git and images. `routes/dailyBrief.js` only reads them: it writes no SQLite and creates no learning records. `validateBrief` checks every read and write; damaged files are skipped before counting, so a broken newest file shows the previous issue.
+- Only the generator writes files (`writeBriefAtomic`). Every story's source link must come from that run's fetched NHK/BBC items: invented links are replaced by the NHK item the story quotes, and a story with no traceable source is dropped. The generator calls DeepSeek only through `services/llm/deepseekService`; the server never calls DeepSeek for the brief.
+- 已在词库 uses `cardLibrary.findExistingPhrases`, the duplicate check's rule (normalized phrase, `trilingual` only). Saving a card goes through `POST /api/generation-jobs`. Lookup uses only the read-only glossary lookup, so the page appends no `local_glossary_lookup_events`.
+- Playback uses one audio element, primed on the tap for mobile Safari, and claims `exclusive-audio`. Text over the selection-TTS cap (300) is not voiced, and continuous listening skips a sentence that fails.
 
 ## Persistence
 
