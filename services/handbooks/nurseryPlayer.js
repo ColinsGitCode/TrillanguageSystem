@@ -34,12 +34,33 @@ function mountNurseryPlayer() {
       return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
     } catch { return {}; }
   }
+  const resetSeenBtn = document.createElement('button');
+  resetSeenBtn.type = 'button';
+  resetSeenBtn.className = 'seen-reset';
+  resetSeenBtn.textContent = '重置已看';
+  resetSeenBtn.hidden = true;
+  if (slug && seenKey) {
+    resetSeenBtn.addEventListener('click', () => {
+      seen.clear();
+      try {
+        const all = readSeen();
+        delete all[slug];
+        window.localStorage.setItem(seenKey, JSON.stringify(all));
+        const last = JSON.parse(window.localStorage.getItem(lastKey) || 'null');
+        if (last?.slug === slug) window.localStorage.removeItem(lastKey);
+      } catch { /* Optional. */ }
+      showSeen();
+    });
+    const summaryNode = info?.querySelector('[data-seen-summary]');
+    if (summaryNode) summaryNode.after(resetSeenBtn);
+  }
   function showSeen() {
     for (const item of items) entryOf(item).toggleAttribute('data-seen', seen.has(idOf(item)));
     const summary = info?.querySelector('[data-seen-summary]');
     if (!summary) return;
     summary.hidden = !seen.size;
     summary.textContent = seen.size >= items.length ? ' · 全部看过' : ' · 已看 ' + seen.size + ' 句';
+    resetSeenBtn.hidden = !seen.size;
   }
   function loadSeen() {
     const stored = readSeen()[slug];
@@ -96,7 +117,7 @@ function mountNurseryPlayer() {
     const shadowKey = 'three-lans-handbook-seq-shadow-v1';
     let shadowPause = false;
     try { shadowPause = window.localStorage.getItem(shadowKey) === '1'; } catch { /* Optional. */ }
-    const liveItems = () => items.filter(el => el.isConnected);
+    const liveItems = () => items.filter(el => el.isConnected && !el.closest('[hidden]'));
     const bar = document.createElement('div');
     bar.className = 'lesson-sequence';
     bar.setAttribute('role', 'group');
@@ -186,6 +207,48 @@ function mountNurseryPlayer() {
       });
     } else {
       (document.querySelector('.lesson-facts') || info).after(bar);
+      document.addEventListener('handbook:topic-filtered', e => {
+        stop();
+        const visible = liveItems().length;
+        const filtered = Boolean(e.detail?.topicId);
+        title.textContent = (filtered ? '本节连播 ' : seqLabel + ' ') + visible + ' 句';
+        bar.hidden = visible < 2;
+      });
+    }
+  }
+
+  // Turn the topic bar into a filter so learners can focus on one section (and play just that section).
+  const topicNav = slug ? document.querySelector('nav.topic-links[aria-label="按主题跳转"]') : null;
+  const topicSections = Array.from(document.querySelectorAll('section.lesson-group[id]'));
+  if (topicNav && topicSections.length > 1) {
+    const links = Array.from(topicNav.querySelectorAll('a[href^="#"]'));
+    let activeTopicId = '';
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = 'topic-filter-all';
+    allBtn.textContent = '全部主题';
+    allBtn.setAttribute('aria-pressed', 'true');
+    const applyTopicFilter = nextId => {
+      activeTopicId = activeTopicId === nextId ? '' : nextId;
+      for (const sec of topicSections) sec.hidden = Boolean(activeTopicId && sec.id !== activeTopicId);
+      allBtn.setAttribute('aria-pressed', String(!activeTopicId));
+      for (const link of links) {
+        const id = link.getAttribute('href').slice(1);
+        const on = activeTopicId === id;
+        link.classList.toggle('is-active-topic', on);
+        link.setAttribute('aria-pressed', String(on));
+      }
+      document.dispatchEvent(new window.CustomEvent('handbook:topic-filtered', { detail: { topicId: activeTopicId } }));
+    };
+    allBtn.addEventListener('click', () => applyTopicFilter(''));
+    topicNav.prepend(allBtn);
+    for (const link of links) {
+      link.setAttribute('role', 'button');
+      link.setAttribute('aria-pressed', 'false');
+      link.addEventListener('click', event => {
+        event.preventDefault();
+        applyTopicFilter(link.getAttribute('href').slice(1));
+      });
     }
   }
 

@@ -5,7 +5,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { createElement } = require('react');
 const { renderToStaticMarkup } = require('react-dom/server');
-const { BookOpen, Bookmark, CalendarCheck2, ChevronRight, Factory, NotebookTabs } = require('lucide-react');
+const { BookOpen, Bookmark, CalendarCheck2, ChevronRight, Factory, Newspaper, NotebookTabs } = require('lucide-react');
 
 const { nursery, life } = require('./collections');
 const { base } = nursery;
@@ -18,7 +18,7 @@ const asset = base + '/assets/' + createHash('sha256').update(css).digest('hex')
 const theme = `try{const t=localStorage.getItem('three-lans-theme-v1');document.documentElement.dataset.theme=t==='dark'||(!t&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light'}catch{}`;
 const themeHash = createHash('sha256').update(theme).digest('base64');
 const icon = component => renderToStaticMarkup(createElement(component, { 'aria-hidden': true, focusable: false }));
-const icons = [BookOpen, Bookmark, CalendarCheck2, NotebookTabs, Factory].map(icon);
+const icons = [BookOpen, Bookmark, CalendarCheck2, NotebookTabs, Factory, Newspaper].map(icon);
 const chevron = icon(ChevronRight);
 function navLink(href, label, image, current, extra = '') {
   return '<a href="' + href + '"' + (current ? ' class="active" aria-current="' + current + '"' : '') + extra + '>' + image + '<span>' + label + '</span></a>';
@@ -33,7 +33,7 @@ function page(title, area, content, scope = nursery) {
     '<a class="brand-block" href="/" aria-label="返回 Three LANS"><span class="brand-bars" aria-hidden="true"><i></i><i></i><i></i></span><div><strong>Three LANS</strong><small>Learning Workbench</small></div></a>' +
     '<nav aria-label="' + scope.title + '"><p>' + scope.title + '</p>' + navLink(home, '课程目录', icons[0], area === 'catalog' ? 'page' : area === 'lesson' ? 'location' : '', ' data-return') +
     navLink(saved, '还想练清单', icons[1], area === 'saved' ? 'page' : '') + '</nav><nav class="workspace-links" aria-label="返回工作区"><p>工作区</p>' +
-    navLink(other.home, other.title, icons[0]) + navLink('/learn', '今日学习', icons[2]) + navLink('/textbooks', '教材课程', icons[3]) + navLink('/', 'Cards Factory', icons[4]) +
+    navLink(other.home, other.title, icons[0]) + navLink('/brief', '每日时政', icons[5]) + navLink('/learn', '今日学习', icons[2]) + navLink('/textbooks', '教材课程', icons[3]) + navLink('/', 'Cards Factory', icons[4]) +
     '</nav></aside><main class="react-workspace" id="content" tabindex="-1"><div class="handbook-content">' + content + '</div></main></div></body></html>';
 }
 function header(eyebrow, title, description) {
