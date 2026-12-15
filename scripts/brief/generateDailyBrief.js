@@ -278,13 +278,17 @@ async function prewarmSelectionTts(prewarmUrl, brief) {
     }
   }
   try {
-    const res = await fetch(prewarmUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ items: items.slice(0, 12) }),
-      signal: AbortSignal.timeout(10000),
-    });
-    console.log('Prewarm selection TTS status:', res.status, 'items:', Math.min(items.length, 12));
+    const capped = items.slice(0, 12);
+    for (let i = 0; i < capped.length; i += 4) {
+      const batch = capped.slice(i, i + 4);
+      const res = await fetch(prewarmUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: batch }),
+        signal: AbortSignal.timeout(10000),
+      });
+      console.log('Prewarm selection TTS status:', res.status, 'batch:', batch.length);
+    }
   } catch (error) {
     console.warn('Prewarm skipped:', error.message);
   }

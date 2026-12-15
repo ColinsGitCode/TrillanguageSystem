@@ -187,7 +187,7 @@ export function useBriefAudio() {
   const prewarm = useCallback((tracks: BriefAudioTrack[]) => {
     if (!tracks.length) return;
     void selectionTtsApi.prewarm(
-      tracks.slice(0, 6).map((t) => ({ text: t.text, language: t.language, speed: t.speed }))
+      tracks.slice(0, 4).map((t) => ({ text: t.text, language: t.language, speed: t.speed }))
     );
   }, []);
 

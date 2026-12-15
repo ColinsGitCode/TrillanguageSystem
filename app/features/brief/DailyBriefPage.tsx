@@ -126,7 +126,7 @@ export function DailyBriefPage() {
 
   useEffect(() => {
     if (!jaNormalTracks.length) return;
-    audio.prewarm([...jaNormalTracks.slice(0, 3), ...enTracks.slice(0, 2)]);
+    audio.prewarm([...jaNormalTracks.slice(0, 2), ...enTracks.slice(0, 2)]);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- prewarm once per loaded brief date
   }, [activeBrief?.date]);
 
