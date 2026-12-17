@@ -4,6 +4,7 @@ const path = require('node:path');
 const { test, expect } = require('@playwright/test');
 const { resetServerState } = require('./fixtures/resetServerState');
 const { createTextbookManifestFixture } = require('./fixtures/textbookFixture');
+const { expectDisclosureRow } = require('./fixtures/disclosure');
 
 const repoRoot = path.resolve(__dirname, '../..');
 let fixture;
@@ -179,6 +180,7 @@ test.describe.serial('Textbook Courses SaaS workflow desktop acceptance', () => 
     await expect(page.locator('.textbook-expression-content .pronunciation-token').first()).toBeVisible();
     await expect(page).toHaveScreenshot('textbook-direct-reading-desktop.png', { animations: 'disabled' });
     await expect(page.getByTestId(/^manual-tags-textbook_/u)).toHaveCount(0);
+    await expectDisclosureRow(page, page.locator('.textbook-reading-tags summary'), { minHeight: 36 });
     await page.getByText('管理教材和表达标签', { exact: true }).click();
     await expect(page.getByRole('group', { name: '整轨标签' }).getByRole('button').first()).toBeVisible();
     await expect(page.getByRole('group', { name: '当前表达标签' }).getByRole('button').first()).toBeVisible();

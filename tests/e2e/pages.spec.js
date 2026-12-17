@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const path = require('node:path');
 const { resetServerState } = require('./fixtures/resetServerState');
+const { expectDisclosureRow } = require('./fixtures/disclosure');
 
 test.describe('React page smoke', () => {
   test.beforeAll(async ({ request }) => {
@@ -133,6 +134,7 @@ test.describe('React page smoke', () => {
     page.on('request', req => {
       if (req.method() !== 'GET' && req.url().includes('/api/learning/')) writes.push(req.url());
     });
+    await expectDisclosureRow(page, page.locator('.learning-recovery-preview summary'));
     await page.getByText('查看今日安排', { exact: true }).click();
     await expect(page.getByText(/今日队列尚未生成/)).toBeVisible();
     expect(writes).toEqual([]);

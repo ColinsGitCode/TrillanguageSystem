@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { resetServerState } = require('./fixtures/resetServerState');
 const { enqueueAndWait, selectVisibleText } = require('./fixtures/cardSelection');
+const { expectDisclosureRow } = require('./fixtures/disclosure');
 const title = 'MWG interaction fixture';
 async function openCard(page) {
   await page.goto('/');
@@ -143,6 +144,7 @@ for (const mode of ['enhanced', 'legacy', 'native']) {
       await expect(fold).toBeVisible();
       await expect(page.getByTestId('learning-onboarding')).toBeHidden();
       await expect(page.getByRole('button',{name:'继续上次学习',exact:true})).toHaveCount(1);
+      await expectDisclosureRow(page, fold.locator('summary'));
       await fold.locator('summary').click();
       await expect(page.getByTestId('learning-onboarding')).toBeVisible();
       await expect(page.getByTestId('learning-onboarding').locator('footer a')).toHaveCount(0);
