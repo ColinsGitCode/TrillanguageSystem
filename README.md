@@ -19,7 +19,7 @@
 
 ## 运行在哪里
 
-线上运行和日常开发都在 X86-MAC 上，访问地址 https://x86-mac.tailc3818f.ts.net/ （Tailscale）。其他机器上的副本只是 Git 拷贝，没有 `.env`、依赖和容器。目录约定、部署和回滚见 `CLAUDE.md` 的 Host and workspace 与 Traceable Viewer Deployment 两节。
+线上运行和日常开发都在 X86-MAC 上，访问地址 https://x86-mac.tailc3818f.ts.net/ （Tailscale）。其他机器上的副本只是 Git 拷贝，没有 `.env`、依赖和容器。目录约定和上线方法见 `CLAUDE.md` 的 Where it runs 与 Deploying 两节，上线细节和回滚见 `Docs/Architecture/Current_Architecture.md` 的 Traceable Viewer Deployment 一节。
 
 本地试跑：
 
@@ -68,6 +68,7 @@
 
 ## 文档
 
-- `CLAUDE.md`：当前架构和规则的权威说明。
+- `CLAUDE.md`：在哪里运行、常用命令、自动检查、上线方法和工作规则。
+- `Docs/Architecture/Current_Architecture.md`：当前架构、路由、服务、数据表和各领域规则。
 - `Docs/README.md`：全部文档的索引。
 - `.env.example`：全部运行配置及默认值。

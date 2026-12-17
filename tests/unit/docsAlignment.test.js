@@ -1,6 +1,6 @@
 'use strict';
 
-// CLAUDE.md, .env.example and the Compose files describe the running system. These checks fail
+// Docs/Architecture/Current_Architecture.md, .env.example and the Compose files describe the running system. These checks fail
 // when code changes and the description does not, so the drift is fixed in the same commit.
 
 const assert = require('node:assert/strict');
@@ -10,6 +10,7 @@ const test = require('node:test');
 
 const root = path.resolve(__dirname, '../..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
+const ARCHITECTURE = 'Docs/Architecture/Current_Architecture.md';
 
 function sourceFiles(dir, out = []) {
   for (const entry of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) {
@@ -42,24 +43,24 @@ function serviceEnvironment(file, service) {
   return lines.slice(start, end).map((line) => /^\s+- ([A-Z][A-Z0-9_]+)=/u.exec(line)?.[1]).filter(Boolean);
 }
 
-test('CLAUDE.md names every route module, and every route module it names exists', () => {
-  const doc = read('CLAUDE.md');
+test('the architecture document names every route module, and every route module it names exists', () => {
+  const doc = read(ARCHITECTURE);
   const modules = fs.readdirSync(path.join(root, 'routes')).filter((name) => name.endsWith('.js'));
-  assert.deepEqual(modules.filter((name) => !doc.includes(`routes/${name}`)), [], 'route modules missing from CLAUDE.md');
+  assert.deepEqual(modules.filter((name) => !doc.includes(`routes/${name}`)), [], 'route modules missing from the architecture document');
   const named = [...new Set([...doc.matchAll(/routes\/([A-Za-z0-9_]+\.js)/gu)].map((match) => match[1]))];
-  assert.deepEqual(named.filter((name) => !fs.existsSync(path.join(root, 'routes', name))), [], 'CLAUDE.md names missing route modules');
+  assert.deepEqual(named.filter((name) => !fs.existsSync(path.join(root, 'routes', name))), [], 'the architecture document names missing route modules');
 });
 
-test('the CLAUDE.md table list matches database/schema.sql', () => {
+test('the architecture document table list matches database/schema.sql', () => {
   const schema = new Set([...read('database/schema.sql').matchAll(
     /CREATE (?:VIRTUAL )?TABLE (?:IF NOT EXISTS )?([a-z0-9_]+)/gu
   )].map((match) => match[1]));
-  const line = read('CLAUDE.md').split('\n').find((text) => text.startsWith('Current tables:'));
-  assert.ok(line, 'CLAUDE.md has no "Current tables:" line');
+  const line = read(ARCHITECTURE).split('\n').find((text) => text.startsWith('Current tables:'));
+  assert.ok(line, 'the architecture document has no "Current tables:" line');
   const documented = new Set(line.slice('Current tables:'.length).split(';')
     .flatMap((item) => [...item.matchAll(/`?\b([a-z][a-z0-9]*_[a-z0-9_]+|generations|study_items)\b`?/gu)].map((match) => match[1])));
-  assert.deepEqual([...schema].filter((name) => !documented.has(name)).sort(), [], 'tables missing from CLAUDE.md');
-  assert.deepEqual([...documented].filter((name) => !schema.has(name)).sort(), [], 'CLAUDE.md lists tables schema.sql does not create');
+  assert.deepEqual([...schema].filter((name) => !documented.has(name)).sort(), [], 'tables missing from the architecture document');
+  assert.deepEqual([...documented].filter((name) => !schema.has(name)).sort(), [], 'the architecture document lists tables schema.sql does not create');
 });
 
 test('migrations are numbered 001..N without gaps or duplicates', () => {

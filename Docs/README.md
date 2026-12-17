@@ -1,8 +1,8 @@
 # Docs 文档索引
 
-更新：2026-12-15
+更新：2026-12-17
 
-先读根目录的 `CLAUDE.md`：它是当前架构和规则的权威说明，和下面任何文档冲突时以它和代码为准。`.env.example` 列出全部运行配置及默认值。
+先读根目录的 `CLAUDE.md`（在哪里运行、常用命令、自动检查、上线方法和工作规则），再读 [Current_Architecture](Architecture/Current_Architecture.md)（架构、路由、服务、数据表和各领域规则）。这两份是权威说明，和下面任何文档冲突时以它们和代码为准。`.env.example` 列出全部运行配置及默认值。
 
 状态说明：**现行** = 描述当前实现，可以照着用；**参考** = 方向和原则仍有效，细节可能已过时；**历史** = 某次验收或决策的记录，不再更新。已退役产品（Mission Control、Knowledge Hub/OPS、旧 SRS 与旧学习计划、TRAIN 等）的文档已于 2026-12-04 删除，需要时从 Git 历史查。
 
@@ -10,6 +10,7 @@
 
 | 文档 | 内容 | 状态 | 更新 |
 | --- | --- | --- | --- |
+| [Current_Architecture](Architecture/Current_Architecture.md) | 当前架构、路由、服务、数据表与各领域规则（2026-12-17 自 CLAUDE.md 原样移入） | 现行 | 2026-12-17 |
 | [Card_Annotation_Layer_ADR](Architecture/Card_Annotation_Layer_ADR.md) | 标红与笔记的规范注解层 `card_annotations` | 现行 | 2026-07-27 |
 | [Card_Reader_v3_Structured_Rendering_ADR](Architecture/Card_Reader_v3_Structured_Rendering_ADR.md) | 新版卡片阅读器（服务端解析、Canary 白名单） | 现行 | 2026-08-05 |
 | [Japanese_Pronunciation_Overlay_and_Ruby_Retirement_ADR](Architecture/Japanese_Pronunciation_Overlay_and_Ruby_Retirement_ADR.md) | 日语读音浮层与旧 Ruby 退役 | 现行 | 2026-08-04 |

@@ -1,6 +1,6 @@
 # Repository Guidelines
 
-Read [CLAUDE.md](CLAUDE.md) first: it is the authoritative description of the architecture, host layout, deployment and every domain rule. [Docs/README.md](Docs/README.md) indexes the supporting documents. This file only adds coding conventions.
+Read [CLAUDE.md](CLAUDE.md) first for the host layout, commands, automatic checks, deployment and working rules, then [Docs/Architecture/Current_Architecture.md](Docs/Architecture/Current_Architecture.md) for the architecture and the domain rules of the area you change. Together they are authoritative. [Docs/README.md](Docs/README.md) indexes the supporting documents. This file only adds coding conventions.
 
 ## Where to work
 
