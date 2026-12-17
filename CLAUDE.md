@@ -41,7 +41,9 @@ Retired on 2026-07-13: Mission Control; Knowledge Hub and Knowledge OPS; the kno
     npm run test:public-sandbox
     npm run deploy:viewer            # see Traceable Viewer Deployment
 
-Node is 22 (`.nvmrc`, `engines`), matching the `node:22.22-alpine` image. `npm install` points `core.hooksPath` at `.githooks`, whose pre-commit hook runs lint and the React typecheck (about 15 seconds); `git commit --no-verify` skips it once.
+Node is 22 (`.nvmrc`, `engines`), matching the `node:22.22-alpine` image. `npm install` points `core.hooksPath` at `.githooks`: pre-commit runs lint and the React typecheck (about 15 seconds; `git commit --no-verify` skips it once), and pre-push runs the unit and integration suites (about 40 seconds on X86-MAC) and cancels the push if either fails.
+
+`.claude/settings.json` runs `.claude/hooks/guard-bash.js` before every Bash call Claude makes. It refuses the commands this project cannot take back: deleting data volumes, rollback images, private content, backups or a database; discarding uncommitted work; force-pushing or skipping the pre-push gate; raw `docker compose` on X86-MAC; printing `.env` or container secrets. The settings also deny reading `.env` and editing the guard, the settings and `.githooks`. When a needed step is refused, ask the owner to run it.
 
 The Compose project name is `three_lans_system`; the viewer listens on 127.0.0.1:3010 of the host that runs it. On X86-MAC, operate the running stack only through `/Users/colin/ThreeLANS/bin/compose`, never raw `docker compose`.
 

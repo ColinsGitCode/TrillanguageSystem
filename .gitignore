@@ -4,6 +4,8 @@ server.log
 .DS_Store
 .env
 logs/
+.claude/settings.local.json
+.claude/worktrees/
 
 # IDE / tooling artifacts
 .idea/
