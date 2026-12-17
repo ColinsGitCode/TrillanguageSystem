@@ -320,7 +320,16 @@ Textbook workflow rules (draft import, review and copy-on-write, verification, p
 
 ## Traceable Viewer Deployment
 
-On X86-MAC run `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer` from the source repository. The image is built from the checkout and the container is recreated from the runtime directory's `.env` and Compose file with `--pull never`. The script refuses when the runtime directory lacks `.env` or its Compose file differs from the checkout's; sync Compose changes deliberately. Before each release back up the SQLite database and keep a rollback image tag (restore by retagging and running `bin/compose up -d --no-build --no-deps viewer`). OCR/TTS and volumes remain untouched. Preview metadata without deploying with `npm run deploy:viewer -- --metadata-only`.
+On X86-MAC run `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer` from the source repository. The image is built from the checkout and the container is recreated from the runtime directory's `.env` and Compose file with `--pull never`. The script refuses when the runtime directory lacks `.env` or its Compose file differs from the checkout's; sync Compose changes deliberately. The release safety steps are part of the command (`scripts/build/releaseSafety.js`), so there is no deploy without a backup:
+
+- It refuses unless the viewer is running.
+- Before the build it takes an online SQLite backup inside the viewer and checks it with `quick_check`, tags the image the viewer is running as `three_lans_system-viewer:rollback-<time>-<previous commit>`, and writes `rollback-viewer.sh`.
+- After the restart it checks that `/api/runtime` reports the new commit and dirty state, that the read-only routes that answered 200 before still do, and that retired routes stay 404.
+- Everything goes to `releases/deploy-<time>-<commit>/` beside the runtime directory (`THREE_LANS_RELEASES_DIR` overrides). `release.json` keeps the before and after results and only the `*_ENABLED` switches, never other environment values.
+- A failed check exits non-zero and names the rollback script; it never rolls back by itself. The script restores only the image: restoring data means stopping the viewer and restoring `pre-deploy.sqlite` with the SQLite restore steps.
+- Each backup is about 300 MB, and old release directories are not pruned automatically.
+
+OCR/TTS and volumes remain untouched. Preview metadata without deploying with `npm run deploy:viewer -- --metadata-only`.
 
 The image's `build-info.json` records the Git baseline commit, UTC build time, dirty state and a SHA-256 fingerprint of Git-visible source (ignored secrets and runtime data excluded; not an image digest). A source change during the build aborts before restart. `/api/runtime` and the help drawer report the baked values; runtime environment cannot relabel an image, and dirty builds identify a baseline, not a clean release. Direct Docker/Compose builds get only the build time automatically; CI must supply `BUILD_COMMIT`, `BUILD_TIME`, `BUILD_DIRTY` and `BUILD_SOURCE_HASH`. Missing fields stay unknown; invalid values fail the build.
 

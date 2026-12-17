@@ -4,7 +4,7 @@
 > 适用范围：本地单用户、Docker Compose 项目 `three_lans_system`、桌面端 `/textbooks`
 > 内容边界：教材截图、官方音频、实际 Manifest 与教材原文均留在 Git 外
 
-> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
+> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，它会自己在线备份 SQLite、给正在运行的镜像打回滚标签，并在上线后做只读检查，记录和回滚脚本在 `/Users/colin/ThreeLANS/releases/deploy-*/`。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
 > X86-MAC 上教材原件目录是 `/Users/colin/ThreeLANS/textbook_sources`，以只读方式挂载到容器 `/media/textbooks`；工作目录是命名卷 `three_lans_system_textbook_work`（容器内 `/data/textbooks`）。
 
 ## 1. 运行边界

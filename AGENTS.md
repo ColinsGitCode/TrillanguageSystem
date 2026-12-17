@@ -4,7 +4,7 @@ Read [CLAUDE.md](CLAUDE.md) first: it is the authoritative description of the ar
 
 ## Where to work
 
-The project runs and is developed on X86-MAC (`/Users/colin/ThreeLANS/source-repository`). A checkout anywhere else is only a Git copy without `.env`, dependencies or containers. Operate the running stack only with `/Users/colin/ThreeLANS/bin/compose`; redeploy the viewer with `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer` after backing up SQLite and tagging a rollback image. Never run `down -v` or a global Docker prune.
+The project runs and is developed on X86-MAC (`/Users/colin/ThreeLANS/source-repository`). A checkout anywhere else is only a Git copy without `.env`, dependencies or containers. Operate the running stack only with `/Users/colin/ThreeLANS/bin/compose`; redeploy the viewer with `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`, which backs up SQLite, tags a rollback image and checks the result itself. Never run `down -v` or a global Docker prune.
 
 ## Commands
 

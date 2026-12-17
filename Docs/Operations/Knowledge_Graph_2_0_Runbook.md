@@ -4,7 +4,7 @@
 > 适用范围：本地单用户、Docker Compose 项目 `three_lans_system`、桌面端 `/knowledge`
 > 内容边界：回填 Manifest、SQLite 备份与 apply 报告保存在本地业务卷，禁止进入 Git
 
-> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，部署前先备份 SQLite 并保留回滚镜像标签。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
+> 适用主机：X86-MAC（2026-12-05 核对）。下文 `bin/compose` 指 `/Users/colin/ThreeLANS/bin/compose`，它绑定运行目录 `/Users/colin/ThreeLANS/app` 和 Docker context `colima`；不要直接用 `docker compose`，也不要 `down -v`；直接用 `docker` 命令前先 `export DOCKER_CONTEXT=colima`。重建 viewer 一律在 `/Users/colin/ThreeLANS/source-repository` 运行 `THREE_LANS_RUNTIME_DIR=/Users/colin/ThreeLANS/app npm run deploy:viewer`，它会自己在线备份 SQLite、给正在运行的镜像打回滚标签，并在上线后做只读检查，记录和回滚脚本在 `/Users/colin/ThreeLANS/releases/deploy-*/`。功能开关写在运行目录的 `.env`，改完运行 `bin/compose up -d --no-build --no-deps viewer`，让容器带新配置重建、不重新构建镜像。用户访问地址是 https://x86-mac.tailc3818f.ts.net/ ，下文的 `127.0.0.1:3010` 指在 X86-MAC 本机执行。
 > 2026-12-05 X86-MAC 运行状态：`KG_ENABLED=1`、`KG_PLANNING_ENABLED=1`、`KG_INCREMENTAL_SYNC_ENABLED=1`、`KG_LLM_ENRICHMENT_ENABLED=0`；2026-12-05 起代码、Compose 和 `.env.example` 的默认值与此一致，只有 `KG_LLM_ENRICHMENT_ENABLED` 默认 `0`。下文 2026-07 的验收记录发生在旧工作站上。
 
 ## 1. 运行边界
