@@ -113,6 +113,7 @@ test('backs up and checks the database and tags the running image before rebuild
   const script = fs.readFileSync(path.join(dir, 'rollback-viewer.sh'), 'utf8');
   assert.equal(fs.statSync(path.join(dir, 'rollback-viewer.sh')).mode & 0o777, 0o700);
   assert.match(script, /export DOCKER_CONTEXT=colima/);
+  assert.match(script, /export PATH="\$PATH:\/usr\/local\/bin:\/opt\/homebrew\/bin"/);
   assert.match(script, /docker tag three_lans_system-viewer:rollback-20261217T030405Z-aaaaaaa three_lans_system-viewer:latest/);
   assert.match(script, /up -d --no-build --no-deps viewer\n/);
 

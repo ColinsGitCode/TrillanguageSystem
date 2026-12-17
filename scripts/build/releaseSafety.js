@@ -118,6 +118,8 @@ function writeRollbackScript({ releaseDir, target, rollbackTag, label, dockerCon
     '# The database is not touched. To restore data as well, stop the viewer and follow the',
     '# SQLite restore steps in Docs/Operations/Textbook_Courses_Runbook.md with pre-deploy.sqlite.',
     'set -eu',
+    // A plain `ssh host script` gets only /usr/bin:/bin, where docker is not installed.
+    'export PATH="$PATH:/usr/local/bin:/opt/homebrew/bin"',
     ...(dockerContext ? [`export DOCKER_CONTEXT=${shellQuote(dockerContext)}`] : []),
     `cd ${shellQuote(target.cwd)}`,
     `docker tag ${shellQuote(rollbackTag)} ${IMAGE_REPOSITORY}:latest`,
